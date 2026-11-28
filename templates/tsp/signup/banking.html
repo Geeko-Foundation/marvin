@@ -136,7 +136,7 @@
       </div>
       {% endif %}
 
-      <button type="submit" class="btn btn-primary w-full">Verify &amp; Complete Sign Up</button>
+      <button type="submit" class="btn btn-primary w-full">{% if recreate or user.profile.has_had_payout_account %}Verify &amp; save bank details{% else %}Verify bank details &amp; finish{% endif %}</button>
     </form>
 
     {% if can_skip_banking %}

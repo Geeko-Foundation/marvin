@@ -303,7 +303,8 @@ def signup_profile(request):
     # Skip ahead only when nothing is missing here either. An address that a
     # later rule made incomplete, such as a postcode, still has to be filled in,
     # or the dashboard and this step would send the user back and forth.
-    if profile.is_profile_complete() and (not settings.USE_WISE or profile.is_wise_recipient_ready()):
+    if profile.is_profile_complete() and (not settings.USE_WISE or profile.is_wise_recipient_ready()
+                                          or profile.profile_completed_at):
         return redirect('signup_complete')
 
     if request.method == 'POST':
@@ -402,7 +403,7 @@ def signup_banking_options(request):
 @group_required(GROUP_REQUESTER)
 @require_POST
 def signup_skip_banking(request):
-    """Allow staff/superuser requestors to bypass Wise onboarding."""
+    """Let a requestor skip bank details for now; raising a request asks for them."""
     profile = get_profile(request.user)
     if not profile.can_skip_banking:
         raise PermissionDenied
@@ -410,7 +411,7 @@ def signup_skip_banking(request):
         messages.error(request, 'Complete your profile before continuing.')
         return redirect('signup_profile')
     _mark_profile_completed(profile)
-    messages.info(request, 'Skipped Wise banking. You can set it up later from your profile.')
+    messages.info(request, 'Skipped bank details. You will be asked for them when you raise a request.')
     return redirect('dashboard')
 
 
@@ -1066,6 +1067,10 @@ def request_create(request):
     """Create a new travel request as draft with expense line items."""
     profile = get_profile(request.user)
     onboarding = profile.onboarding_step()
+    if onboarding == 'signup_banking':
+        # Banking can be skipped at sign-up, but nobody can be paid without it.
+        messages.info(request, 'Add your bank details to raise a request. You come straight back here after.')
+        return redirect(reverse('signup_banking') + '?return_to=' + reverse('request_create'))
     if onboarding:
         return redirect(onboarding)
     owing = request_owing_money(request.user)

@@ -124,8 +124,8 @@ class UserProfile(AuditModel):
 
     @property
     def can_skip_banking(self) -> bool:
-        """Staff and superuser requestors may bypass Wise onboarding."""
-        return settings.USE_WISE and self.is_requester and (self.user.is_staff or self.user.is_superuser)
+        """Any requestor may skip bank details at sign-up; they are asked for when a request is raised."""
+        return settings.USE_WISE and self.is_requester
 
     def is_profile_complete(self) -> bool:
         """True when the name, email and country are filled in. The address is asked for with the bank details."""
