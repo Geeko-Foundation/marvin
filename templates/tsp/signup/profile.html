@@ -12,7 +12,7 @@
 
     <form method="post" class="grid gap-4">
       {% csrf_token %}
-      <div class="grid gap-4 md:grid-cols-2">
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div class="form-control">
           <label class="label" for="{{ form.first_name.id_for_label }}"><span class="label-text">First Name *</span></label>
           {{ form.first_name }}{{ form.first_name.errors }}
@@ -49,7 +49,7 @@
 
       {% if can_skip_banking %}
       <div class="alert alert-info text-sm">
-        <span>Wise banking is optional for admin accounts. Continue to set it up now, or skip and add it later from your profile.</span>
+        <span>You can add your bank details now or skip for now. They are needed before you raise a travel request, so you will be asked for them then.</span>
       </div>
       {% endif %}
 

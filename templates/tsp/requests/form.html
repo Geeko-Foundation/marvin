@@ -39,7 +39,7 @@
         or you will be redirected to the full banking setup wizard.
       </p>
       {% if banking_form %}
-      <div class="grid gap-4 md:grid-cols-2" id="recreate-banking-fields">
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2" id="recreate-banking-fields">
         <div class="form-control md:col-span-2">
           <label class="label" for="{{ banking_form.banking_method.id_for_label }}"><span class="label-text">Banking Method</span></label>
           {{ banking_form.banking_method }}{{ banking_form.banking_method.errors }}
@@ -72,7 +72,7 @@
           <label class="label" for="{{ banking_form.bank_ifsc.id_for_label }}"><span class="label-text">IFSC</span></label>
           {{ banking_form.bank_ifsc }}{{ banking_form.bank_ifsc.errors }}
         </div>
-        <fieldset class="grid gap-4 md:grid-cols-2 md:col-span-2">
+        <fieldset class="grid grid-cols-1 gap-4 md:grid-cols-2 md:col-span-2">
           <legend class="text-sm font-medium mb-2">Your address, which Wise needs for the payee. It is sent to Wise and not stored here.</legend>
           <div class="form-control md:col-span-2">
             <label class="label" for="{{ banking_form.address_line.id_for_label }}"><span class="label-text">Street address *</span></label>

@@ -8,6 +8,12 @@
   <title>Reimbursement Agreement · {{ travel_request.reference }}</title>
   {% include "partials/head_assets.html" %}
   <link rel="stylesheet" href="{% static 'css/paper.min.css' %}">
+  <style>
+    /* On a phone the A4 sheet would run off the screen; printing keeps the real size. */
+    @media screen and (max-width: 210mm) {
+      body.A4 .sheet { width: 100%; min-height: auto; padding: 8mm; }
+    }
+  </style>
   <style>@page { size: A4 }</style>
 </head>
 <body class="A4">

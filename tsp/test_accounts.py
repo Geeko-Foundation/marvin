@@ -280,3 +280,20 @@ class SharedEmailSignInTests(TestCase):
         self.assertNotIn('_auth_user_id', self.client.session)
         self.client.post(reverse('login'), {'username': 'first', 'password': 'pw-one-long-enough'})
         self.assertEqual(int(self.client.session['_auth_user_id']), first.pk)
+
+
+class SkipBankingTests(TestCase):
+    """Bank details can wait until a request is raised."""
+
+    def test_skip_then_raising_a_request_asks_for_bank_details(self):
+        user = User.objects.create_user('skipper@example.com', 'skipper@example.com', 'x', first_name='Skip')
+        from profile.groups import assign_user_to_group
+        assign_user_to_group(user, GROUP_REQUESTER)
+        self.client.force_login(user)
+        response = self.client.post(reverse('signup_profile'), {
+            'first_name': 'Skip', 'email': 'skipper@example.com', 'country': 'India', 'action': 'skip'})
+        self.assertRedirects(response, reverse('dashboard'), fetch_redirect_response=False)
+        self.assertEqual(self.client.get(reverse('dashboard')).status_code, 200)
+        self.assertRedirects(self.client.get(reverse('request_create')),
+                             reverse('signup_banking') + '?return_to=' + reverse('request_create'),
+                             fetch_redirect_response=False)

@@ -71,3 +71,6 @@
   /* daisyUI keeps each step at least 4rem wide; five of them overflow a phone. */
   .steps.steps-side-lg .step { min-width: 0; }
 }
+
+/* daisyUI labels never wrap, so a long label or hint ran past a phone screen. */
+.label { white-space: normal; flex-wrap: wrap; }

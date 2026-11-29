@@ -29,7 +29,7 @@
         </div>
       </div>
       {% if not profile.is_tsp %}
-      <div class="grid gap-4 md:grid-cols-2">
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div class="form-control">
           <label class="label" for="{{ form.suggested_budget.id_for_label }}"><span class="label-text">Suggested budget</span></label>
           {{ form.suggested_budget }}
@@ -42,7 +42,7 @@
         </div>
       </div>
       {% elif form.budget %}
-      <div class="grid gap-4 md:grid-cols-2">
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div class="form-control">
           <label class="label" for="{{ form.budget.id_for_label }}"><span class="label-text">Budget</span></label>
           {{ form.budget }}
@@ -67,7 +67,7 @@
         {{ form.approval_percent.errors }}
       </div>
 
-      <div class="grid gap-4 md:grid-cols-2">
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div class="form-control">
           <label class="label" for="{{ form.requests_open_until.id_for_label }}"><span class="label-text">Requests close on</span></label>
           {{ form.requests_open_until }}{{ form.requests_open_until.errors }}
@@ -95,7 +95,7 @@
       {% if profile.is_tsp %}
       <fieldset class="form-control gap-2">
         <legend class="label-text mb-2">Extra costs this event covers</legend>
-        <div class="grid gap-1 sm:grid-cols-2">
+        <div class="grid grid-cols-1 gap-1 sm:grid-cols-2">
           {% for choice in form.offered_categories %}
           <label class="flex items-center gap-3 py-1 cursor-pointer">
             {{ choice.tag }}<span class="label-text">{{ choice.choice_label }}</span>

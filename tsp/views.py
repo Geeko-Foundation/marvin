@@ -320,7 +320,7 @@ def signup_profile(request):
                     raise PermissionDenied
                 messages.info(
                     request,
-                    'Skipped Wise banking. You can set it up later from your profile.',
+                    'Skipped bank details. You will be asked for them when you raise a request.',
                 )
                 return redirect('dashboard')
             if not settings.USE_WISE:

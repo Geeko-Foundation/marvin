@@ -15,7 +15,7 @@
   </a>
 </div>
 
-<div class="grid gap-6 lg:grid-cols-3 mb-6">
+<div class="grid grid-cols-1 gap-6 lg:grid-cols-3 mb-6">
   {% for item in state_counts %}
   <a class="stat bg-base-100 rounded-box shadow-sm hover:bg-base-200"
      href="{% url 'reports' %}?status={{ item.state }}">
