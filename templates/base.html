@@ -42,6 +42,16 @@
   <div class="fixed top-4 right-4 z-50 no-print">
     {% include "partials/theme_toggle.html" %}
   </div>
+  {# Signed-out pages (sign in, password reset) show messages too, such as a confirmed email or an expired link. #}
+  {% if messages %}
+  <div class="fixed top-16 inset-x-4 z-40 mx-auto max-w-lg flex flex-col gap-2 no-print">
+    {% for message in messages %}
+    <div class="alert alert-{% if message.tags == 'error' %}error{% elif message.tags == 'success' %}success{% elif message.tags == 'warning' %}warning{% else %}info{% endif %} shadow-lg"{% if message.tags == 'error' %} role="alert"{% else %} role="status"{% endif %}>
+      <span>{{ message }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
   {% block auth_content %}{% endblock %}
   {% include "includes/source_link.html" %}
   {% endif %}

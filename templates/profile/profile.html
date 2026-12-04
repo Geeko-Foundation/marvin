@@ -19,7 +19,7 @@
   <div class="card bg-base-100 shadow-sm mb-6">
     <div class="card-body">
       <h2 class="card-title text-lg">Personal Information</h2>
-      <div class="grid gap-4 md:grid-cols-2">
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div class="form-control">
           <label class="label" for="{{ form.first_name.id_for_label }}"><span class="label-text">First Name</span></label>
           {{ form.first_name }}{{ form.first_name.errors }}
@@ -78,7 +78,7 @@
     <div class="card-body">
       <h2 class="card-title text-lg">Banking Preferences</h2>
       <p class="text-sm opacity-60 mb-4">Only the currency and payout method are stored here. Account numbers stay with Wise.</p>
-      <div class="grid gap-4 md:grid-cols-2">
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div class="form-control">
           <label class="label" for="{{ banking_form.banking_method.id_for_label }}"><span class="label-text">Banking Method</span></label>
           {{ banking_form.banking_method }}{{ banking_form.banking_method.errors }}
@@ -124,7 +124,7 @@
     <p class="text-sm opacity-70">For browser alerts and emails. Payment problems are always sent.</p>
     <form method="post" action="{% url 'notification_settings' %}" aria-labelledby="notifications-heading">
       {% csrf_token %}
-      <div class="grid gap-1 sm:grid-cols-2 my-2">
+      <div class="grid grid-cols-1 gap-1 sm:grid-cols-2 my-2">
         {% for kind, label, on in notification_kinds %}
         <label class="flex items-center gap-3 py-1 cursor-pointer">
           <input type="checkbox" class="checkbox checkbox-sm" name="notify" value="{{ kind }}" {% if on %}checked{% endif %}>

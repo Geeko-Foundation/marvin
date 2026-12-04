@@ -23,6 +23,11 @@ ONBOARDING_URL_NAMES = {
     'check_wise_account',
     'login',
     'logout',
+    # Two-step sign-in comes first: its middleware sends people here, so
+    # sending them back to onboarding would bounce between the two forever.
+    'two_factor_setup',
+    'two_factor_verify',
+    'two_factor_backup_codes',
 }
 
 
@@ -74,6 +79,9 @@ class RequesterOnboardingMiddleware:
             # requirement is enforced when they create or submit a request.
             if profile.is_requester and not profile.is_committee:
                 step = profile.onboarding_step()
+                # Bank details may be skipped; raising a request asks for them.
+                if step == 'signup_banking':
+                    step = None
                 if step:
                     try:
                         current = resolve(request.path_info).url_name
