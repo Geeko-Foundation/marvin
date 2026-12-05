@@ -1,0 +1,16 @@
+{% extends "chat/hotel_base.html" %}
+{% block body %}
+<h1 class="text-xl font-bold">No availability</h1>
+{% include "chat/_hotel_ask.html" %}
+<form method="post" class="space-y-3">
+  {% csrf_token %}
+  <div class="form-control">
+    <label class="label-text text-sm mb-1" for="{{ form.reason.id_for_label }}">{{ form.reason.label }}</label>
+    {{ form.reason }}
+  </div>
+  <div class="flex gap-2">
+    <button type="submit" class="btn btn-primary">Confirm, no rooms for these dates</button>
+    <a href="{% url 'lodging_respond' inquiry.token %}" class="btn btn-ghost">Actually, we can help</a>
+  </div>
+</form>
+{% endblock %}

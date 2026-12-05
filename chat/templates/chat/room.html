@@ -1,0 +1,221 @@
+{% extends "base.html" %}
+{% block title %}{{ room.name }}{% endblock %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+  <div>
+    <h1 class="text-2xl font-bold">{{ room.name }}</h1>
+    {% if room.event %}<p class="text-sm opacity-60">{{ room.event.location }}</p>{% endif %}
+  </div>
+  <div class="flex gap-2">
+    {% if is_organiser %}<a href="{% url 'lodging_accommodation' room.event.pk %}" class="btn btn-outline btn-sm">Manage hotels</a>{% endif %}
+    <form method="post" action="{% url 'chat-leave' room.pk %}" data-confirm="Leave this group?" data-confirm-detail="You stop receiving messages. You can rejoin from your request page.">{% csrf_token %}<button class="btn btn-ghost btn-sm">Leave group</button></form>
+  </div>
+</div>
+
+<div role="tablist" class="tabs tabs-border mb-3 lg:hidden" id="room-tabs">
+  <button type="button" role="tab" class="tab tab-active" data-pane="chat">Chat</button>
+  <button type="button" role="tab" class="tab" data-pane="hotels">Hotels</button>
+</div>
+
+<div class="grid gap-4 lg:grid-cols-[18rem_1fr]">
+  <aside id="pane-hotels" class="hidden lg:block space-y-4" aria-label="Hotels">
+    <div class="alert text-sm"><span>Marvin does not book. Rates are what hotels told the organiser; you book and pay the hotel yourself, and a hold can lapse.</span></div>
+    {% if suggested %}<p class="text-sm"><span class="opacity-60">Suggested range</span><br><strong>{{ suggested.0|floatformat:"0" }}–{{ suggested.1|floatformat:"0" }} {{ suggested.2 }} per night</strong></p>{% endif %}
+
+    {% for option in options %}{% with hotel=option.inquiry %}
+    <div class="card bg-base-100 shadow-sm"><div class="card-body p-3 text-sm">
+      <div class="flex items-center gap-3">
+        {% include "chat/_hotel_thumb.html" %}
+        <p class="font-semibold">{{ hotel.hotel_name }}</p>
+      </div>
+      <p>{{ hotel.rate_text }}{% if hotel.breakfast_included %} · breakfast{% endif %} · {{ hotel.rooms_offered }} room{{ hotel.rooms_offered|pluralize }}</p>
+      {% if hotel.hold_hours is not None %}<p class="text-xs opacity-70">Hotel says holding until {{ hotel.hold_until|date:"D j M H:i" }} UTC ({{ hotel.hold_hours }}h left)</p>{% endif %}
+      {% if hotel.terms %}<p class="text-xs opacity-70">Cancellation: {{ hotel.terms }}</p>{% endif %}
+      {% if hotel.group_code %}<p class="text-xs">Group code: <strong>{{ hotel.group_code }}</strong></p>{% endif %}
+      <p class="flex gap-3">
+        {% if hotel.booking_url %}<a href="{{ hotel.booking_url }}" class="link link-primary" target="_blank" rel="noopener noreferrer">Book ↗</a>{% endif %}
+        {% if hotel.hotel_url %}<a href="{{ hotel.hotel_url }}" class="link" target="_blank" rel="noopener noreferrer">Website ↗</a>{% endif %}
+      </p>
+    </div></div>
+    {% endwith %}{% endfor %}
+    {% for hotel in other_hotels %}
+    <p class="text-xs opacity-60">{{ hotel.hotel_name }}: {{ hotel.get_status_display|lower }}{% if hotel.hotel_url %} · <a href="{{ hotel.hotel_url }}" class="link" target="_blank" rel="noopener noreferrer">website ↗</a>{% endif %}</p>
+    {% endfor %}
+
+    {% if options %}
+    <form method="post" action="{% url 'chat-vote' room.pk %}" class="card bg-base-100 shadow-sm card-body p-3 text-sm space-y-1">
+      {% csrf_token %}
+      <p class="font-semibold">Quick poll: where are you leaning?</p>
+      {% for option in options %}
+      <label class="flex items-center gap-2"><input type="radio" class="radio radio-sm" name="choice" value="{{ option.inquiry.pk }}"{% if my_vote_inquiry == option.inquiry.pk %} checked{% endif %}> <span class="flex-1">{{ option.inquiry.hotel_name }}</span> <span class="badge badge-ghost badge-sm">{{ option.votes }}</span></label>
+      {% endfor %}
+      <label class="flex items-center gap-2"><input type="radio" class="radio radio-sm" name="choice" value="elsewhere"{% if has_voted and my_vote_inquiry is None %} checked{% endif %}> <span class="flex-1">Somewhere else</span> <span class="badge badge-ghost badge-sm">{{ elsewhere_votes }}</span></label>
+      <button class="btn btn-sm btn-outline mt-1">Save my pick</button>
+    </form>
+    {% endif %}
+
+    <details class="text-sm"><summary class="cursor-pointer">Members ({{ member_names|length }})</summary>
+      <p class="opacity-70 mt-1">{{ member_names|join:", " }}</p></details>
+  </aside>
+
+  <section id="pane-chat" class="lg:block" aria-label="Chat">
+    <div id="log" class="bg-base-100 rounded-box shadow-sm p-3 h-[60vh] overflow-y-auto" aria-live="polite"></div>
+    <div id="status" class="text-sm text-warning min-h-[1.4em] mt-1"></div>
+    <form id="f" class="flex gap-2 mt-2 relative">
+      <button type="button" id="emojiBtn" class="btn btn-ghost" title="Emoji" aria-label="Emoji">😊</button>
+      <div id="picker" class="hidden absolute bottom-12 left-0 bg-base-100 border border-base-300 rounded-box p-2 w-72 grid-cols-8 gap-1 shadow-lg z-10"></div>
+      <input id="msg" class="input input-bordered flex-1" autocomplete="off" aria-label="Message" placeholder="Type a message…  :) <3 :D work too">
+      <button type="submit" class="btn btn-primary">Send</button>
+    </form>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  // ---- tabs on small screens ---------------------------------------------
+  document.querySelectorAll("#room-tabs [data-pane]").forEach((tab) => {
+    tab.onclick = () => {
+      document.querySelectorAll("#room-tabs .tab").forEach((t) => t.classList.toggle("tab-active", t === tab));
+      const hotels = tab.dataset.pane === "hotels";
+      document.getElementById("pane-hotels").classList.toggle("hidden", !hotels);
+      document.getElementById("pane-chat").classList.toggle("hidden", hotels);
+    };
+  });
+
+  // ---- emoji -----------------------------------------------------------
+  const EMOJI = ["😀","😄","😁","😂","🤣","😊","🙂","😉","😍","😘","😎","🤔","😐","😮","😢","😭",
+                 "😡","🙁","😴","🤯","🥳","😅","🙃","😬","👍","👎","👏","🙌","🙏","💪","👋","🤝",
+                 "❤️","🔥","✨","🎉","✅","❌","⚠️","💡","☕","🍕","🍺","🚀","📅","📎","👀","💯"];
+
+  // Typed emoticons → emoji. Only whole words are replaced, so URLs like http://x are safe.
+  const EMOTICONS = {
+    ":)": "🙂", ":-)": "🙂", ":(": "🙁", ":-(": "🙁", ":D": "😄", ":-D": "😄",
+    ";)": "😉", ";-)": "😉", ":P": "😛", ":p": "😛", ":-P": "😛", ":O": "😮", ":o": "😮",
+    ":'(": "😢", ":|": "😐", ":*": "😘", "<3": "❤️", "</3": "💔", "xD": "😆", "XD": "😆",
+    "B)": "😎", "8)": "😎", ":/": "😕", ":-/": "😕", "^^": "😊", ":+1:": "👍", ":-1:": "👎"
+  };
+  function convertEmoticons(text) {
+    return text.split(/(\s+)/).map(t => EMOTICONS[t] || t).join("");
+  }
+
+  const input = document.getElementById("msg");
+  const picker = document.getElementById("picker");
+  for (const e of EMOJI) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = e; b.className = "btn btn-ghost btn-sm text-lg px-0";
+    b.onclick = () => insertAtCursor(e);
+    picker.appendChild(b);
+  }
+  const togglePicker = (open) => { picker.classList.toggle("hidden", !open); picker.classList.toggle("grid", open); };
+  document.getElementById("emojiBtn").onclick = () => togglePicker(picker.classList.contains("hidden"));
+  document.addEventListener("click", (ev) => {
+    if (!ev.target.closest("#picker, #emojiBtn")) togglePicker(false);
+  });
+  function insertAtCursor(text) {
+    const s = input.selectionStart ?? input.value.length, e = input.selectionEnd ?? s;
+    input.value = input.value.slice(0, s) + text + input.value.slice(e);
+    input.focus();
+    input.setSelectionRange(s + text.length, s + text.length);
+  }
+
+  // ---- chat log ----------------------------------------------------------
+  const log = document.getElementById("log");
+  const status = document.getElementById("status");
+  const seen = new Set();   // message ids already shown (history is resent on reconnect)
+
+  const ME = {{ me }};
+  // Whole class names, so the CSS build can see them.
+  const HUES = [
+    "bg-primary text-primary-content", "bg-secondary text-secondary-content",
+    "bg-accent text-accent-content", "bg-info text-info-content",
+    "bg-success text-success-content", "bg-warning text-warning-content",
+  ];
+
+  function avatar(d) {
+    const wrap = document.createElement("div");
+    wrap.className = "chat-image avatar avatar-placeholder";
+    const circle = document.createElement("div");
+    const hue = d.user_id === null ? "bg-neutral text-neutral-content" : HUES[d.user_id % HUES.length];
+    circle.className = "w-9 rounded-full " + hue;
+    const letter = document.createElement("span");
+    letter.textContent = d.initial;               // textContent = no XSS
+    circle.appendChild(letter);
+    wrap.appendChild(circle);
+    wrap.setAttribute("aria-hidden", "true");     // the name is read in the header
+    return wrap;
+  }
+
+  function addMessage(d) {
+    if (seen.has(d.id)) return;
+    seen.add(d.id);
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    const mine = d.user_id === ME;
+    const row = document.createElement("div");
+    row.className = "chat " + (mine ? "chat-end" : "chat-start");
+    const head = document.createElement("div");
+    head.className = "chat-header";
+    head.textContent = d.name;
+    const time = document.createElement("time");
+    time.className = "text-xs opacity-60 ml-2";
+    time.dateTime = d.created_at;
+    time.textContent = new Date(d.created_at).toLocaleString([], {dateStyle: "short", timeStyle: "short"});
+    head.appendChild(time);
+    const bubble = document.createElement("div");
+    bubble.className = "chat-bubble break-words " + (d.is_system ? "chat-bubble-neutral" : mine ? "chat-bubble-primary" : "");
+    bubble.textContent = d.body;                  // textContent = no XSS
+    row.append(avatar(d), head, bubble);
+    log.appendChild(row);
+    if (atBottom) log.scrollTop = log.scrollHeight;
+    // A notice that arrives while someone is here deserves attention; history does not.
+    if (d.is_system && !d.history && d.level) marvinToast(d.level, d.body);
+  }
+
+  // ---- websocket with auto-reconnect ------------------------------------
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  const url = `${scheme}://${location.host}/ws/chat/{{ room.pk }}/`;
+  let ws, attempts = 0, finished = false, dropToast = null;
+
+  function connect() {
+    ws = new WebSocket(url);
+    ws.onopen = () => {
+      attempts = 0; status.textContent = ""; input.disabled = false;
+      if (dropToast) { dropToast.remove(); dropToast = null; }
+    };
+    ws.onmessage = (e) => {
+      const d = JSON.parse(e.data);
+      if (d.type === "message") addMessage(d);
+      if (d.type === "closed") { finished = true; marvinToast("error", "This room has been closed."); }
+      if (d.type === "left") { finished = true; }
+    };
+    ws.onclose = (e) => {
+      if (finished || e.code === 4410 || e.code === 4403) {
+        input.disabled = true; status.textContent = e.code === 4403 ? "You are not in this room." : "This room is closed."; return;
+      }
+      if (attempts >= 8) {
+        input.disabled = true; status.textContent = "Connection lost. Reload the page to try again.";
+        marvinToast("error", "Connection lost. Reload the page to try again.");
+        return;
+      }
+      if (!dropToast) dropToast = marvinToast("warning", "Disconnected. Reconnecting…");
+      const delay = Math.min(30000, 1000 * 2 ** attempts++);
+      status.textContent = "Reconnecting…";
+      setTimeout(connect, delay);
+    };
+  }
+  connect();
+
+  document.getElementById("f").onsubmit = (e) => {
+    e.preventDefault();
+    const text = convertEmoticons(input.value).trim();
+    if (!text) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      status.textContent = "Not connected yet. Your message is kept, try again in a moment.";
+      return;
+    }
+    ws.send(JSON.stringify({ body: text }));
+    input.value = "";
+    togglePicker(false);
+  };
+</script>
+{% endblock %}

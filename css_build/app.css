@@ -9,6 +9,7 @@
 @source "../tsp/**/*.py";
 @source "../profile/**/*.py";
 @source "../payments/**/*.py";
+@source "../chat/**/*.{py,html}";
 /* Assembled in templates as alert-{{ tag }}, so the full names never appear. */
 @source inline("alert-error alert-success alert-warning alert-info");
 @plugin "daisyui" {

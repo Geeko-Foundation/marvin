@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Reply from {{ hotel.hotel_name }}{% endblock %}
+{% block content %}
+<div class="max-w-xl">
+  <p class="text-sm opacity-60"><a href="{% url 'lodging_accommodation' event.pk %}" class="link">Accommodation</a> › {{ hotel.hotel_name }}</p>
+  <h1 class="text-2xl font-bold mb-1">Enter the reply from {{ hotel.hotel_name }}</h1>
+  <p class="text-sm opacity-60 mb-4">For a hotel that answered by plain email. It is recorded under your name.</p>
+  <form method="post" class="space-y-3 card bg-base-100 shadow-sm card-body">
+    {% csrf_token %}
+    {% for field in form %}
+    <div class="form-control">
+      {% if field.name == 'breakfast_included' %}
+      <label class="label cursor-pointer justify-start gap-3">{{ field }}<span class="label-text">{{ field.label }}</span></label>
+      {% else %}
+      <label class="label-text text-sm mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {{ field }}
+      {% endif %}
+      {% for error in field.errors %}<p class="text-error text-sm mt-1" role="alert">{{ error }}</p>{% endfor %}
+    </div>
+    {% endfor %}
+    <div class="flex flex-wrap gap-2 pt-2">
+      <button class="btn btn-primary" name="offer" value="1">Save as rooms available</button>
+      <button class="btn btn-outline" name="changes" value="1">Save as available with changes</button>
+      <button class="btn btn-ghost text-error" name="decline" value="1" formnovalidate>They have no rooms</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
