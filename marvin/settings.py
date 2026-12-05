@@ -183,8 +183,9 @@ def _channel_layers(redis_url, required=False):
         }
     }
 
-
+##redis
 REDIS_URL = env('REDIS_URL', '')
+
 # What happens if Redis is not there:
 #   REDIS_REQUIRED unset or false (the default): Marvin starts anyway and logs a warning. The
 #     chat works inside one process, so nobody needs Redis to run or test the app. The cost is

@@ -7,7 +7,7 @@ Description=Marvin Travel Support web app (uvicorn)
 Type=simple
 User=isupport
 # The project folder: manage.py, .env and .venv are all in here.
-WorkingDirectory=/opt/django_apps/geeko_marvin/marvin
+WorkingDirectory=/opt/django_apps/geekos_marvin/marvin
 
 # marvin/asgi.py defaults to the development settings (marvin.settings), so name the
 # production ones here. DB credentials, DJANGO_SECRET_KEY, the Wise token, the email
@@ -21,7 +21,7 @@ Environment=DJANGO_SETTINGS_MODULE=marvin.prod_settings
 # needed. Without REDIS_URL the chat keeps its rooms in memory and MUST stay at one worker,
 # or people would stop seeing each other's messages. Concurrency comes from async + the
 # thread pool.
-ExecStart=/opt/django_apps/geeko_marvin/marvin/.venv/bin/uvicorn marvin.asgi:application \
+ExecStart=/opt/django_apps/geekos_marvin/marvin/.venv/bin/uvicorn marvin.asgi:application \
     --host 127.0.0.1 --port 5002 --workers 1 \
     --proxy-headers --forwarded-allow-ips=127.0.0.1 \
     --timeout-graceful-shutdown 20
