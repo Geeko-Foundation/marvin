@@ -23,6 +23,11 @@ ONBOARDING_URL_NAMES = {
     'check_wise_account',
     'login',
     'logout',
+    # Two-step sign-in comes first. Without these, someone who must set it up
+    # and also has an unfinished profile is bounced between the two for ever.
+    'two_factor_setup',
+    'two_factor_verify',
+    'two_factor_backup_codes',
 }
 
 

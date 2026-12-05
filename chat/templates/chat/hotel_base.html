@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{{ theme_light }}">
+<head>
+  {% include "partials/theme_init.html" %}
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>{% block title %}Rooms for a group{% endblock %} · {{ app_name }}</title>
+  {% include "partials/head_assets.html" %}
+</head>
+<body class="min-h-screen bg-base-200">
+  <main class="max-w-xl mx-auto p-4 py-8">
+    <div class="card bg-base-100 shadow-sm">
+      <div class="card-body">
+        {% block body %}{% endblock %}
+      </div>
+    </div>
+    <p class="text-xs opacity-60 text-center mt-4">Sent on behalf of an event organiser through {{ app_name }}. This page does not book anything.</p>
+  </main>
+</body>
+</html>

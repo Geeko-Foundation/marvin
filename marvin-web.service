@@ -1,0 +1,42 @@
+[Unit]
+Description=Marvin Travel Support web app (uvicorn)
+#After=network-online.target postgresql.service
+#Wants=network-online.target
+
+[Service]
+Type=simple
+User=isupport
+# The project folder: manage.py, .env and .venv are all in here.
+WorkingDirectory=/opt/django_apps/geeko_marvin/marvin
+
+# marvin/asgi.py defaults to the development settings (marvin.settings), so name the
+# production ones here. DB credentials, DJANGO_SECRET_KEY, the Wise token, the email
+# settings and the VAPID keys come from the project's .env.
+Environment=DJANGO_SETTINGS_MODULE=marvin.prod_settings
+
+# Bind to loopback only: apache2 terminates TLS and proxies to 127.0.0.1:5002
+# (see apache.conf, which also forwards the chat's WebSockets under /ws/).
+# One worker. With REDIS_URL set in .env (see chat/SETUP.md) the chat's live messages go
+# through Redis, so more workers would work; this stays at one until load shows more are
+# needed. Without REDIS_URL the chat keeps its rooms in memory and MUST stay at one worker,
+# or people would stop seeing each other's messages. Concurrency comes from async + the
+# thread pool.
+ExecStart=/opt/django_apps/geeko_marvin/marvin/.venv/bin/uvicorn marvin.asgi:application \
+    --host 127.0.0.1 --port 5002 --workers 1 \
+    --proxy-headers --forwarded-allow-ips=127.0.0.1 \
+    --timeout-graceful-shutdown 20
+
+Restart=on-failure
+RestartSec=3
+# On stop, uvicorn tells open chat pages to reconnect and lets in-flight requests (such as
+# uploads) finish. The graceful timeout above is shorter, so a stuck connection cannot make
+# a restart wait for this to run out.
+TimeoutStopSec=30
+# One open file per chat tab, plus the database and static files. The usual default of
+# 1024 is the limit on how many people can be connected at once.
+LimitNOFILE=4096
+
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

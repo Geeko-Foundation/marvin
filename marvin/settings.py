@@ -9,6 +9,7 @@ These settings are inherited by prod_settings.py and selectively overridden.
 
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 from .utils import env, env_bool, env_list, normalize_vapid_private_key
@@ -39,13 +40,16 @@ CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS', ','.join(
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = False  # Set to True unless client-side JavaScript reads the CSRF token
-
+# stop collisions
+SESSION_COOKIE_NAME = 'marvin_sessionid'
+#CSRF_COOKIE_NAME = 'marvin_csrftoken'
 SECURE_SSL_REDIRECT = env_bool('SECURE_SSL_REDIRECT', default=False)
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 # --- Application ---
 
 INSTALLED_APPS = [
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -60,6 +64,7 @@ INSTALLED_APPS = [
     'payments',
     'profile',
     'tsp',
+    'chat',
 ]
 
 MIDDLEWARE = [
@@ -91,6 +96,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'profile.context_processors.user_profile',
+                'chat.context_processors.stay_chat',
                 'marvin.branding.branding',
             ],
         },
@@ -140,6 +146,55 @@ TWO_FACTOR_ENFORCED = env_bool('TWO_FACTOR_ENFORCED', default=False)
 APP_LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard'
 
+### chat settings
+# ASGI entry point
+ASGI_APPLICATION = "marvin.asgi.application"
+
+def _channel_layers(redis_url, required=False):
+    """
+    Where the chat's live messages travel between processes.
+
+    With REDIS_URL set they go through Redis, so the web server and the hourly
+    housekeeping job (and any number of workers) all reach the same rooms. Without
+    it they stay inside one process, which is fine for development and tests.
+    """
+    # The default of 24h would leave a tab that has been open for longer silently deaf.
+    group_expiry = 7 * 86400
+    if required and not redis_url:
+        raise ImproperlyConfigured('REDIS_REQUIRED is set, but REDIS_URL is not.')
+    if redis_url:
+        return {
+            "default": {
+                "BACKEND": "channels_redis.core.RedisChannelLayer",
+                # Redis URL: redis://:password@127.0.0.1:6379/0, or rediss:// for TLS,
+                # or unix:///run/redis/redis.sock?db=0
+                "CONFIG": {
+                    "hosts": [redis_url],
+                    # Keeps Marvin's keys apart if the Redis server is shared.
+                    "prefix": "marvin",
+                    "group_expiry": group_expiry,
+                },
+            }
+        }
+    return {
+        "default": {
+            "BACKEND": "channels.layers.InMemoryChannelLayer",
+            "CONFIG": {"group_expiry": group_expiry},
+        }
+    }
+
+
+REDIS_URL = env('REDIS_URL', '')
+# What happens if Redis is not there:
+#   REDIS_REQUIRED unset or false (the default): Marvin starts anyway and logs a warning. The
+#     chat works inside one process, so nobody needs Redis to run or test the app. The cost is
+#     that the housekeeping job's notices (hold warnings, "no reply") are not pushed live, and
+#     only one worker can run.
+#   REDIS_REQUIRED true (set it in production): Marvin refuses to start, and `manage.py check`
+#     fails, if REDIS_URL is empty or Redis does not answer when the server starts. A later
+#     outage is not a start-up problem; chat pages reconnect once Redis is back.
+REDIS_REQUIRED = env_bool('REDIS_REQUIRED', default=False)
+CHANNEL_LAYERS = _channel_layers(REDIS_URL, required=REDIS_REQUIRED)
 
 # --- i18n ---
 LANGUAGE_CODE = 'en-us'
@@ -268,6 +323,12 @@ LOGGING = {
             'level': 'INFO',
             'propagate': False,
         },
+        # The chat: start-up notices such as a missing Redis, and failed hotel emails.
+        'marvin.chat': {
+            'handlers': ['wise_console'],
+            'level': 'WARNING',
+            'propagate': False,
+        },
     },
 }
 
@@ -301,13 +362,16 @@ MAILERS = {
         'BACKEND': "django.core.mail.backends.smtp.EmailBackend",
         'OPTIONS': {
             'host': env('EMAIL_HOST', 'localhost'),
-            'use_tls': True,    # port is not needed: it defaults to 587 with use_tls True.
+            'port': env('EMAIL_PORT', 25),
+            'use_tls': env('EMAIL_TLS', 'False'),
             'username': env('EMAIL_HOST_USER', ''),
             'password': env('EMAIL_HOST_PASSWORD', ''),
-            'default_from_email': env('DEFAULT_FROM_EMAIL', ''),
         },
     },
 }
+
+# The From address of every email. It is a setting of its own, not a mailer option.
+DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL', 'webmaster@localhost')
 
 # Where links in notification emails point.
 SITE_BASE_URL = env('SITE_BASE_URL', env('WEBPUSH_APP_BASE_URL', 'http://127.0.0.1:8000'))

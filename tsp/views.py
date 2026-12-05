@@ -763,6 +763,7 @@ def event_list(request):
         'upcoming': upcoming,
         'past': past,
         'profile': profile,
+        'organised_ids': set(Event.organised_by(request.user).values_list('pk', flat=True)),
         'date_from': date_from or '',
         'date_to': date_to or '',
     })

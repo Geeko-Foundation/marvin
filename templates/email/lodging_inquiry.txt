@@ -1,0 +1,31 @@
+{% autoescape off %}{% if reminder %}A gentle reminder: we have not yet heard back about the request below.
+
+{% endif %}Hello,
+
+{{ organiser_name }} is organising travel for a group going to {{ event.name }} in {{ event.location }}, and would like to know whether {{ inquiry.hotel_name }} has rooms for them.
+
+  Check-in:   {{ inquiry.asked_check_in|date:"l j F Y" }}
+  Check-out:  {{ inquiry.asked_check_out|date:"l j F Y" }} ({{ nights }} night{{ nights|pluralize }})
+  Guests:     {{ inquiry.asked_guests }}{% if inquiry.asked_rate %}
+  Rate we have checked: {{ inquiry.asked_rate|floatformat:"0" }} {{ inquiry.asked_currency }} per night{% endif %}
+
+Could you tell us whether you have availability, and confirm the rate above for the group? If you can, please also hold the rooms for about 72 hours while the group decides. No payment or deposit is being asked for now.
+
+The group members book and pay for their own rooms directly with you. We do not make bookings on their behalf, and we are not asking you to take one from us.
+
+Please answer using one of these links. You do not need an account.
+
+  Rooms available:
+  {{ urls.available }}
+
+  Available with changes (other dates, fewer rooms, a different rate):
+  {{ urls.changes }}
+
+  No availability:
+  {{ urls.declined }}
+
+You can also simply reply to this email and {{ organiser_name }} will receive it.
+
+Thank you,
+{{ app_name|default:"Marvin" }}, on behalf of {{ organiser_name }}
+{% endautoescape %}

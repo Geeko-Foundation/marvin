@@ -55,6 +55,9 @@
       {% endif %}
     </div>
     <div class="card-actions justify-end items-center mt-auto pt-2">
+      {% if profile.is_tsp or event.pk in organised_ids %}
+        <a href="{% url 'lodging_accommodation' event.pk %}" class="btn btn-ghost btn-sm">Accommodation</a>
+      {% endif %}
       {% if profile.is_tsp %}
         <a href="{% url 'event_edit' event.pk %}" class="btn btn-outline btn-sm">Edit</a>
         {% if not event.request_count %}

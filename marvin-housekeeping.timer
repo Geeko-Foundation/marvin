@@ -1,0 +1,13 @@
+[Unit]
+Description=Run Marvin accommodation housekeeping every hour
+
+[Timer]
+# On the hour. A run that was missed while the machine was off happens at the next boot.
+OnCalendar=hourly
+Persistent=true
+# A little jitter, so it does not start in the same second as other hourly jobs.
+RandomizedDelaySec=60
+Unit=marvin-housekeeping.service
+
+[Install]
+WantedBy=timers.target
