@@ -75,6 +75,8 @@ class PasswordChangeTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, [user.email])
         self.assertIn('/password/reset/', link_in(mail.outbox[0]))
+        # People sign in with their email, so the email names the account by it.
+        self.assertIn(f'account, {user.email}.', mail.outbox[0].body)
 
 
 @override_settings(TWO_FACTOR_ENFORCED=True)
