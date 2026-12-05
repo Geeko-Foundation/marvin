@@ -412,6 +412,8 @@ class ShortfallTests(TestCase):
                          [('EUR', Decimal('10000'), Decimal('8000'), Decimal('2000'))])
         self.assertEqual(_shortfalls(_event_money(), [('EUR', Decimal('12000'))]), [])
         self.assertEqual(_shortfalls(_event_money(), None), [])
+        # Two balances in one currency count together, not just the last one.
+        self.assertEqual(_shortfalls(_event_money(), [('EUR', Decimal('23529')), ('EUR', Decimal('1'))]), [])
 
     def test_an_event_without_a_budget_counts_what_is_asked_for(self):
         from tsp.views import _event_money, _shortfalls

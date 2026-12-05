@@ -682,7 +682,10 @@ def _shortfalls(event_money, balance):
         else:
             for currency, amount in requested['money'] + approved['money']:
                 needed[currency] = needed.get(currency, 0) + amount
-    held = dict(balance)
+    # Wise can hold more than one balance in a currency, so count them all.
+    held = {}
+    for currency, amount in balance:
+        held[currency] = held.get(currency, 0) + amount
     return [
         (currency, amount, held.get(currency, Decimal('0')), amount - held.get(currency, Decimal('0')))
         for currency, amount in sorted(needed.items())
