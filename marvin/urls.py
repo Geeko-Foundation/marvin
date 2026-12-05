@@ -12,7 +12,7 @@ urlpatterns = [
     # Only someone signed in may subscribe a browser to alerts.
     path('webpush/save_information', login_required(save_info), name='save_webpush_info'),
     path('webpush/', include('webpush.urls')),
-
+    path('', include('chat.urls')),
     path('payments/', include('payments.urls')),
     path('profile/', include('profile.urls')),
     path('', include('tsp.urls')),

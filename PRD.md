@@ -172,7 +172,7 @@ The committee can name **organisers** on an event (`Event.organizers`). An organ
 | Push | django-webpush | VAPID keys; opt-in per user |
 | Payments | Pluggable gateway registry | Wise API, Wise CSV, manual transfer |
 | Static files | WhiteNoise | Compressed manifest storage in production |
-| Server | gunicorn | Production WSGI server |
+| Server | uvicorn | Production ASGI server, one worker (the chat's WebSockets and in-memory channel layer need it) |
 
 ### 4.3 Project Structure
 
@@ -232,7 +232,7 @@ uv run python manage.py runserver
 
 - PostgreSQL in `prod_settings.py`, with only the credentials in `.env` (`DATABASE_URL` is not read)
 - a persistent volume for `MEDIA_ROOT`
-- start command: `python manage.py collectstatic --noinput && python manage.py migrate && python manage.py createcachetable && gunicorn marvin.wsgi`
+- start command: `python manage.py collectstatic --noinput && python manage.py migrate && python manage.py createcachetable && uvicorn marvin.asgi:application --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips='*'`
 - `createcachetable` makes the `marvin_limits` table that holds sign-in limits; without it nobody can sign in
 
 ---

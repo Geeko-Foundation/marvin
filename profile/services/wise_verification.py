@@ -28,6 +28,7 @@ VERIFICATION_STEPS = [
 ]
 
 SESSION_KEY = 'wise_verification_state'
+TEST_TRANSFER_REFERENCE = 'VERIFY'
 
 # Bank details wait in the session only while Wise checks them, which takes
 # seconds. Anything older was abandoned, so it is dropped rather than kept.
@@ -147,7 +148,9 @@ def run_verification_step(profile: UserProfile, state: dict, step_id: str) -> di
             transfer = client.create_transfer(
                 quote_id=state['quote_id'],
                 target_account=state['account_id'],
-                reference=f'VERIFY-{state["account_id"]}',
+                # Kept short and plain: some currency routes allow only a few characters
+                # (a 17-character one was refused live), and this transfer is cancelled anyway.
+                reference=TEST_TRANSFER_REFERENCE,
             )
             state['transfer_id'] = transfer['id']
             result = {'transfer_id': transfer['id'], 'status': transfer['status']}

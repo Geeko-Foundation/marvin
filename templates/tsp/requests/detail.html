@@ -3,6 +3,7 @@
 
 {% block title %}{{ travel_request.reference }}{% endblock %}
 
+{% load chat_tags %}
 {% block content %}
 <div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 mb-6">
   <div>
@@ -15,6 +16,7 @@
   </div>
 </div>
 
+{% stay_request_card travel_request %}
 {% with paid=travel_request.payment %}
 {% if paid and paid.purpose != 'advance' and paid.status == 'failed' or paid and paid.purpose != 'advance' and paid.status == 'cancelled' %}
 {# A failed transfer only matters while the request still waits to be paid; a closed request has nothing to act on. #}

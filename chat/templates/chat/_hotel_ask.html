@@ -1,0 +1,6 @@
+<div class="text-sm space-y-1 mb-4">
+  <p class="font-semibold">{{ inquiry.hotel_name }}</p>
+  <p>{{ event.name }}, {{ event.location }}</p>
+  <p>{{ inquiry.asked_check_in|date:"D j M Y" }} to {{ inquiry.asked_check_out|date:"D j M Y" }} · {{ inquiry.asked_guests }} guest{{ inquiry.asked_guests|pluralize }}</p>
+  {% if inquiry.asked_rate %}<p class="opacity-70">Rate we have checked: {{ inquiry.asked_rate|floatformat:"0" }} {{ inquiry.asked_currency }} per night</p>{% endif %}
+</div>

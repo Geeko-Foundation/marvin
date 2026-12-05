@@ -151,6 +151,7 @@ class LiveBankCheckTests(TestCase):
                 client.fund_or_advance_transfer.assert_not_called()
                 client.fund_transfer.assert_not_called()
                 client.reverse_transfer.assert_called_once_with(7)
+                self.assertEqual(client.create_transfer.call_args.kwargs['reference'], 'VERIFY')
 
     def test_bank_setup_stops_after_a_few_tries_a_day(self):
         caches['limits'].clear()
