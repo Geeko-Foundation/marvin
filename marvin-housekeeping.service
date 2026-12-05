@@ -6,13 +6,13 @@ Description=Marvin accommodation housekeeping (reminders, hold warnings, hotel p
 Type=oneshot
 User=isupport
 # The same project folder, settings and .env as marvin-web.service.
-WorkingDirectory=/opt/django_apps/geeko_marvin/marvin
+WorkingDirectory=/opt/django_apps/geekos_marvin/marvin
 Environment=DJANGO_SETTINGS_MODULE=marvin.prod_settings
 
 # Reminds hotels that have not answered (once), gives up on the quiet ones, warns each
 # room as a hold runs out, marks expired holds, and fetches any hotel picture that was
 # never tried. Safe to run again at any time.
-ExecStart=/opt/django_apps/geeko_marvin/marvin/.venv/bin/python manage.py lodging_housekeeping
+ExecStart=/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py lodging_housekeeping
 
 # Pictures are fetched with short timeouts, so a run is normally seconds. This only stops
 # one that hangs from lasting until the next run starts.
