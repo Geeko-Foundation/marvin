@@ -1,6 +1,13 @@
 # TODO: Accommodation chat and toast alerts
 
-Status: proposal, nothing built yet. Branch: `user-chat`.
+Status: **built** on branch `user-chat` (commit `142d678`, plus later changes). What is left is
+server set-up and a few small gaps, listed under "Still open" below. Updated 2026-12-05.
+
+The mockups below are the original proposal. The built version differs in places: one asked
+price per hotel (not a range), a "meets the travel policy" tick per hotel, a nav entry that
+shows only while you are in an open room (no unread count yet), and hotel pictures. See
+"Policy and price" and `chat/SETUP.md` for what actually ships. For how each role uses it, see
+`docs/user-journeys.md` section 7.
 
 ## Concept
 
@@ -192,36 +199,53 @@ Built and covered by tests in `chat/tests.py`:
 - Clock: `manage.py lodging_housekeeping` (reminder, no reply, 24h and 6h warnings, expiry).
 - Existing issues: tsp `login_required` on chat views, `# agsi` typo, tests added.
 
-## Not done, or different from the plan
+## Done since the first status list
 
-- [ ] **Install the housekeeping timer** on the server (`marvin-housekeeping.service` and
-      `.timer`, steps in `chat/SETUP.md`). Until it is enabled there are no reminders,
-      warnings or expiries.
-- [ ] **Set `REDIS_URL` on the server** (Redis installed, bound to 127.0.0.1, with a password;
-      see `chat/SETUP.md`). Until then the housekeeping timer's notices (hold warnings, "no
-      reply") reach a room's log but are not pushed live. The code is switched over; it falls
-      back to the in-memory layer when `REDIS_URL` is empty.
 - [x] Start-up warning when Redis is missing or unreachable (`chat/startup.py`, logger
-      `marvin.chat`); `REDIS_REQUIRED` (default false) makes it a hard failure instead. Set `REDIS_REQUIRED=true` in the server's `.env`.
-- [ ] Not yet tested against a live Redis from this repo: confirm on the server that a warning
-      posted by `lodging_housekeeping` appears live in an open room.
-- [ ] **Apache WebSocket proxy.** `apache.conf` only has `ProxyPass "/" http://...`, so
-      `/ws/` will not upgrade. Add `ProxyPass "/ws/" "ws://127.0.0.1:5002/ws/"` before it
-      (needs `mod_proxy_wstunnel`).
-- [ ] **Deployment unit.** `marvin-web.service` runs `uvicorn`, which is not in
-      `pyproject.toml` (only `daphne` is), and its paths look inconsistent
-      (`geekos_marvin` vs `geeko_marvin/marvino`). Keep one worker.
-- [ ] Unread badge on the nav entry (the entry shows, with no count).
-- [ ] Policy nightly cap next to the suggested range: the travel policy has no lodging
-      rate cap in the code, so there is nothing to show yet.
-- [ ] "Not available" is one click plus a confirm button, not a bare link: mail scanners
-      open links, so a GET must not decline for the hotel.
-- [ ] Hold times are entered and shown in UTC.
-- [ ] Inbound email parsing (deliberately left for later).
-- [ ] Review `.idea/`, `.junie/`, `docs/`, `sandbox.txt` and the openSUSE CSS files before
-      committing: they are untracked and unrelated.
-- [ ] `tsp/middleware.py` (two-factor onboarding fix) is unrelated to chat and probably
-      belongs in its own commit.
+      `marvin.chat`); `REDIS_REQUIRED=true` makes it a hard failure (`manage.py check` fails, so
+      `deploy.sh` stops before restarting).
+- [x] Apache WebSocket proxy: `apache.conf` forwards `/ws/` to `ws://127.0.0.1:5002/ws/` before
+      the catch-all, and notes the modules it needs (`proxy_wstunnel`).
+- [x] Deployment unit: `uvicorn[standard]` is in `pyproject.toml` and `requirements.txt`,
+      `marvin-web.service` uses one consistent path (`geekos_marvin`), and `deploy.sh` installs
+      and restarts the web service, housekeeping service and timer. Keep one worker unless
+      load shows more are needed.
+- [x] "Not available" is a button on a confirm page (POST), not a bare link, so mail scanners
+      that open links cannot decline for the hotel.
+- [x] `requirements.txt` now lists `channels[daphne]`, `channels-redis` and `pillow`.
+- [x] `tsp/middleware.py` (two-factor onboarding fix) went into the same commit.
+
+## Still open
+
+Server (check these on the machine, the repo cannot tell):
+- [ ] **Housekeeping timer enabled.** `systemctl list-timers marvin-housekeeping.timer`. Without
+      it there are no reminders, no-reply marks, hold warnings or expiries.
+- [ ] **`REDIS_URL` and `REDIS_REQUIRED=true` set in the server's `.env`** (Redis on 127.0.0.1
+      with a password; see `chat/SETUP.md`). Without it, notices from the hourly job reach a
+      room's log but are not pushed live.
+- [ ] **Confirm live delivery:** with a room open, run `lodging_housekeeping` against a hold that is
+      within 24h and check the warning toast appears without a reload. Not tested against a
+      live Redis from this repo.
+- [ ] **Which uvicorn?** `marvin-web.service` uses `.venv/bin/uvicorn`. If the server instead
+      relies on `/usr/local/bin/uvicorn`, its Python must have all project dependencies.
+
+Code:
+- [ ] **Unread badge.** The nav entry shows (`stay_chat_count`, `chat/context_processors.py`)
+      but counts open rooms, not unread messages.
+- [ ] **Hold times in UTC.** `TIME_ZONE = 'UTC'`; hold times are entered and shown in UTC. Show
+      them in the event's or the organiser's zone.
+- [ ] **Policy cap.** The travel policy has no nightly rate cap in the code, so there is nothing
+      to show beside the suggested range, and nothing checks a hotel against policy
+      (`meets_policy` is taken on trust).
+- [ ] **Inbound email parsing.** Deliberately left for later; the organiser types in a hotel's
+      plain-email reply with "Enter their reply".
+- [ ] Rooms opened before the policy tick keep their old welcome text, and their hotels start
+      unticked, so travellers see no hotels until the organiser ticks them.
+
+Housekeeping:
+- [ ] Untracked files unrelated to chat: `.idea/`, `.junie/`, `sandbox.txt`, `otp-codes.txt`,
+      the openSUSE CSS files, `static/img/marvin*.svg`. Review before committing. `otp-codes.txt`
+      may hold secrets, so check it first.
 
 ## Hotel thumbnails (built)
 
@@ -229,8 +253,6 @@ Built and covered by tests in `chat/tests.py`:
 (`LodgingThumbnail`), fetched in the background with SSRF protection. See `chat/SETUP.md`
 and `chat/thumbnails.py`. Migration `chat/0003_hotel_thumbnails`.
 
-- [ ] `requirements.txt` has no `channels[daphne]` (chat needs it) while `pyproject.toml` does.
-      Only `pillow` was added there for this feature.
 - [ ] Sites behind bot protection give no picture. If that is common, let the organiser
       paste a picture address by hand.
 
@@ -242,8 +264,4 @@ and `chat/thumbnails.py`. Migration `chat/0003_hotel_thumbnails`.
   figure becomes the single price. Migration `chat/0004_one_price_and_policy`. Hotels that
   existed before it start unticked, so tick them again.
 - The hotel's reply still takes a rate and an optional upper rate.
-- [ ] The travel policy itself is not in the app, so nothing checks a hotel against it. If the
-      policy gets a nightly cap or a distance rule, `meets_policy` could be suggested or
-      checked instead of taken on trust.
-- [ ] Rooms opened before this change keep their old welcome text, and because existing hotels
-      start unticked, travellers see no hotels in them until the organiser ticks the ones to show.
+- The travel policy itself is not in the app; see "Still open" for the follow-ups.
