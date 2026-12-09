@@ -565,8 +565,9 @@ def _committee_sections(request):
     ).select_related('user', 'event').prefetch_related('expenses').order_by('created_at')
 
     event_summaries = _event_money()
+    # Past events too: support can be asked for after an event.
     proposed = Event.objects.filter(
-        proposed_by__isnull=False, end_date__gte=timezone.now().date(),
+        proposed_by__isnull=False,
     ).select_related('proposed_by').order_by('start_date')
 
     approved_total = Expense.objects.filter(

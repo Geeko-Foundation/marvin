@@ -58,7 +58,7 @@
       {% endif %}
     </div>
     <div class="card-actions justify-end items-center mt-auto pt-2">
-      {% if profile.is_tsp and event.proposed_by_id and not event.is_past %}
+      {% if profile.is_tsp and event.proposed_by_id %}
         {% include "tsp/events/_proposal_actions.html" %}
       {% endif %}
       {% if profile.is_tsp or event.pk in organised_ids %}

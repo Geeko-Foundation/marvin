@@ -867,6 +867,13 @@ class EventDeadlineTests(TestCase):
             self.assertTrue(event.is_open_for_requests())
             self.assertTrue(Event.open_for_requests().filter(pk=event.pk).exists())
 
+    def test_a_set_close_date_lets_late_applications_in_after_the_grace_week(self):
+        from unittest import mock
+        event = self._event(requests_open_until=date(2026, 6, 30))  # ends 3 May 2026
+        with mock.patch('django.utils.timezone.now', return_value=timezone.make_aware(datetime(2026, 6, 30, 12))):
+            self.assertTrue(event.is_open_for_requests())
+            self.assertTrue(Event.open_for_requests().filter(pk=event.pk).exists())
+
     def test_an_event_with_no_date_follows_the_checkbox(self):
         self.assertTrue(self._event(end_date=date(2099, 5, 3)).is_open_for_requests())
 

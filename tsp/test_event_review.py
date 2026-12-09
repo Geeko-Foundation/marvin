@@ -95,9 +95,8 @@ class EventDeadlineTests(TestCase):
         form = self.form(reimbursements_open_until='2026-12-05')
         self.assertIn('reimbursements_open_until', form.errors)
 
-    def test_requests_cannot_stay_open_after_it(self):
-        form = self.form(requests_open_until='2028-01-10')
-        self.assertIn('requests_open_until', form.errors)
+    def test_requests_can_stay_open_after_it_for_late_applications(self):
+        self.assertTrue(self.form(requests_open_until='2028-01-10').is_valid())
 
     def test_sensible_deadlines_pass(self):
         self.assertTrue(self.form(requests_open_until='2027-11-28', reimbursements_open_until='2028-01-31').is_valid())

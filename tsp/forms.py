@@ -1,5 +1,4 @@
 import os
-from datetime import timedelta
 from decimal import Decimal
 
 import logging
@@ -242,11 +241,7 @@ class EventForm(forms.ModelForm):
         start, end = cleaned.get('start_date'), cleaned.get('end_date')
         if start and end and end < start:
             self.add_error('end_date', 'The end date cannot be before the start date.')
-        requests_close, claims_close = cleaned.get('requests_open_until'), cleaned.get('reimbursements_open_until')
-        grace = settings.REQUEST_GRACE_DAYS
-        if end and requests_close and requests_close > end + timedelta(days=grace):
-            self.add_error('requests_open_until',
-                           f'Requests have to close within {grace} days of the end of the event.')
+        claims_close = cleaned.get('reimbursements_open_until')
         if end and claims_close and claims_close < end:
             self.add_error('reimbursements_open_until', 'Claims cannot close before the event ends.')
         self.instance.extra_expense_categories = (

@@ -131,22 +131,24 @@ class Event(AuditModel):
         event on its own so nobody has to remember to untick it.
         """
         # Every date counts to the end of its day.
-        today = timezone.now().date()
-        if not self.accepting_requests or today > self.requests_close_by():
-            return False
-        return not self.requests_open_until or today <= self.requests_open_until
+        return self.accepting_requests and timezone.now().date() <= self.requests_close_by()
 
     def requests_close_by(self):
-        """The last day anyone may apply: a grace period after the event ends."""
-        return self.end_date + timedelta(days=settings.REQUEST_GRACE_DAYS)
+        """
+        The last day anyone may apply. A close date the committee sets wins,
+        even after the event, so late applications can be let in; without one
+        it is a grace period after the event ends.
+        """
+        return self.requests_open_until or self.end_date + timedelta(days=settings.REQUEST_GRACE_DAYS)
 
     @classmethod
     def open_for_requests(cls):
         """The events is_open_for_requests() is true for, as a queryset."""
         today = timezone.now().date()
         last_end = today - timedelta(days=settings.REQUEST_GRACE_DAYS)
-        return cls.objects.filter(accepting_requests=True, end_date__gte=last_end).filter(
-            models.Q(requests_open_until__isnull=True) | models.Q(requests_open_until__gte=today),
+        return cls.objects.filter(accepting_requests=True).filter(
+            models.Q(requests_open_until__gte=today)
+            | models.Q(requests_open_until__isnull=True, end_date__gte=last_end),
         )
 
     def _live_requests(self):
