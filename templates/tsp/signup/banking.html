@@ -6,6 +6,7 @@
 <div class="card bg-base-100 shadow-xl">
   <div class="card-body">
     <h2 class="card-title">{% if recreate %}Recreate{% else %}Set up{% endif %} Wise banking</h2>
+{% include "tsp/help/box.html" with body="tsp/help/banking.html" %}
     {% if recreate %}
     <div class="alert alert-warning text-sm mb-4">
       Your previous Wise recipient was not found. Enter bank details to rerun verification.
