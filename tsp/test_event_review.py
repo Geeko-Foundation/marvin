@@ -10,7 +10,7 @@ from tsp.tests import make_committee, make_event, make_requester
 
 
 class OrganiserTests(TestCase):
-    """Organisers review their event's requests, so they cannot apply to it, and edit only its details."""
+    """Organisers review their event's requests but not their own, and edit only its details."""
 
     def setUp(self):
         self.event = make_event()
@@ -18,16 +18,18 @@ class OrganiserTests(TestCase):
         self.event.organizers.add(self.organiser)
         self.client.force_login(self.organiser)
 
-    def test_their_own_event_is_not_offered_to_apply_to(self):
-        other = make_event()
-        events = TravelRequestForm(user=self.organiser).fields['event'].queryset
-        self.assertNotIn(self.event, events)
-        self.assertIn(other, events)
-        self.assertIn(self.event.name, TravelRequestForm(user=self.organiser).fields['event'].help_text)
-        self.assertEqual(TravelRequestForm(user=make_requester('evother')).fields['event'].help_text, '')
-        page = self.client.get(reverse('event_list'))
-        self.assertNotContains(page, f'?event={self.event.pk}')
-        self.assertContains(page, f'?event={other.pk}')
+    def test_they_can_apply_to_their_own_event_but_not_review_it(self):
+        from tsp.models import RequestState
+        from tsp.test_advances import make_request
+        self.assertIn(self.event, TravelRequestForm(user=self.organiser).fields['event'].queryset)
+        self.assertContains(self.client.get(reverse('event_list')), f'?event={self.event.pk}')
+        own = make_request(self.organiser, RequestState.SUBMITTED)
+        own.event = self.event
+        own.save()
+        response = self.client.post(reverse('request_approve', args=[own.pk]), {'notes': 'fine'}, follow=True)
+        self.assertContains(response, 'You cannot review your own request')
+        own.refresh_from_db()
+        self.assertEqual(own.state, RequestState.SUBMITTED)
 
     def test_they_edit_the_details_but_not_the_dates_or_budget(self):
         page = self.client.get(reverse('event_edit', args=[self.event.pk]))

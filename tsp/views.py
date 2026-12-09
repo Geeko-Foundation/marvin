@@ -1343,7 +1343,7 @@ def request_approve(request, pk):
     if not _reviews(request.user, profile, travel_request.event):
         raise PermissionDenied
     if travel_request.user_id == request.user.id:
-        messages.error(request, 'You cannot review your own request. Another committee member has to.')
+        messages.error(request, 'You cannot review your own request. Another reviewer has to.')
         return redirect('request_detail', pk=pk)
     form = ApprovalForm(request.POST)
     if not form.is_valid():
@@ -1557,7 +1557,7 @@ def request_reject(request, pk):
     if not _reviews(request.user, get_profile(request.user), travel_request.event):
         raise PermissionDenied
     if travel_request.user_id == request.user.id:
-        messages.error(request, 'You cannot review your own request. Another committee member has to.')
+        messages.error(request, 'You cannot review your own request. Another reviewer has to.')
         return redirect('request_detail', pk=pk)
     form = RejectForm(request.POST)
     if form.is_valid():
