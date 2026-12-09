@@ -23,6 +23,8 @@ class OrganiserTests(TestCase):
         events = TravelRequestForm(user=self.organiser).fields['event'].queryset
         self.assertNotIn(self.event, events)
         self.assertIn(other, events)
+        self.assertIn(self.event.name, TravelRequestForm(user=self.organiser).fields['event'].help_text)
+        self.assertEqual(TravelRequestForm(user=make_requester('evother')).fields['event'].help_text, '')
         page = self.client.get(reverse('event_list'))
         self.assertNotContains(page, f'?event={self.event.pk}')
         self.assertContains(page, f'?event={other.pk}')

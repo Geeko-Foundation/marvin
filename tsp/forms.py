@@ -330,6 +330,11 @@ class TravelRequestForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         events = Event.open_for_requests()
         if user is not None:
+            organised = Event.open_for_requests().filter(organizers=user).order_by('start_date')
+            if organised:
+                self.fields['event'].help_text = (
+                    'Not listed because you organise them, and organisers cannot apply to their own event: '
+                    + ', '.join(e.name for e in organised) + '.')
             events = events.exclude(pk__in=Event.organised_by(user).values('pk'))
         if self.instance.pk and self.instance.event_id:
             events = events | Event.objects.filter(pk=self.instance.event_id)
