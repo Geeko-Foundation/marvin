@@ -16,7 +16,7 @@ class PageHelpTests(TestCase):
         approved = make_request(owner, RequestState.APPROVED)
         accepted = make_request(owner, RequestState.ACCEPTED)
         for url, text in (
-            (reverse('request_create'), 'Organisers of an event cannot ask for support'),
+            (reverse('request_create'), 'Organisers can ask for support for their own event'),
             (reverse('request_detail', args=[approved.pk]), 'Submitted for payment'),
             (reverse('request_accept_page', args=[approved.pk]), 'The approved amount can be lower'),
             (reverse('request_actuals', args=[accepted.pk]), 'lower of the approved and the actual amount'),
