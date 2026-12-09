@@ -240,9 +240,7 @@ class EventForm(forms.ModelForm):
         start, end = cleaned.get('start_date'), cleaned.get('end_date')
         if start and end and end < start:
             self.add_error('end_date', 'The end date cannot be before the start date.')
-        requests_close, claims_close = cleaned.get('requests_open_until'), cleaned.get('reimbursements_open_until')
-        if end and requests_close and requests_close > end:
-            self.add_error('requests_open_until', 'Requests have to close by the end of the event.')
+        claims_close = cleaned.get('reimbursements_open_until')
         if end and claims_close and claims_close < end:
             self.add_error('reimbursements_open_until', 'Claims cannot close before the event ends.')
         self.instance.extra_expense_categories = (
@@ -325,13 +323,11 @@ class TravelRequestForm(forms.ModelForm):
 
         A request already filed against an event that has since closed keeps
         that event, so editing it does not force a different one. Organisers
-        review their event's requests, so they cannot apply to it themselves.
+        may apply to their own event; someone else reviews their request.
         """
-        user = kwargs.pop('user', None)
+        kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
         events = Event.open_for_requests()
-        if user is not None:
-            events = events.exclude(pk__in=Event.organised_by(user).values('pk'))
         if self.instance.pk and self.instance.event_id:
             events = events | Event.objects.filter(pk=self.instance.event_id)
         self.fields['event'].queryset = events.distinct().order_by('start_date')

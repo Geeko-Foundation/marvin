@@ -460,6 +460,17 @@ class ProposedQueueTests(TestCase):
         })
         self.assertNotIn(event, self.client.get(reverse('dashboard')).context['proposed_events'])
 
+    def test_a_proposal_for_a_past_event_can_still_be_accepted(self):
+        from datetime import date
+        event = make_request(make_user('traveller', [GROUP_REQUESTER]), RequestState.SUBMITTED).event
+        event.start_date, event.end_date = date(2020, 5, 1), date(2020, 5, 3)
+        event.proposed_by, event.accepting_requests = make_user('proposer', [GROUP_REQUESTER]), False
+        event.save()
+        self.client.force_login(make_user('chair', [GROUP_TSP]))
+        response = self.client.get(reverse('dashboard'))
+        self.assertIn(event, response.context['proposed_events'])
+        self.assertContains(response, reverse('event_accept', args=[event.pk]))
+
 
 class NotificationSettingsTests(TestCase):
 

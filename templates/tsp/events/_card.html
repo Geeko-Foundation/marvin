@@ -3,12 +3,13 @@
   <div class="card-body">
     <div class="flex justify-between items-start">
       <h2 class="card-title text-base">{{ event.name }}</h2>
-      {% if event.is_past %}
+      {% if event.is_open_for_requests %}
+      {# Open first: requests stay open for a while after the event ends. #}
+      <span class="badge badge-success">Open</span>
+      {% elif event.is_past %}
       <span class="badge badge-neutral">Past</span>
       {% elif event.proposed_by_id %}
       <span class="badge badge-info">Proposed</span>
-      {% elif event.is_open_for_requests %}
-      <span class="badge badge-success">Open</span>
       {% else %}
       <span class="badge badge-warning">Closed</span>
       {% endif %}
@@ -57,7 +58,7 @@
       {% endif %}
     </div>
     <div class="card-actions justify-end items-center mt-auto pt-2">
-      {% if profile.is_tsp and event.proposed_by_id and not event.is_past %}
+      {% if profile.is_tsp and event.proposed_by_id %}
         {% include "tsp/events/_proposal_actions.html" %}
       {% endif %}
       {% if profile.is_tsp or event.pk in organised_ids %}
@@ -76,7 +77,7 @@
         </form>
         {% endif %}
       {% endif %}
-      {% if event.is_open_for_requests and profile.is_requester and event.pk not in organised_ids %}
+      {% if event.is_open_for_requests and profile.is_requester %}
       <a href="{% url 'request_create' %}?event={{ event.pk }}" class="btn btn-primary btn-sm">Apply for Travel Support</a>
       {% endif %}
     </div>

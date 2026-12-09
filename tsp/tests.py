@@ -1,5 +1,5 @@
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from unittest import mock
 
@@ -849,6 +849,30 @@ class EventDeadlineTests(TestCase):
 
     def test_an_event_that_has_already_happened_takes_no_more_requests(self):
         self.assertFalse(self._event().is_open_for_requests())
+
+    def test_requests_stay_open_for_a_week_after_the_event(self):
+        from unittest import mock
+        event = self._event()  # ends 3 May 2026
+        for today, still_open in ((date(2026, 5, 10), True), (date(2026, 5, 11), False)):
+            with mock.patch('django.utils.timezone.now', return_value=timezone.make_aware(
+                    datetime(today.year, today.month, today.day, 23, 59, 59))):
+                self.assertEqual(event.is_open_for_requests(), still_open, today)
+                self.assertEqual(Event.open_for_requests().filter(pk=event.pk).exists(), still_open, today)
+
+    def test_requests_close_at_the_end_of_their_day(self):
+        from unittest import mock
+        event = self._event(requests_open_until=date(2026, 4, 20))
+        with mock.patch('django.utils.timezone.now', return_value=timezone.make_aware(
+                datetime(2026, 4, 20, 23, 59, 59))):
+            self.assertTrue(event.is_open_for_requests())
+            self.assertTrue(Event.open_for_requests().filter(pk=event.pk).exists())
+
+    def test_a_set_close_date_lets_late_applications_in_after_the_grace_week(self):
+        from unittest import mock
+        event = self._event(requests_open_until=date(2026, 6, 30))  # ends 3 May 2026
+        with mock.patch('django.utils.timezone.now', return_value=timezone.make_aware(datetime(2026, 6, 30, 12))):
+            self.assertTrue(event.is_open_for_requests())
+            self.assertTrue(Event.open_for_requests().filter(pk=event.pk).exists())
 
     def test_an_event_with_no_date_follows_the_checkbox(self):
         self.assertTrue(self._event(end_date=date(2099, 5, 3)).is_open_for_requests())
