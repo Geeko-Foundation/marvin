@@ -212,6 +212,10 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 # Serve static files straight from app/static dirs; no collectstatic needed.
 WHITENOISE_USE_FINDERS = True
 
+# First number given to a request type that has none yet, as in TSR-001000.
+# Read once, when a type's counter is created, so changing it later changes nothing.
+REQUEST_NUMBER_START = int(env('REQUEST_NUMBER_START') or 1000)
+
 MEDIA_URL = '/media/'
 # Receipts and signed forms live here. On a host whose disk is replaced on
 # every deploy, such as Railway, point this at a mounted volume. Nothing routes
@@ -338,6 +342,7 @@ LOGGING = {
 # How long after an event someone may still claim. An organisation can set
 # its own; an individual event can override it.
 REIMBURSEMENT_WINDOW_DAYS = int(env('REIMBURSEMENT_WINDOW_DAYS', '30'))
+
 # How long after an event someone may still ask for support, for travel
 # already taken. A date set on the event closes requests sooner.
 REQUEST_GRACE_DAYS = int(env('REQUEST_GRACE_DAYS', '7'))

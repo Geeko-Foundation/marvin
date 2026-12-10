@@ -10,16 +10,26 @@ from django.utils.safestring import mark_safe
 
 register = template.Library()
 
-# The audit log names a request as "request 12", payments as "wise-api TSP12".
-_REQUEST_MENTION = re.compile(r'\brequest (\d+)\b|\bTSP(\d+)\b')
+# The audit log names a request as "request 12" (its id), payments as
+# "wise-api TSR-001000" (its reference).
+_REQUEST_MENTION = re.compile(r'\brequest (\d+)\b|\b([A-Z]{3})-(\d{6,})\b')
 
 
 @register.filter
 def link_requests(text):
-    """Turn each request mentioned in ``text`` into a TSP link to its page."""
+    """Turn each request mentioned in ``text`` into a link to its page."""
+    from tsp.models import TravelRequest
+
     def link(match):
-        pk = match.group(1) or match.group(2)
-        return f'<a href="{reverse("request_detail", args=[pk])}" class="link link-primary">TSP{pk}</a>'
+        if match.group(1):
+            found = TravelRequest.objects.filter(pk=match.group(1)).first()
+        else:
+            found = TravelRequest.objects.filter(
+                request_type=match.group(2), number=int(match.group(3))).first()
+        if not found:
+            return match.group(0)
+        return (f'<a href="{reverse("request_detail", args=[found.pk])}" '
+                f'class="link link-primary">{found.reference}</a>')
     return mark_safe(_REQUEST_MENTION.sub(link, escape(text or '')))
 
 BADGE_MAP = {

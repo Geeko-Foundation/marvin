@@ -2040,10 +2040,12 @@ def search(request):
         visible = TravelRequest.objects.select_related('event', 'user')
         if not (profile.is_tsp or profile.is_finance):
             visible = visible.filter(user=request.user)
-        # A reference such as TSP643 names one request, so go straight to it.
-        number = re.fullmatch(r'(?:tsp)?\s*#?\s*(\d+)', query, re.IGNORECASE)
+        # A reference such as TSR-001000 names one request, so go straight to it.
+        number = re.fullmatch(r'(?:([a-z]{3})\s*-?\s*)?#?\s*(\d+)', query, re.IGNORECASE)
         if number:
-            match = visible.filter(pk=int(number.group(1))).first()
+            match = visible.filter(
+                request_type=(number.group(1) or 'TSR').upper(), number=int(number.group(2)),
+            ).first()
             if match:
                 return redirect('request_detail', pk=match.pk)
         requests_found = visible.filter(

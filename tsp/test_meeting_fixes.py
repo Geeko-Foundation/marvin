@@ -10,7 +10,7 @@ from payments.models import PaymentRecord
 from profile.groups import GROUP_FINANCE, GROUP_REQUESTER, GROUP_TSP
 from tsp.models import RequestState
 from tsp.test_advances import make_request
-from tsp.tests import make_user
+from tsp.tests import make_event, make_requester, make_user
 
 
 class FinanceCancelTests(TestCase):
@@ -273,11 +273,15 @@ class RequestLinkTests(TestCase):
 
     def test_request_mentions_become_tsp_links(self):
         from tsp.templatetags.tsp_tags import link_requests
-        html = link_requests('request 12 <b>')
-        self.assertIn(f'href="{reverse("request_detail", args=[12])}"', html)
-        self.assertIn('>TSP12</a>', html)
+        from tsp.models import TravelRequest
+        req = TravelRequest.objects.create(
+            user=make_requester('linked'), event=make_event(), description='T')
+        html = link_requests(f'request {req.pk} <b>')
+        self.assertIn(f'href="{reverse("request_detail", args=[req.pk])}"', html)
+        self.assertIn(f'>{req.reference}</a>', html)
         self.assertIn('&lt;b&gt;', html)
-        self.assertIn('>TSP7</a>', link_requests('wise-api TSP7'))
+        self.assertIn(f'>{req.reference}</a>', link_requests(f'wise-api {req.reference}'))
+        self.assertEqual(link_requests('wise-api TSR-009999'), 'wise-api TSR-009999')
 
 
 class MultiUploadTests(TestCase):

@@ -442,16 +442,20 @@ class AuditLogPageTests(TestCase):
     def setUp(self):
         from profile.audit_log import record
         self.finance = make_user('auditfinance', [GROUP_FINANCE])
-        record('payment.processed', user=self.finance, target='wise-api TSP9', detail='10.00 EUR')
+        self.req = TravelRequest.objects.create(
+            user=make_requester('audited'), event=make_event(), description='T')
+        record('payment.processed', user=self.finance,
+               target=f'wise-api {self.req.reference}', detail='10.00 EUR')
         record('event.updated', user=self.finance, target='Asia Summit', detail='budget')
 
     def test_staff_see_entries_and_can_search_them(self):
         self.client.force_login(self.finance)
         html = self.client.get(reverse('audit_log')).content.decode()
-        self.assertIn('wise-api <a href="/requests/9/" class="link link-primary">TSP9</a>', html)
+        self.assertIn(f'wise-api <a href="/requests/{self.req.pk}/" class="link link-primary">'
+                      f'{self.req.reference}</a>', html)
         self.assertIn('Asia Summit', html)
-        html = self.client.get(reverse('audit_log'), {'q': 'TSP9'}).content.decode()
-        self.assertIn('>TSP9</a>', html)
+        html = self.client.get(reverse('audit_log'), {'q': self.req.reference}).content.decode()
+        self.assertIn(f'>{self.req.reference}</a>', html)
         self.assertNotIn('Asia Summit', html)
 
     def test_requesters_are_refused(self):
@@ -698,3 +702,42 @@ class DocumentStoragePathTests(TestCase):
         path = document_upload_path(instance, '../../etc/Evil Name.PDF')
         self.assertRegex(path, r'^events/7/42/receipt_[0-9a-f]{12}\.pdf$')
         self.assertNotRegex(document_upload_path(instance, 'x.p/../df'), r'\.\.')
+
+
+class RequestNumberTests(TestCase):
+    """References are TYPE-NNNNNN, numbered from a counter, not from the primary key."""
+
+    def make(self):
+        return TravelRequest.objects.create(
+            user=self.owner, event=self.event, description='T')
+
+    def setUp(self):
+        self.owner = make_requester('numbered')
+        self.event = make_event()
+
+    def test_first_reference_starts_at_the_configured_number(self):
+        req = self.make()
+        self.assertEqual((req.request_type, req.number), ('TSR', 1000))
+        self.assertEqual(req.reference, 'TSR-001000')
+        self.assertEqual(self.make().reference, 'TSR-001001')
+
+    def test_number_is_independent_of_the_primary_key(self):
+        req = self.make()
+        TravelRequest.objects.filter(pk=req.pk).delete()
+        again = self.make()
+        self.assertNotEqual(again.number, req.number)  # never reused
+
+    def test_number_does_not_change_when_saved_again(self):
+        req = self.make()
+        req.description = 'changed'
+        req.save()
+        req.refresh_from_db()
+        self.assertEqual(req.number, 1000)
+
+    def test_search_finds_a_request_by_reference(self):
+        from profile.groups import GROUP_TSP
+        req = self.make()
+        self.client.force_login(make_user('searcher', [GROUP_TSP]))
+        for query in (req.reference, 'tsr1000', '1000'):
+            response = self.client.get(reverse('search'), {'q': query})
+            self.assertRedirects(response, reverse('request_detail', args=[req.pk]))
