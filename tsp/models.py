@@ -1,3 +1,6 @@
+import os
+import re
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
@@ -676,8 +679,18 @@ class Comment(AuditModel):
 
 
 def document_upload_path(instance, filename):
-    """Storage path for uploaded request documents: ``uploads/{request_id}/{filename}``."""
-    return f'uploads/{instance.request_id}/{filename}'
+    """
+    Storage path for an uploaded request document.
+
+    ``events/{event_id}/{request_id}/{kind}_{random}{ext}``: one folder per event
+    so it can be archived and removed as a unit. The stored name is generated, never
+    the uploader's; ``Document.original_name`` keeps theirs for downloads.
+    """
+    ext = os.path.splitext(filename)[1].lower()
+    if not re.fullmatch(r'\.[a-z0-9]{1,5}', ext):
+        ext = ''
+    request = instance.request
+    return f'events/{request.event_id}/{request.pk}/{instance.kind}_{uuid.uuid4().hex[:12]}{ext}'
 
 
 class Document(AuditModel):

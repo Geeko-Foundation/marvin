@@ -212,10 +212,11 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 # Serve static files straight from app/static dirs; no collectstatic needed.
 WHITENOISE_USE_FINDERS = True
 
-MEDIA_URL = 'uploads/'
+MEDIA_URL = '/media/'
 # Receipts and signed forms live here. On a host whose disk is replaced on
-# every deploy, such as Railway, point this at a mounted volume.
-MEDIA_ROOT = Path(env('MEDIA_ROOT') or BASE_DIR / 'uploads')
+# every deploy, such as Railway, point this at a mounted volume. Nothing routes
+# MEDIA_URL: files are private and only leave through document_download.
+MEDIA_ROOT = Path(env('MEDIA_ROOT') or BASE_DIR / 'media')
 
 DJANGO_TABLES2_TEMPLATE = 'django_tables2/daisyui.html'
 
