@@ -660,7 +660,7 @@ Each kind below can be muted per user. Anything not listed, such as a payment co
 | `signed_form` | Yes |
 
 - PDF, PNG or JPEG only, checked by extension and file signature; 10 MB at most
-- Stored under `MEDIA_ROOT/<request_id>/`; production needs a persistent volume
+- Stored under `MEDIA_ROOT/events/<event_id>/<request_id>/` with a generated filename; production needs a persistent volume
 - Downloads limited to the owner, reviewers and finance
 
 ---
@@ -749,7 +749,7 @@ Each kind below can be muted per user. Anything not listed, such as a payment co
 | `CSRF_TRUSTED_ORIGINS` | *(empty)* | Only for plain http or a non-standard port |
 | `DATABASE_USER`, `DATABASE_PASSWORD` | none | PostgreSQL credentials in production |
 | `DATABASE_NAME`, `DATABASE_HOST`, `DATABASE_PORT` | `marvin`, `localhost`, `5432` | Only when they differ |
-| `MEDIA_ROOT` | `uploads/` | Document storage |
+| `MEDIA_ROOT` | `media/` | Document storage |
 | `EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | localhost | SMTP |
 | `SITE_BASE_URL` | `WEBPUSH_APP_BASE_URL` | Links in emails |
 | `TWO_FACTOR_ENFORCED` | off in development, on in production | Require two-step sign-in |

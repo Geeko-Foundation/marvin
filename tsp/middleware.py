@@ -58,7 +58,7 @@ def _is_exempt(request) -> bool:
     if match.url_name in ONBOARDING_URL_NAMES:
         return True
 
-    if request.path_info.startswith('/static/') or request.path_info.startswith('/uploads/'):
+    if request.path_info.startswith('/static/'):
         return True
 
     return False

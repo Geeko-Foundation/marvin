@@ -3,6 +3,7 @@ logs/
 __pycache__/
 .venv/
 uploads/
+media/
 .env
 staticfiles/
 /.skills/

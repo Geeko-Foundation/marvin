@@ -22,7 +22,7 @@ tsp/              Travel requests, events, expenses, documents, reports, search
 payments/         Payment gateway plugin (Wise API, Wise CSV, manual transfer)
 templates/        HTML templates
 static/           CSS, images
-uploads/          Uploaded receipt/invoice files (created at runtime)
+media/            Uploaded receipts and forms, under media/events/<event>/<request>/ (created at runtime)
 logs/             Application logs (e.g. Wise API)
 ```
 
@@ -298,7 +298,7 @@ DJANGO_SETTINGS_MODULE=marvin.ci_settings python manage.py test
    ```
 
    Railway's host, port and database name differ from the defaults, so all five are needed here.
-4. Attach a volume (for example at `/data`) and set `MEDIA_ROOT=/data/uploads`, or uploaded receipts and forms are lost on each deploy.
+4. Attach a volume (for example at `/data`) and set `MEDIA_ROOT=/data/media`, or uploaded receipts and forms are lost on each deploy.
 5. Set `DJANGO_SECRET_KEY`, `ALLOWED_HOSTS`, `SITE_BASE_URL`, the email variables, `WISE_API_TOKEN` and the VAPID keys. Do not rely on the defaults in `marvin/settings.py`.
 6. Set the start command to `python manage.py collectstatic --noinput && python manage.py migrate && python manage.py createcachetable && uvicorn marvin.asgi:application --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips='*'`. Production serves static files through a manifest, so pages fail to render if `collectstatic` has not run. The cache table holds the sign-in limits, so nobody can sign in without it; running the command again is harmless. Keep `--workers 1` unless `REDIS_URL` is set (a Redis server for the chat, see `chat/SETUP.md`): without it the chat keeps its live connections in memory, so a second worker would split the rooms. Uvicorn, not Gunicorn, serves the chat's WebSockets. Leave `loaddata` out: on a lasting database it would reset every record in the fixture on each deploy.
 7. Load the starting data once, from the service's shell: `python manage.py loaddata tsp/fixtures/initial.json`.
@@ -307,7 +307,7 @@ DJANGO_SETTINGS_MODULE=marvin.ci_settings python manage.py test
 ## Development notes
 
 - **Database:** SQLite file at `db.sqlite3` in the project root. Production uses PostgreSQL; see PostgreSQL above.
-- **Uploaded files:** stored under `uploads/`, or `MEDIA_ROOT` when set (served in development when `DEBUG=True`).
+- **Uploaded files:** stored under `media/events/<event>/<request>/`, or `MEDIA_ROOT` when set. They are never served directly; downloads go through a permission check. After an event, `manage.py archive_event <id> --output DIR [--delete-files]` zips and clears them.
 - **Static files:** served from `static/` during development.
 - **Audit fields:** defined on abstract `AuditModel` in `marvin/audit.py`.
 - **Login URLs:** the app uses `/login/` with the email address and password; Django admin uses `/admin/login/` separately.

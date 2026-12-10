@@ -19,7 +19,7 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, ProtectedError, Q, Sum, Value
 from django.db.models.functions import Coalesce, NullIf
-from django.http import FileResponse, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -1918,11 +1918,15 @@ def document_download(request, doc_id):
     if not (is_owner or is_staff):
         raise PermissionDenied
 
-    return FileResponse(
-        doc.file.open('rb'),
-        as_attachment=True,
-        filename=doc.original_name,
-    )
+    try:
+        handle = doc.file.open('rb')
+    except (FileNotFoundError, ValueError):
+        # Archived and cleared after the event, or lost from storage.
+        raise Http404('This document is no longer available.')
+    response = FileResponse(handle, as_attachment=True, filename=doc.original_name)
+    response['X-Content-Type-Options'] = 'nosniff'
+    response['Cache-Control'] = 'private, no-store'
+    return response
 
 
 @login_required

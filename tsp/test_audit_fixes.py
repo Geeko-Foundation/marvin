@@ -684,3 +684,17 @@ class EventCategoryTests(TestCase):
         self.save_event(offered_categories=['visa'], custom_categories='Childcare')
         self.assertEqual(self.request_with('visa').get_category_display(), 'Visa fees')
         self.assertEqual(self.request_with('Childcare').get_category_display(), 'Childcare')
+
+
+class DocumentStoragePathTests(TestCase):
+    """Uploads are filed per event and request under a generated name."""
+
+    def test_path_is_per_event_and_request_with_generated_name(self):
+        from types import SimpleNamespace
+
+        from tsp.models import document_upload_path
+        request = SimpleNamespace(event_id=7, pk=42)
+        instance = SimpleNamespace(request=request, kind='receipt')
+        path = document_upload_path(instance, '../../etc/Evil Name.PDF')
+        self.assertRegex(path, r'^events/7/42/receipt_[0-9a-f]{12}\.pdf$')
+        self.assertNotRegex(document_upload_path(instance, 'x.p/../df'), r'\.\.')

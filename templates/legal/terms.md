@@ -1,0 +1,222 @@
+# {{ app_name }} – Terms and Conditions
+
+Version 1.0 · Effective `[date]`
+
+These terms are between you and **{{ org_name }}** `[legal form, country of registration, registration number and registered address]` ("**{{ org_name }}**", "**we**", "**us**").
+They apply to {{ app_name }}, the {{ app_tagline }} web application, including requesting travel support, reporting
+expenses, uploading documents, receiving payments and everything else you do with it (the "**Service**").
+
+By creating an account or using the Service you agree to these terms. If you do not agree, do not use the Service.
+
+## 1. Who these terms are for
+
+1.1 **Requesters** are people who ask for travel support or reimbursement through the Service.
+
+1.2 **Programme members** are committee members, event organisers and finance staff who review, approve and pay
+requests. Some sections below apply to them in particular and say so.
+
+1.3 If you use the Service on behalf of an organisation, you confirm you are authorised to accept these terms for it.
+
+1.4 Nothing in these terms affects your statutory rights as a consumer, where you have them.
+
+## 2. The Service
+
+2.1 {{ app_name }} lets you submit travel support requests for events, have them reviewed and approved, report your
+actual costs with receipts, and be reimbursed. Payments are made through Wise.
+
+2.2 Support is governed by the {{ app_tagline }} policy{% if policy_url %} (<{{ policy_url }}>){% endif %}. If these
+terms and the policy disagree about what can be reimbursed, the policy decides. If they disagree about how you may
+use the Service, these terms decide.
+
+2.3 We may change, add or remove features, and may limit the size or type of uploads, event budgets and other
+resources. We do not promise that the Service will be uninterrupted or error-free, or that a request will be
+reviewed or paid within any estimated time.
+
+2.4 Exchange rates and converted amounts shown in the Service are for guidance only. The amount actually paid out is
+set by Wise's quote at the time of payment.
+
+## 3. Your account
+
+3.1 Give accurate details and keep them up to date.
+
+3.2 Keep your password and two-step sign-in secure. You are responsible for activity on your account unless it
+results from our failure to protect the Service.
+
+3.3 Do not share your account. Tell us promptly at `[contact email]` if you think it has been misused.
+
+3.4 You may need to complete your profile and verify a bank recipient with Wise before you can be paid. We may refuse
+or close sign-ups at any time.
+
+## 4. Requests, approval and payment
+
+4.1 **Submitting a request is not a promise of funding.** Support is discretionary. A request is approved only when
+the committee or the event's organiser approves it in the Service, and only up to the amounts and share of costs
+stated in the approval.
+
+4.2 Everything you tell us in a request, claim or document must be true, complete and not misleading. Estimates must
+be made in good faith.
+
+4.3 After approval you must **accept** it before it is paid. Approvals depend on the event's budget and on the
+deadlines shown for the event, such as the date by which you must claim. If you miss a deadline, we may refuse or
+reduce the claim.
+
+4.4 **Actual costs.** You are reimbursed for costs you actually incurred, up to the approved amount, and only for
+expense categories the policy allows. You must upload receipts or other proof when asked. We may refuse any cost
+we cannot verify.
+
+4.5 **Advances.** Where an advance is approved, it is paid before the event. If you do not travel, or your actual
+costs are lower than the advance, you must repay the difference as instructed. We may deduct it from other amounts we
+owe you.
+
+4.6 **Payments.** Payments are made in the currency and by the method shown in the Service, usually through Wise. You
+are responsible for giving correct banking details and for any fees charged by your own bank. We are not responsible
+for a payment delayed or returned because of wrong details, or checks by Wise or a bank. Nobody can approve or pay
+their own request.
+
+4.7 **Overpayments and misuse.** If we pay you too much, or you receive money based on false or misleading
+information, you must repay it promptly. We may refuse future support and, where appropriate, report fraud.
+
+4.8 **Tax.** You are responsible for any tax that applies to money you receive.
+
+4.9 We may cancel or withdraw an approval before payment if the event is cancelled, the budget is withdrawn, or we
+believe these terms or the policy have been broken. Where we reasonably can, we will tell you why.
+
+## 5. Your content
+
+5.1 You keep all rights in what you submit: request text, talk details, comments, receipts and other documents
+("**Your Content**").
+
+5.2 You give us a limited, non-exclusive licence to store, process, display and share Your Content with the people
+described in section 6 and the chat rules in section 7.3, only as needed to run the Service, keep it secure, keep the records described in section 10,
+and meet legal obligations.
+
+5.3 You confirm you have the right to use Your Content and that it does not infringe anyone's rights or break the law.
+
+5.4 Do not upload more personal data than is needed. Receipts should show what you paid for, not unrelated
+information. Black out anything unrelated, such as full card numbers.
+
+5.5 Keep your own copies of receipts and documents. The Service is a request and payment tool, not a backup or archive.
+
+## 6. Who can see what
+
+6.1 Your requests and documents can be seen by you, the committee, finance staff and, for requests to their event,
+that event's organisers. Accommodation chat messages can be seen by everyone in the room. Comments you post can be read by those people. Comments marked as internal notes can be read
+only by programme members, not by you.
+
+6.2 Programme members must treat what they see as confidential, use it only to run the programme, and use two-step
+sign-in while they hold a role.
+
+6.3 Actions that change a request are recorded in an audit log that cannot be edited through the Service.
+
+## 7. Accommodation and chat
+
+7.1 For some events an organiser may ask hotels about rooms for the group and open a chat room for approved travellers.
+Marvin shows what hotels say, but **{{ app_name }} does not book rooms, take payment for rooms or guarantee anything a
+hotel says.** You book and pay the hotel yourself. A "hold" is a courtesy from the hotel, not a contract, and it may
+end. An organiser's tick that a hotel "meets the travel policy" is their own judgement, and rates and availability
+may change before you book.
+
+7.2 Staying at the suggested hotel is your choice. Reimbursement still depends on section 4 and the policy.
+
+7.3 You are added to the room for your event automatically and may leave or opt out. Messages in a room can be read by
+everyone in it, are logged while the room exists, and are deleted after the event once all payments for it are completed. Do not post secrets, banking details or
+other people's private information. Be respectful: the rules in section 8 apply to chat.
+
+## 8. Acceptable use
+
+8.1 You must not:
+- break the law or use the Service for anything other than genuine travel support;
+- submit false, duplicated or inflated requests or receipts, or claim the same cost from another source without telling us;
+- attack, probe, overload or bypass the limits or security of the Service;
+- upload malware, or content you have no right to use or that is unlawful;
+- harass or abuse other people in chat, or send spam;
+- access another person's data or act for them without permission.
+
+8.2 We may suspend or remove Your Content, a message, a request or your account if we reasonably believe you have broken this
+section or put the Service or others at risk.
+
+## 9. Free software and third parties
+
+9.1 {{ app_name }} is free software, licensed under the GNU Affero General Public License, version 3. The source code
+is available at <{{ source_url }}>. These terms do not change that licence. They govern your use of the instance of
+the Service run by {{ org_name }}, not the code.
+
+9.2 We rely on third parties, including Wise for payments, our hosting and email providers, hotels, and public sources of
+exchange rates. We are not responsible for their failures, but where the law requires us to remain responsible we will.
+
+## 10. Personal data
+
+10.1 We process personal data as described in our [Privacy Policy](/privacy/), in line with applicable data protection
+law.
+
+10.2 We must keep records of requests, approvals and payments for accounting and audit purposes. That may mean we
+cannot delete some of your data when you ask, or when you close your account.
+
+10.3 If you put other people's personal data into Your Content, you are responsible for having a lawful basis to do so.
+
+## 11. Warranty
+
+11.1 Except as these terms say, and to the extent the law allows, the Service is provided "as is" and "as available",
+and we give no warranty that it is accurate, reliable, secure, uninterrupted or fit for any particular purpose.
+
+11.2 We do not promise that figures such as budgets, remaining amounts, exchange rates or reports are free of error.
+Check them before you rely on them, for example before you book travel.
+
+## 12. Our liability
+
+12.1 **Nothing in these terms limits or excludes our liability for:**
+- death or personal injury caused by our negligence;
+- fraud or fraudulent misrepresentation;
+- any liability that cannot lawfully be limited or excluded.
+
+12.2 Subject to 12.1, **we are not liable for costs you incur before a request is approved and accepted**, or for
+any booking you make with a hotel, including one made while a hold is shown. Until then you travel and book at your own risk.
+
+12.3 Subject to 12.1, we are not responsible for loss or damage that is not foreseeable, for loss of profit, revenue,
+business, goodwill or anticipated savings, or for indirect or consequential loss.
+
+12.4 Subject to 12.1, our total liability to you for all claims arising from or connected with the Service, whether in
+contract, tort (including negligence) or otherwise, is limited to **the amount approved for the request the claim
+relates to**. `[confirm the cap with a lawyer]`
+
+12.5 We are not responsible for any failure or delay caused by events beyond our reasonable control, including
+cancelled events, travel disruption, exchange rate movements and failures of banks or payment providers.
+
+## 13. Ending the relationship
+
+13.1 You may close your account at any time by asking us at `[contact email]`. Money you owe us under section 4
+stays owed.
+
+13.2 We may suspend or end your account on reasonable notice, or immediately if you seriously or repeatedly break
+these terms or the law, or if continuing would put the Service or others at risk.
+
+13.3 Sections that by their nature should continue (including 4.5, 4.7, 7.3, 10, 11, 12 and 15) continue after the end.
+
+## 14. Changes to these terms
+
+14.1 We may change these terms, for example to reflect changes to the Service, the policy or the law. We will email
+you and show a notice in the Service at least 30 days before a change that is reasonably likely to affect your rights
+takes effect, except where the law or security needs a shorter period.
+
+14.2 If you do not accept a change, you may close your account before it takes effect. Using the Service after the
+change takes effect means you accept it.
+
+## 15. General
+
+15.1 These terms, with the {{ app_tagline }} policy and our Privacy Policy, are the whole agreement between us about
+the Service.
+
+15.2 If any part is found unenforceable, the rest stays in force.
+
+15.3 A failure to enforce a right is not a waiver of it.
+
+15.4 You may not transfer your rights under these terms without our written consent. We may transfer ours to a
+successor to the programme, if your rights are not reduced.
+
+15.5 These terms and any dispute arising from them are governed by the law of `[governing law]`. The courts of
+`[jurisdiction]` have exclusive jurisdiction, except that if you are a consumer you keep any right to bring
+proceedings in your home courts and to rely on your mandatory consumer rights. `[confirm with a lawyer]`
+
+## 16. Contact
+
+{{ org_name }}, `[registered address]`. Email: `[contact email]`.
