@@ -30,7 +30,7 @@ from tsp.models import (
 CURRENCY_CHOICES = [
     ('EUR', 'EUR'), ('USD', 'USD'), ('GBP', 'GBP'), ('BRL', 'BRL'),
     ('CZK', 'CZK'), ('PLN', 'PLN'), ('AUD', 'AUD'), ('INR', 'INR'),
-    ('IDR', 'IDR'), ('JPY', 'JPY'),
+    ('IDR', 'IDR'), ('JPY', 'JPY'), ('CHF', 'CHF'),
 ]
 
 INPUT_CLASS = 'input input-bordered w-full'
