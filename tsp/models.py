@@ -7,7 +7,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericRelation
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 from marvin.audit import AuditModel
@@ -45,6 +45,40 @@ OPTIONAL_EXPENSE_CATEGORIES = [
     ('visa', 'Visa fees'),
     ('registration', 'Registration fee'),
 ]
+
+
+class RequestType(models.TextChoices):
+    """What a request is for; the code is the prefix of its reference."""
+
+    TSR = 'TSR', 'Travel Support Request'
+
+
+class RequestCounter(models.Model):
+    """
+    The last number handed out for each request type.
+
+    The number in a reference comes from here, not from the primary key, so it
+    survives a restore or a re-import that renumbers rows. Numbers are never
+    reused: deleting a request leaves a gap.
+    """
+
+    request_type = models.CharField(max_length=8, primary_key=True)
+    last_number = models.PositiveIntegerField()
+
+    @classmethod
+    def allocate(cls, request_type):
+        """Reserve and return the next number. Call inside the saving transaction."""
+        cls.objects.get_or_create(
+            request_type=request_type,
+            defaults={'last_number': settings.REQUEST_NUMBER_START - 1},
+        )
+        # One UPDATE takes the row lock (or SQLite's write lock) before the read,
+        # so two requests created at once cannot be given the same number.
+        cls.objects.filter(request_type=request_type).update(last_number=models.F('last_number') + 1)
+        return cls.objects.get(request_type=request_type).last_number
+
+    def __str__(self):
+        return f'{self.request_type}: {self.last_number}'
 
 
 class DocumentKind(models.TextChoices):
@@ -249,6 +283,13 @@ class TravelRequest(AuditModel):
         related_name='travel_requests',
     )
 
+    # Together these make the reference people quote, as in TSR-001000. The number
+    # comes from RequestCounter and is fixed when the request is created.
+    request_type = models.CharField(
+        max_length=8, choices=RequestType.choices, default=RequestType.TSR, editable=False,
+    )
+    number = models.PositiveIntegerField(editable=False)
+
     # Protected, so deleting an event can never take its requests and their payments with it.
     event = models.ForeignKey(Event, on_delete=models.PROTECT, related_name='requests')
     talk_url = models.URLField(blank=True, null=True)
@@ -287,9 +328,20 @@ class TravelRequest(AuditModel):
 
     class Meta:
         ordering = ['-updated_at']
+        constraints = [
+            models.UniqueConstraint(fields=['request_type', 'number'], name='unique_request_number'),
+        ]
 
     def __str__(self):
         return f'{self.reference} · {self.event.name}'
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.number is None:
+            with transaction.atomic():
+                self.number = RequestCounter.allocate(self.request_type)
+                super().save(*args, **kwargs)
+            return
+        super().save(*args, **kwargs)
 
     @property
     def is_editable_by_requester(self):
@@ -487,13 +539,15 @@ class TravelRequest(AuditModel):
     @property
     def reference(self):
         """
-        The number people quote for this request, as in TSP643.
+        The number people quote for this request, as in TSR-001000.
 
         The same string is used on the page, in notifications and as the Wise
         transfer reference, so a comment, an email and a bank statement all
         name the request the same way.
         """
-        return f'TSP{self.pk}' if self.pk else 'TSP'
+        if self.number is None:
+            return self.request_type
+        return f'{self.request_type}-{self.number:06d}'
 
     def total_actual(self):
         """Sum of what the trip actually cost, as reported with the receipts."""

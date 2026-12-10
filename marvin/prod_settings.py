@@ -105,6 +105,8 @@ TWO_FACTOR_ENFORCED = env_bool('TWO_FACTOR_ENFORCED', default=True)
 EXCHANGE_RATES_FETCH = env_bool('EXCHANGE_RATES_FETCH', default=True)
 WISE_BALANCE_FETCH = USE_WISE and env_bool('WISE_BALANCE_FETCH', default=True)
 
+#  request timeout
+REQUEST_GRACE_DAYS = int(env('REQUEST_GRACE_DAYS', '14'))
 
 # ==============================================================================
 # LOGGING
