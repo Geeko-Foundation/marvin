@@ -1,6 +1,7 @@
 """TSP views: auth, onboarding, events, travel requests, reports, and search."""
 
 import csv
+import os
 import re
 import time
 from decimal import Decimal, InvalidOperation
@@ -25,6 +26,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.http import url_has_allowed_host_and_scheme, urlsafe_base64_decode
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 from django_tables2 import RequestConfig
 
@@ -1205,6 +1207,7 @@ def request_detail(request, pk, travel_request, profile):
         'comments': comments,
         'sees_internal_notes': sees_internal,
         'documents': travel_request.documents.select_related('uploaded_by'),
+        'can_open_documents': can_open_documents(request.user, profile, travel_request),
         'state_history': _history_for(travel_request, sees_internal),
         'comment_form': comment_form,
         'doc_form': doc_form,
@@ -1907,23 +1910,61 @@ def request_form_printable(request, pk, travel_request, profile):
     })
 
 
+def can_open_documents(user, profile, travel_request):
+    """
+    Who may open a request's uploaded files.
+
+    The requester, their own. Finance, because paying a request means checking
+    its receipts. Anyone else only for events they organise: a TSP committee
+    member who does not organise an event cannot open its receipts.
+    """
+    if travel_request.user_id == user.id or profile.is_finance:
+        return True
+    return (travel_request.state != RequestState.DRAFT
+            and travel_request.event.is_organised_by(user))
+
+
+# What the browser is told each kind of upload is. Never the uploader's claim:
+# the form only lets these through, and a fixed type means a file cannot pass
+# itself off as a page.
+DOCUMENT_CONTENT_TYPES = {
+    '.pdf': 'application/pdf',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+}
+
+
 @login_required
+@xframe_options_sameorigin  # the viewer dialog frames a PDF; every other page stays unframeable
 def document_download(request, doc_id):
-    """Download an attached document if the user owns the request or is committee."""
+    """
+    Show an uploaded document in the browser, or save it with ``?download=1``.
+
+    See ``can_open_documents`` for who may.
+    """
     doc = get_object_or_404(Document, pk=doc_id)
     travel_request = doc.request
     profile = get_profile(request.user)
-    is_owner = travel_request.user_id == request.user.id
-    is_staff = profile.is_committee or travel_request.event.is_organised_by(request.user)
-    if not (is_owner or is_staff):
+    if not can_open_documents(request.user, profile, travel_request):
         raise PermissionDenied
+
+    extension = os.path.splitext(doc.original_name)[1].lower()
+    content_type = DOCUMENT_CONTENT_TYPES.get(extension)
+    # Anything unexpected is saved, never shown.
+    inline = content_type is not None and not request.GET.get('download')
 
     try:
         handle = doc.file.open('rb')
     except (FileNotFoundError, ValueError):
         # Archived and cleared after the event, or lost from storage.
         raise Http404('This document is no longer available.')
-    response = FileResponse(handle, as_attachment=True, filename=doc.original_name)
+    response = FileResponse(
+        handle,
+        as_attachment=not inline,
+        filename=doc.original_name,
+        content_type=content_type or 'application/octet-stream',
+    )
     response['X-Content-Type-Options'] = 'nosniff'
     response['Cache-Control'] = 'private, no-store'
     return response
