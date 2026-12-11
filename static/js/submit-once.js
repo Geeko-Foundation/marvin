@@ -5,7 +5,9 @@
 (function () {
   document.addEventListener('submit', function (event) {
     var form = event.target;
-    if (event.defaultPrevented || form.method.toLowerCase() === 'get' || form.hasAttribute('data-download')) return;
+    // A dialog's own Close button posts nothing, so it can be pressed again.
+    var method = form.method.toLowerCase();
+    if (event.defaultPrevented || method === 'get' || method === 'dialog' || form.hasAttribute('data-download')) return;
     if (form.dataset.sending) {
       event.preventDefault();
       return;

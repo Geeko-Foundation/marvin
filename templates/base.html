@@ -57,8 +57,18 @@
       </div>
     </div>
   </dialog>
+  <dialog id="document-dialog" class="modal" closedby="any" aria-labelledby="document-dialog-title">
+    <div class="modal-box flex flex-col gap-3" style="width: min(64rem, 95vw); max-width: none; height: 90vh;">
+      <div class="flex items-center justify-between gap-3">
+        <h1 id="document-dialog-title" class="font-semibold text-lg truncate" data-doc-title></h1>
+        <form method="dialog" class="shrink-0"><button class="btn btn-sm" autofocus>Close</button></form>
+      </div>
+      <div class="flex-1 min-h-0 overflow-auto" data-doc-body></div>
+    </div>
+  </dialog>
   {% load static %}
   <script src="{% static 'js/confirm.js' %}"></script>
+  <script src="{% static 'js/document-viewer.js' %}"></script>
   <script src="{% static 'js/submit-once.js' %}"></script>
   <script src="{% static 'js/search-key.js' %}"></script>
   <script src="{% static 'js/htmx.min.js' %}"></script>

@@ -633,3 +633,66 @@ class CancelWhilePayingTests(TestCase):
         self.client.post(reverse('request_cancel', args=[travel_request.pk]))
         travel_request.refresh_from_db()
         self.assertEqual(travel_request.state, RequestState.ACCEPTED)
+
+
+class DocumentAccessTests(TestCase):
+    """Who may open an upload, and that it opens in the browser."""
+
+    def setUp(self):
+        from django.core.files.base import ContentFile
+
+        from tsp.models import Document
+        self.owner = make_requester('docowner')
+        self.request = make_request(self.owner, RequestState.ACCEPTED)
+        self.doc = Document(request=self.request, kind='receipt', original_name='r.pdf',
+                            mimetype='text/html', size=4, uploaded_by=self.owner)
+        self.doc.file.save('r.pdf', ContentFile(b'%PDF'), save=True)
+        self.url = reverse('document_download', args=[self.doc.pk])
+
+    def get(self, user, **params):
+        self.client.force_login(user)
+        return self.client.get(self.url, params)
+
+    def test_the_owner_views_it_in_the_browser(self):
+        response = self.get(self.owner)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'application/pdf')  # not the uploader's claim
+        self.assertTrue(response['Content-Disposition'].startswith('inline'))
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+
+    def test_download_saves_it_instead(self):
+        response = self.get(self.owner, download=1)
+        self.assertTrue(response['Content-Disposition'].startswith('attachment'))
+
+    def test_another_requester_cannot_open_it(self):
+        self.assertEqual(self.get(make_requester('stranger')).status_code, 403)
+
+    def test_a_tsp_member_who_does_not_organise_the_event_cannot_open_it(self):
+        self.assertEqual(self.get(make_user('notorganiser', [GROUP_TSP])).status_code, 403)
+
+    def test_a_tsp_member_who_organises_the_event_can(self):
+        member = make_user('organisingmember', [GROUP_TSP])
+        self.request.event.organizers.add(member)
+        self.request.state = RequestState.SUBMITTED
+        self.request.save()
+        self.assertEqual(self.get(member).status_code, 200)
+
+    def test_finance_can_open_it_to_check_a_payment(self):
+        self.assertEqual(self.get(make_user('docfinance', [GROUP_FINANCE])).status_code, 200)
+
+    def test_the_viewer_may_frame_the_document_but_only_from_our_own_pages(self):
+        self.assertEqual(self.get(self.owner)['X-Frame-Options'], 'SAMEORIGIN')
+
+    def test_the_page_offers_the_in_page_viewer_only_to_those_who_can_open_it(self):
+        page_url = reverse('request_detail', args=[self.request.pk])
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(page_url), 'data-doc-view="pdf"')
+        self.client.force_login(make_user('curious', [GROUP_TSP]))
+        page = self.client.get(page_url)
+        self.assertContains(page, 'r.pdf')
+        self.assertNotContains(page, 'data-doc-view')
+
+    def test_viewer_kind_follows_the_extension(self):
+        from tsp.models import Document
+        for name, kind in (('a.PDF', 'pdf'), ('a.jpeg', 'image'), ('a.png', 'image'), ('a.exe', '')):
+            self.assertEqual(Document(original_name=name).viewer_kind, kind)

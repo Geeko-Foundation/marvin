@@ -761,5 +761,13 @@ class Document(AuditModel):
     class Meta:
         ordering = ['-created_at']
 
+    @property
+    def viewer_kind(self):
+        """``pdf`` or ``image``: how the in-page viewer shows it, from the name's extension."""
+        extension = os.path.splitext(self.original_name)[1].lower()
+        if extension == '.pdf':
+            return 'pdf'
+        return 'image' if extension in ('.png', '.jpg', '.jpeg') else ''
+
     def __str__(self):
         return f'{self.get_kind_display()}: {self.original_name}'
