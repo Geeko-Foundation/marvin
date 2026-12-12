@@ -126,6 +126,8 @@ class OrganiserTests(TestCase):
     def test_an_organiser_reviews_their_events_requests(self):
         response = self.client.get(reverse('request_detail', args=[self.request.pk]))
         self.assertContains(response, 'Organiser review')
+        # Enter in an amount submits the form, so approving asks first (#88).
+        self.assertContains(response, f'data-confirm="Approve {self.request.reference}?"')
         self.assertEqual(self.approve(self.request), RequestState.APPROVED)
 
     def test_an_organiser_cannot_touch_another_event(self):
