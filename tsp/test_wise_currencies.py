@@ -16,7 +16,7 @@ class WiseCountryCoverageTests(TestCase):
 
         # EUR, GBP, CZK and PLN go over IBAN; the rest need their own rail, and
         # Wise answers "Invalid currency for this account type" without it.
-        iban_currencies = {'EUR', 'GBP', 'CZK', 'PLN'}
+        iban_currencies = {'EUR', 'GBP', 'CZK', 'PLN', 'CHF'}
         for currency, _ in CURRENCY_CHOICES:
             with self.subTest(currency=currency):
                 self.assertTrue(currency in iban_currencies
@@ -215,3 +215,15 @@ class AddressNotStoredTests(TestCase):
         banking = self.client.get(reverse('signup_banking'))
         for name in ('address_line', 'city', 'state', 'postal_code'):
             self.assertContains(banking, f'name="{name}"')
+
+
+class OneCurrencyListTests(TestCase):
+    """Bank accounts, expenses and Wise all offer the same currencies (#93: CHF was missing for bank accounts)."""
+
+    def test_the_lists_agree(self):
+        from payments.gateways.wise_api import SUPPORTED_CURRENCIES
+        from profile.forms import CURRENCY_CHOICES as banking
+        from tsp.forms import CURRENCY_CHOICES as expenses
+        self.assertEqual(banking, expenses)
+        self.assertEqual([code for code, _ in banking], SUPPORTED_CURRENCIES)
+        self.assertIn(('CHF', 'CHF'), banking)
