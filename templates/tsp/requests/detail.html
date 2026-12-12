@@ -190,7 +190,7 @@
           <label class="flex flex-wrap items-center gap-3 mb-3 p-3 bg-base-200 rounded-box text-sm">
             <span class="flex-1">
               Share of the request covered
-              <span class="block opacity-70">Starts at {{ travel_request.event.approval_percent }}%, the usual share for {{ travel_request.event.name }}. Changing it refills every line below.</span>
+              <span class="block opacity-70">Starts at {{ travel_request.event.approval_percent }}%, the usual share for {{ travel_request.event.name }}. Changing it refills the lines that follow it. A line you correct by hand stops following it.</span>
             </span>
             <span class="flex items-center gap-1">
               <input type="number" min="1" max="100" step="1" value="{{ travel_request.event.approval_percent }}"
@@ -214,6 +214,9 @@
                 <option value="{{ option.code }}" data-amount="{{ option.amount }}" data-full="{{ option.full }}"{% if option.selected %} selected{% endif %}>{{ option.code }}</option>
                 {% endfor %}
               </select>
+              <label class="label cursor-pointer gap-1 text-xs" title="Refill this line when the share changes">
+                <input type="checkbox" class="checkbox checkbox-xs" data-follow checked> follows %
+              </label>
             </div>
             {% for option in line.options %}
             <p class="text-xs opacity-80 mt-2{% if not option.selected %} hidden{% endif %}" data-rate-for="{{ option.code }}">
@@ -255,10 +258,17 @@
               var share = Math.min(Math.max(parseFloat(percent.value) || 0, 0), 100);
               line.querySelector('[data-amount]').value = (Math.round(full * share) / 100).toFixed(2);
             }
-            percent.addEventListener('input', function () { lines.forEach(fill); });
+            // A line corrected by hand keeps its amount: the share only refills lines that follow it.
+            function following(line) { return line.querySelector('[data-follow]').checked; }
+            percent.addEventListener('input', function () { lines.forEach(function (line) { if (following(line)) fill(line); }); });
             lines.forEach(function (line) {
               var select = line.querySelector('[data-currency]');
+              var follow = line.querySelector('[data-follow]');
+              line.querySelector('[data-amount]').addEventListener('input', function () { follow.checked = false; });
+              follow.addEventListener('change', function () { if (follow.checked) fill(line); });
               select.addEventListener('change', function () {
+                // A new currency makes the old amount meaningless, so the line follows the share again.
+                follow.checked = true;
                 fill(line);
                 line.querySelectorAll('[data-rate-for]').forEach(function (hint) {
                   hint.classList.toggle('hidden', hint.dataset.rateFor !== select.value);
