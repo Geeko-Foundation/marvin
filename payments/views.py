@@ -190,8 +190,10 @@ def process_payment(request):
     # The queue page sends this through htmx and swaps in the payment's status.
     if request.headers.get('HX-Request'):
         if record is None:
-            return HttpResponse(f'<p class="text-sm text-error mt-3">{escape(text)}</p>')
-        return render(request, 'payments/_status.html', _status_context(record, message=text))
+            response = HttpResponse(f'<p class="text-sm text-error mt-3">{escape(text)}</p>')
+        else:
+            response = render(request, 'payments/_status.html', _status_context(record, message=text))
+        return _toast(response, level, text)
     messages.add_message(request, level, text)
     return redirect('payments:dashboard')
 
@@ -260,7 +262,12 @@ def payment_status(request, pk):
     record = PaymentService().refresh_status(get_object_or_404(PaymentRecord, pk=pk))
     status = _status_context(record)
     if request.headers.get('HX-Request'):
-        return render(request, 'payments/_status.html', status)
+        response = render(request, 'payments/_status.html', status)
+        if status['final']:
+            # Polling stops at the final answer, so this toast shows once.
+            level = messages.SUCCESS if status['paid'] else messages.ERROR
+            _toast(response, level, f'{record.reference}: {status["message"]}')
+        return response
     return JsonResponse({
         'id': record.pk,
         'external_id': record.external_id,
@@ -270,6 +277,12 @@ def payment_status(request, pk):
         'message': status['message'],
         'progress': [reached for _, reached in status['progress']],
     })
+
+
+def _toast(response, level, text):
+    """Have the page show ``text`` as a toast once htmx swaps in ``response`` (static/js/toast.js)."""
+    response['HX-Trigger'] = json.dumps({'marvin-toast': {'level': messages.DEFAULT_TAGS[level], 'text': text}})
+    return response
 
 
 def _status_context(record, message=None):

@@ -185,7 +185,10 @@
         <p class="text-sm opacity-70">This is your own request, so another committee member has to review it.</p>
         {% elif can_review and travel_request.state == 'submitted' %}
         <div class="divider">{% if profile.is_tsp %}Committee review{% else %}Organiser review{% endif %}</div>
-        <form method="post" action="{% url 'request_approve' travel_request.pk %}">
+        {# Enter in an amount field submits the form, so approving always asks first. #}
+        <form method="post" action="{% url 'request_approve' travel_request.pk %}"
+              data-confirm="Approve {{ travel_request.reference }}?" data-confirm-action="Approve"
+              data-confirm-detail="The amounts above are approved and {{ travel_request.user.get_full_name|default:travel_request.user.username }} is told. To leave a comment without approving, use Comments below.">
           {% csrf_token %}
           <label class="flex flex-wrap items-center gap-3 mb-3 p-3 bg-base-200 rounded-box text-sm">
             <span class="flex-1">
@@ -266,7 +269,7 @@
               });
             });
           </script>
-          <textarea name="notes" class="textarea textarea-bordered w-full mb-3" rows="2" placeholder="Approval notes (optional)"></textarea>
+          <textarea name="notes" class="textarea textarea-bordered w-full mb-3" rows="2" placeholder="Approval notes, sent with the approval (optional)"></textarea>
           {% with left=travel_request.event.budget_remaining %}
           {% if left is not None %}
           <p class="text-sm mb-2">
