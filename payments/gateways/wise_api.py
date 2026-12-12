@@ -39,7 +39,7 @@ APPROVE_IN_WISE = 'Approval sent to Wise. Approve it in Wise and it shows as pai
 WISE_SANDBOX_BASE_URL = 'https://api.wise-sandbox.com'
 
 SUPPORTED_CURRENCIES = [
-    'EUR', 'USD', 'GBP', 'BRL', 'CZK', 'PLN', 'AUD', 'INR', 'IDR', 'JPY',
+    'EUR', 'USD', 'GBP', 'BRL', 'CZK', 'PLN', 'AUD', 'INR', 'IDR', 'JPY', 'CHF',
 ]
 
 SANDBOX_SIMULATION_STEPS = (
