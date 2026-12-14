@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 from unittest import mock
 
@@ -559,6 +560,10 @@ class BackgroundPaymentTests(TestCase):
         self.assertContains(response, f'id="pay-{travel_request.pk}"')
         self.assertContains(response, travel_request.reference)
         self.assertNotContains(response, 'hx-trigger')
+        # Finance also gets a toast saying how it went.
+        toast = json.loads(response['HX-Trigger'])['marvin-toast']
+        self.assertEqual(toast['level'], 'success')
+        self.assertIn(travel_request.reference, toast['text'])
 
 
 class StatusFragmentTests(TestCase):
@@ -583,8 +588,11 @@ class StatusFragmentTests(TestCase):
         self.assertContains(waiting, 'hx-trigger="every 4s"')
         self.assertContains(waiting, 'aria-current="step">Sent to Wise<')
         self.assertContains(waiting, 'data-announce')
+        self.assertNotIn('HX-Trigger', waiting)
         record.status = 'success'
         record.save()
         response = self.client.get(url, HTTP_HX_REQUEST='true')
         self.assertContains(response, 'Paid.')
         self.assertNotContains(response, 'hx-trigger')
+        # The final answer is toasted once, since the fragment stops asking.
+        self.assertEqual(json.loads(response['HX-Trigger'])['marvin-toast']['level'], 'success')
