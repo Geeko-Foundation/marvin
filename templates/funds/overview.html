@@ -54,7 +54,7 @@
         <tbody>
           {% for account in accounts %}
           <tr>
-            <td><a href="{% url 'funds:account' account.pk %}" class="link link-hover font-medium">{{ account.label }}</a></td>
+            <td><a href="{% url 'funds:account' account.pk %}" class="link link-hover font-medium">{{ account.label }}</a>{% if account.owner %}<div class="text-xs opacity-60">{{ account.owner }}</div>{% endif %}</td>
             <td>{{ account.currency }}</td>
             <td class="text-right tabular-nums">{{ account.money_in|floatformat:"2g" }}</td>
             <td class="text-right tabular-nums">{{ account.money_out|floatformat:"2g" }}</td>

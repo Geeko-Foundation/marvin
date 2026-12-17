@@ -68,7 +68,9 @@ def _per_currency(pairs):
 
 @funds_required
 def overview(request):
-    accounts = list(FundAccount.objects.filter(kind=AccountKind.EVENT).order_by('-is_active', 'label'))
+    accounts = list(
+        FundAccount.objects.filter(kind=AccountKind.EVENT).order_by('-is_active', 'label').prefetch_related('owner'),
+    )
     for account in accounts:
         rows = {d: 0 for d in Direction.values}
         for direction, total in account.entries.values_list('direction').annotate(

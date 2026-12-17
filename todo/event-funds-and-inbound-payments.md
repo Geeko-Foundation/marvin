@@ -249,6 +249,11 @@ onboarding steps when ordering an IBAN.
       user-token only and this is a personal token. The `/v3` and `/v1` `account-details` POST calls
       are 404. Getting past this needs a user (OAuth) token, or verifying the sandbox profile in
       Wise's sandbox web UI.
+    - **Renaming a jar (2026-12-17, sandbox):** the docs list no rename call, but
+      `PATCH /v4/profiles/{id}/balances/{balanceId}` with `{"name": ...}` changed a jar's name in the
+      sandbox (empty reply; `PUT` and `POST` on the same path, and `/v1`, `/v2` paths, were 404).
+      Undocumented, so not relied on and not yet checked on the live host. The jar's name is still
+      treated as "named at creation": the funds screens show the event's current name beside it.
     - **Not tested:** that the payer's reference arrives (no receiving details, so the simulated bank
       payment answered 400 "No account details found"); what an order costs; funding a transfer to a
       person from a jar; the incoming-transfer reply; webhooks; moving between currencies.

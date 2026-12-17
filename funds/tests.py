@@ -453,3 +453,18 @@ class LifecycleViewTests(TestCase):
         self.assertContains(self.client.get(reverse('funds:account', args=[account.pk])), 'Close and sweep back')
         self.client.force_login(self.committee)
         self.assertNotContains(self.client.get(reverse('funds:account', args=[account.pk])), 'Close and sweep back')
+
+
+class LiveEventNameTests(TestCase):
+    def test_screens_show_the_event_as_it_is_called_now(self):
+        owner = User.objects.create_user('oldname', 'o@example.org', 'pw')
+        account = FundAccount.objects.create(
+            label='XX-EUR: oldname', kind=AccountKind.EVENT, currency='EUR',
+            owner_type=ContentType.objects.get_for_model(owner), owner_id=owner.pk)
+        owner.username = 'newname'
+        owner.save()
+        self.client.force_login(make_user('fin', GROUP_FINANCE))
+        for url in (reverse('funds:account', args=[account.pk]), reverse('funds:overview')):
+            page = self.client.get(url)
+            self.assertContains(page, 'XX-EUR: oldname')
+            self.assertContains(page, 'newname')

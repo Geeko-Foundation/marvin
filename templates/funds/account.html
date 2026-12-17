@@ -5,7 +5,8 @@
 {% block content %}
 <div class="breadcrumbs text-sm mb-2"><ul><li><a href="{% url 'funds:overview' %}">Funding</a></li><li>{{ account.label }}</li></ul></div>
 <h1 class="text-2xl font-bold mb-1">{{ account.label }}</h1>
-<p class="text-sm opacity-60 mb-6">{{ account.get_kind_display }} · {{ account.currency }}{% if not account.is_active %} · closed{% endif %}</p>
+<p class="text-sm opacity-60 mb-6">{{ account.get_kind_display }} · {{ account.currency }}{% if not account.is_active %} · closed{% endif %}{% if account.owner %} · for {{ account.owner }}{% endif %}</p>
+<p class="text-xs opacity-60 -mt-4 mb-6">The name above was set when the account was opened and is not updated if the event is renamed.</p>
 
 <div class="stats stats-vertical sm:stats-horizontal shadow w-full mb-6">
   <div class="stat"><div class="stat-title">Balance</div><div class="stat-value text-3xl {% if balance < 0 %}text-error{% endif %}">{{ balance|floatformat:"2g" }} {{ account.currency }}</div></div>
