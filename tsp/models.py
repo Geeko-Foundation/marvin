@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericRelation
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models, transaction
 from django.utils import timezone
 
@@ -94,6 +94,10 @@ class Event(AuditModel):
 
     name = models.CharField(max_length=200)
     location = models.CharField(max_length=200)
+    # Two-letter country code (ISO 3166), used to name the event's money account. Optional.
+    country = models.CharField(
+        max_length=2, blank=True, validators=[RegexValidator(r'^[A-Za-z]{2}$', 'Use a two-letter country code, such as DE.')],
+    )
     start_date = models.DateField()
     end_date = models.DateField()
     accepting_requests = models.BooleanField(default=True)

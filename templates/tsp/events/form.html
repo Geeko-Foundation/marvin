@@ -18,6 +18,13 @@
         <label class="label" for="{{ form.location.id_for_label }}"><span class="label-text">Location</span></label>
         {{ form.location }}{{ form.location.errors }}
       </div>
+      {% if form.country %}
+      <div class="form-control">
+        <label class="label" for="{{ form.country.id_for_label }}"><span class="label-text">Country code</span></label>
+        {{ form.country }}{{ form.country.errors }}
+        <span class="label-text-alt opacity-60 mt-1">Two letters, such as DE. Used to name the event's money account.</span>
+      </div>
+      {% endif %}
       <div class="grid grid-cols-2 gap-4">
         <div class="form-control">
           <label class="label" for="{{ form.start_date.id_for_label }}"><span class="label-text">Start Date</span></label>

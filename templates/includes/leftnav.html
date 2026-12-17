@@ -48,6 +48,12 @@
             Payments
           </a></li>
           {% endif %}
+          {% if profile.is_committee %}
+          <li><a href="{% url 'funds:overview' %}" class="{% if request.resolver_match.app_name == 'funds' %}active{% endif %}"{% if request.resolver_match.app_name == 'funds' %} aria-current="page"{% endif %}>
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M5 10v8m4-8v8m6-8v8m4-8v8M3 18h18M12 3l9 4H3l9-4z" /></svg>
+            Funding
+          </a></li>
+          {% endif %}
           {% if profile.is_tsp or profile.is_finance %}
           <li><a href="{% url 'reports' %}" class="{% if request.resolver_match.url_name == 'reports' %}active{% endif %}"{% if request.resolver_match.url_name == 'reports' %} aria-current="page"{% endif %}>
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>

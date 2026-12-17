@@ -1,0 +1,63 @@
+# Todo index
+
+One line per task, grouped by document. Done tasks are struck through, never removed.
+Statuses: `open`, `in progress`, `blocked`, `done`.
+
+Maintained by the `todo-docs` skill (`.claude/skills/todo-docs/SKILL.md`).
+
+<!-- todo-index:start -->
+| Doc | Task | Status | Suggestion |
+|---|---|---|---|
+| [accommodation-chat](accommodation-chat.md) | Server: enable the housekeeping timer | open | Run `systemctl list-timers marvin-housekeeping.timer`; `deploy.sh` already installs the units |
+| [accommodation-chat](accommodation-chat.md) | Server: set `REDIS_URL` and `REDIS_REQUIRED=true` | open | Follow "Redis" in `chat/SETUP.md`; bind to 127.0.0.1 with a password |
+| [accommodation-chat](accommodation-chat.md) | Server: confirm hold warnings appear live in an open room | open | Run `lodging_housekeeping` against a hold under 24h with a room open |
+| [accommodation-chat](accommodation-chat.md) | Server: confirm which uvicorn the service runs | open | Keep `.venv/bin/uvicorn`; if `/usr/local/bin/uvicorn`, check its Python has all dependencies |
+| [accommodation-chat](accommodation-chat.md) | Unread badge on the Stay & chat nav entry | open | Track a last-read time per member and count newer messages in `chat/context_processors.py` |
+| [accommodation-chat](accommodation-chat.md) | Show hold times in the event's time zone, not UTC | open | Add a time zone to Event and convert in `OfferForm` and the templates |
+| [accommodation-chat](accommodation-chat.md) | Policy nightly cap next to the suggested range | open | Add an optional cap per event, then flag hotels above it in the sidebar |
+| [accommodation-chat](accommodation-chat.md) | Inbound email parsing for hotel replies | open | Defer; for now organisers use "Enter their reply" |
+| [accommodation-chat](accommodation-chat.md) | Re-tick hotels in rooms opened before the policy tick | open | One-off data fix: tick known-good hotels in a data migration or by hand |
+| [accommodation-chat](accommodation-chat.md) | Review untracked files before committing (`otp-codes.txt` first) | open | Delete or ignore `sandbox.txt`, `otp-codes.txt`, `.idea/`, `.junie/`; check for secrets |
+| [accommodation-chat](accommodation-chat.md) | Let organisers paste a hotel picture by hand | open | Only if bot-protected sites are common; add an upload field on the hotel row |
+| [toasts-app-wide](toasts-app-wide.md) | Toasts on the sign-up wizard and login page | open | Include `partials/toasts.html` and drop their own message loops in one change |
+| [toasts-app-wide](toasts-app-wide.md) | Toasts on error pages | open | Do together with the wizard and login so messages are not duplicated |
+| [toasts-app-wide](toasts-app-wide.md) | Toasts on the hotel pages | open | Include `partials/toasts.html` and `toast.js` in `hotel_base.html` |
+| [toasts-app-wide](toasts-app-wide.md) | Push-alert toggle toast | open | Call `marvinToast` from `static/js/alerts.js`; start here, it is small |
+| [toasts-app-wide](toasts-app-wide.md) | Dashboard live refresh failure toast | open | Handle `htmx:responseError` and `htmx:sendError`; clear on next success |
+| [toasts-app-wide](toasts-app-wide.md) | Payments status toast | open | Raise a toast when a watched payment moves to sent or failed |
+| [toasts-app-wide](toasts-app-wide.md) | "Already sending" toast in submit-once | open | Call `marvinToast('info', ...)` from `static/js/submit-once.js` |
+| [toasts-app-wide](toasts-app-wide.md) | Wise bank setup progress toasts | open | Step-by-step info toasts from the progress view |
+| [toasts-app-wide](toasts-app-wide.md) | Tests and CSS rebuild for the toast changes | open | Test each view renders the stack once; rebuild CSS per `css_build/README.md` |
+| [legal-documents](legal-documents.md) | T1: Delete chat messages after the event once payments are complete | open | Add a step to run_housekeeping in chat/services.py; test it |
+| [legal-documents](legal-documents.md) | T2: Serve the documents at /terms/ and /privacy/ | open | Markdown library, a public view, two routes, links in nav and sign-up |
+| [legal-documents](legal-documents.md) | T3: Fill in the placeholders | open | Grep for bracketed placeholders; lawyer reviews cap and lawful bases |
+| [legal-documents](legal-documents.md) | T4: Decide retention for room records and hotel inquiries | open | None yet, needs a decision on how long to keep them |
+| [legal-documents](legal-documents.md) | T5: Record which version of the terms a user accepted | open | Add terms_version and terms_accepted_at to UserProfile; ask at sign-up |
+| [pluggable-bank-providers](pluggable-bank-providers.md) | T1: Decide whether to start (needs a real second adopter) | open | None yet, needs a decision on who the second adopter is and which bank |
+| [pluggable-bank-providers](pluggable-bank-providers.md) | T2: Decide where bank details live | open | None yet, prefer the plug-in holding them over Marvin storing them |
+| ~~[pluggable-bank-providers](pluggable-bank-providers.md)~~ | ~~T3: Write down the rule for contributors, now~~ | done | ~~Added to CONTRIBUTING.md and a new CLAUDE.md~~ |
+| [pluggable-bank-providers](pluggable-bank-providers.md) | T4: Define a RecipientProvider interface | open | Design it against Wise plus the second adopter's bank |
+| [pluggable-bank-providers](pluggable-bank-providers.md) | T5: Generalise the profile fields | open | RenameField migration; rehearse on a copy of production data |
+| [pluggable-bank-providers](pluggable-bank-providers.md) | T6: Move Wise onboarding behind the provider | open | Move code in small steps with the Wise tests passing |
+| [pluggable-bank-providers](pluggable-bank-providers.md) | T7: Webhook registry | open | A webhook_urls() hook on the gateway with its own signature check |
+| [pluggable-bank-providers](pluggable-bank-providers.md) | T8: Build one reference plug-in | open | The second adopter's bank, or a SEPA pain.001 export |
+| [pluggable-bank-providers](pluggable-bank-providers.md) | T9: Write the bring-your-own-bank guide | open | Put it in docs/ and link it from the README |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T1: Confirm the open points (45 days, conversion, default mode, alert recipients) | open | None yet, needs a decision from finance; lean to 45 days for both, convert at sweep, shared intake default |
+| ~~[event-funds-and-inbound-payments](event-funds-and-inbound-payments.md)~~ | ~~T2: Create the funds app~~ | done | ~~Mirror payments; test that funds never imports tsp or Wise code~~ |
+| ~~[event-funds-and-inbound-payments](event-funds-and-inbound-payments.md)~~ | ~~T3: Models: accounts, append-only ledger, assignments~~ | done | ~~Forbid updates and deletes; corrections are new rows; payer data kept apart for clearing~~ |
+| ~~[event-funds-and-inbound-payments](event-funds-and-inbound-payments.md)~~ | ~~T4: Provider interface (FundsProvider) and manual provider~~ | done | ~~Design it with Wise and the manual provider together; first piece of pluggable-bank-providers~~ |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T5: Wise provider (jars, investmentState, IBANs, movements, webhooks) | blocked | Built and checked against the docs, tested with a faked client; jars, moves and idempotency confirmed in the sandbox; receiving details, statements and the incoming-transfer fetch are not (see T16) |
+| ~~[event-funds-and-inbound-payments](event-funds-and-inbound-payments.md)~~ | ~~T6: Event jar lifecycle (create, fund, sweep back at close)~~ | done | ~~`funds_event` command and finance buttons; close refused with open payments, held money or an overdraft~~ |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T7: Inbound pool (assign, create only when needed, 10 slots per currency, USD/GBP/EUR only, 45-day quarantine) | open | Assignments are history, never overwritten; quarantine counts as taken; currencies are a setting |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T8: Matching (IBAN and window, reference with check digit, else suspense) | open | Pure functions with a table of example references |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T9: Sweep to the event jar, idempotent, with conversion record | open | Run on commit with a retry command; pool jars zero after a clean run |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T10: Suspense list, assignment and alerts | open | Reuse email and push alerts; show age |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T11: Weekly reconciliation and investmentState check | open | Management command on the housekeeping timer; never correct silently |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T12: Returns and reversals | open | Mirror on_payment_returned; link with reversal_of |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T13: Warn the approver when the jar does not cover approvals | open | Read-only funds call from the review view; tsp never mentions Wise |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T14: Pay outbound from the event jar | open | Optional source account on the gateway call; do T16 first |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T15: Clear payer details at archive | open | Add to archive_event; update the privacy document |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T18: Funding screens and the "Funding" left-nav entry | in progress | Read-only screens, menu entry and event-card funds link built; still to do: actions as T6, T7, T10, T11 land |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T16: Sandbox tests for the unconfirmed items | in progress | Jars, moves and idempotency confirmed; per-jar IBAN, statements and references not working or untested; needs a verified sandbox profile and a webhook URL |
+| [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T17: Docs and CLAUDE.md rules for funds | open | Update CONTRIBUTING.md when the first provider exists |
+<!-- todo-index:end -->

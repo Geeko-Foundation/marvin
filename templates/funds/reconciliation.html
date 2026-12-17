@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Reconciliation · Funding{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-bold mb-2">Funding</h1>
+<p class="text-sm opacity-60 mb-4">The ledger compared with what the provider reports. A difference stays visible until someone records an entry that explains it.</p>
+{% include "funds/_tabs.html" with current="reconciliation" %}
+
+{% if runs %}
+<div class="grid gap-4 lg:grid-cols-[16rem_1fr]">
+  <ul class="menu bg-base-100 rounded-box shadow-sm self-start" aria-label="Runs">
+    {% for run in runs %}
+    <li><a href="?run={{ run.pk }}" class="{% if run.pk == selected.pk %}active{% endif %}"{% if run.pk == selected.pk %} aria-current="true"{% endif %}>
+      {{ run.ran_at|date:"j M Y" }}
+      {% if run.difference_count %}<span class="badge badge-warning badge-sm">{{ run.difference_count }} difference{{ run.difference_count|pluralize }}</span>{% else %}<span class="badge badge-success badge-sm">All match</span>{% endif %}
+    </a></li>
+    {% endfor %}
+  </ul>
+
+  <div class="card bg-base-100 shadow-sm">
+    <div class="card-body p-0">
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead><tr><th>Account</th><th>Currency</th><th class="text-right">Ledger</th><th class="text-right">Provider balance</th><th class="text-right">Difference</th><th></th></tr></thead>
+          <tbody>
+            {% for line in selected.lines.all %}
+            <tr {% if line.difference %}class="bg-error/10"{% endif %}>
+              <td>{{ line.account.label }}</td><td>{{ line.account.currency }}</td>
+              <td class="text-right tabular-nums">{{ line.ledger_balance|floatformat:"2g" }}</td>
+              <td class="text-right tabular-nums">{{ line.provider_balance|floatformat:"2g" }}</td>
+              <td class="text-right tabular-nums {% if line.difference %}text-error{% endif %}">{{ line.difference|floatformat:"2g" }}</td>
+              <td>{% if line.difference %}<span class="badge badge-error">✗ Difference</span>{% else %}<span class="badge badge-success">✓ Match</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if selected.notes %}<p class="text-sm p-4">{{ selected.notes }}</p>{% endif %}
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="card bg-base-100 shadow-sm"><div class="card-body"><p class="opacity-60">No weekly check has run yet.</p></div></div>
+{% endif %}
+{% endblock %}

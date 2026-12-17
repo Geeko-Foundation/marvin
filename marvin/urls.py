@@ -14,6 +14,7 @@ urlpatterns = [
     path('webpush/', include('webpush.urls')),
     path('', include('chat.urls')),
     path('payments/', include('payments.urls')),
+    path('funds/', include('funds.urls')),
     path('profile/', include('profile.urls')),
     path('', include('tsp.urls')),
 ]

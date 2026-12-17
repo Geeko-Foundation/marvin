@@ -51,6 +51,18 @@ suites are a reasonable guide: `tsp/tests.py` for the lifecycle and
 permissions, `payments/` for gateways and payment records, and the
 `tsp/test_*.py` modules for individual features.
 
+**Payments stay behind the plug-in layer.** Marvin is meant to work with banks
+other than Wise. Payment features go through `PaymentGateway` and
+`PayableAdapter` in `payments/base.py`. Logic that only makes sense for Wise
+(recipient setup, verification, account types, balance checks, CSV batches,
+webhooks) belongs in the Wise modules (`payments/gateways/wise*.py`,
+`profile/services/wise_*.py`), not in `tsp/views.py`, `tsp/models.py` or the
+templates. Shared code should ask a gateway or provider, and never test for
+Wise by name. Some Wise-specific code already sits in the shared modules; do
+not add to it, and move code out when you are already changing it. A Wise
+feature must never become a requirement for every provider. The plan for a
+full "bring your own bank" interface is in `todo/pluggable-bank-providers.md`.
+
 **Migrations that do not lose data.** If a change removes a field or a choice,
 say what happens to rows already using it. Prefer moving the information
 somewhere it survives over deleting it, and make the migration reversible

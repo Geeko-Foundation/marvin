@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+
+{% block title %}Funding{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-bold mb-2">Funding</h1>
+<p class="text-sm opacity-60 mb-4">Money held for each event. Amounts are never added across currencies.</p>
+{% include "funds/_tabs.html" with current="overview" %}
+
+{% if held_count %}
+<div role="alert" class="alert alert-error mb-4">
+  <span><strong>{{ held_count }} payment{{ held_count|pluralize }} held in suspense</strong>, the oldest for {{ oldest_held_days }} day{{ oldest_held_days|pluralize }} (limit {{ suspense_limit_days }}). <a href="{% url 'funds:suspense' %}" class="link">Review {{ held_count|pluralize:"it,them" }}</a></span>
+</div>
+{% endif %}
+{% if latest_run and latest_run.difference_count %}
+<div role="alert" class="alert alert-warning mb-4">
+  <span><strong>The last weekly check found {{ latest_run.difference_count }} difference{{ latest_run.difference_count|pluralize }}</strong> ({{ latest_run.ran_at|date:"j M" }}). <a href="{% url 'funds:reconciliation' %}" class="link">See the check</a></span>
+</div>
+{% endif %}
+
+<div class="stats stats-vertical lg:stats-horizontal shadow w-full mb-6">
+  <div class="stat">
+    <div class="stat-title">Main balance</div>
+    {% for currency, amount in main_totals %}<div class="stat-value text-2xl">{{ amount|floatformat:"2g" }} {{ currency }}</div>{% empty %}<div class="stat-value text-2xl opacity-40">None set up</div>{% endfor %}
+  </div>
+  <div class="stat">
+    <div class="stat-title">Held in event jars</div>
+    {% for currency, amount in jar_totals %}<div class="stat-value text-2xl">{{ amount|floatformat:"2g" }} {{ currency }}</div>{% empty %}<div class="stat-value text-2xl opacity-40">0</div>{% endfor %}
+    <div class="stat-desc">{{ open_accounts|length }} open event{{ open_accounts|length|pluralize }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-title">In suspense</div>
+    {% for currency, amount in held_totals %}<div class="stat-value text-2xl {% if forloop.first %}text-error{% endif %}">{{ amount|floatformat:"2g" }} {{ currency }}</div>{% empty %}<div class="stat-value text-2xl opacity-40">0</div>{% endfor %}
+    <div class="stat-desc">{{ held_count }} payment{{ held_count|pluralize }}, not yet assigned</div>
+  </div>
+  <div class="stat">
+    <div class="stat-title">Weekly check</div>
+    <div class="stat-value text-2xl">
+      {% if not latest_run %}<span class="badge badge-ghost">Not run yet</span>
+      {% elif latest_run.difference_count %}<span class="badge badge-warning">{{ latest_run.difference_count }} difference{{ latest_run.difference_count|pluralize }}</span>
+      {% else %}<span class="badge badge-success">All match</span>{% endif %}
+    </div>
+    {% if latest_run %}<div class="stat-desc">Ran {{ latest_run.ran_at|date:"D j M" }}</div>{% endif %}
+  </div>
+</div>
+
+<div class="card bg-base-100 shadow-sm">
+  <div class="card-body p-0">
+    <h2 class="text-lg font-semibold p-4 pb-0">Event jars</h2>
+    {% if accounts %}
+    <div class="overflow-x-auto">
+      <table class="table table-zebra">
+        <thead><tr><th>Event</th><th>Currency</th><th class="text-right">Money in</th><th class="text-right">Money out</th><th class="text-right">Balance</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for account in accounts %}
+          <tr>
+            <td><a href="{% url 'funds:account' account.pk %}" class="link link-hover font-medium">{{ account.label }}</a></td>
+            <td>{{ account.currency }}</td>
+            <td class="text-right tabular-nums">{{ account.money_in|floatformat:"2g" }}</td>
+            <td class="text-right tabular-nums">{{ account.money_out|floatformat:"2g" }}</td>
+            <td class="text-right tabular-nums font-medium {% if account.current < 0 %}text-error{% endif %}">{{ account.current|floatformat:"2g" }}</td>
+            <td>{% if not account.is_active %}<span class="badge badge-ghost">Closed</span>{% elif account.current < 0 %}<span class="badge badge-error">Overdrawn</span>{% else %}<span class="badge badge-success">Open</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="p-4 opacity-60">No event has a jar yet. They appear here once an event is funded.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

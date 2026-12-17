@@ -13,6 +13,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from payments.forms import ProcessPaymentForm
 from payments.gateways.wise_api import WiseApiError
+from payments.gateways.wise_funds import WiseFundsProvider
 from payments.models import PaymentRecord, WiseLogEntry, masked, transfer_id_in
 from payments.registry import (
     check_payment_permission,
@@ -341,6 +342,43 @@ def _log_webhook(request, signed):
     )
 
 
+def _funds_notification(actions):
+    """
+    Act on a Wise notification about incoming money.
+
+    A credited incoming transfer is fetched and recorded; failing to read it is a 502 so Wise
+    retries. Statement re-reads are only a backstop (statements may need SCA), so a failure there
+    is logged and answered 200; the weekly reconciliation finds anything missed.
+    """
+    from funds import ingest
+    from funds.base import ProviderError
+    from funds.models import FundAccount
+    from funds.registry import get_provider
+
+    provider = get_provider('wise')
+    if provider is None:
+        return JsonResponse({'status': 'ignored: funds provider not loaded'})
+    created = 0
+    try:
+        for transfer_id in actions['fetch']:
+            created += len(ingest.record([provider.fetch_incoming(transfer_id)]))
+    except ProviderError:
+        logger.exception('Wise incoming transfer could not be read back')
+        return JsonResponse({'error': 'Could not read the incoming transfer.'}, status=502)
+
+    refresh = actions['refresh']
+    if refresh:
+        accounts = FundAccount.objects.filter(provider='wise', is_active=True).exclude(external_id='')
+        if '*' not in refresh:
+            accounts = accounts.filter(external_id__in=refresh)
+        for account in accounts:
+            try:
+                created += len(ingest.sync_account(provider, account))
+            except ProviderError:
+                logger.warning('Wise statement for balance %s could not be read', account.external_id, exc_info=True)
+    return JsonResponse({'status': 'ok', 'recorded': created})
+
+
 @csrf_exempt
 @require_http_methods(['GET', 'HEAD', 'POST'])
 def wise_webhook(request):
@@ -378,6 +416,10 @@ def wise_webhook(request):
         return JsonResponse({'error': 'Malformed JSON.'}, status=400)
     if not isinstance(event, dict):
         return JsonResponse({'error': 'Malformed JSON.'}, status=400)
+
+    actions = WiseFundsProvider.notification_actions(event)
+    if actions['fetch'] or actions['refresh']:
+        return _funds_notification(actions)
 
     transfer_id = transfer_id_from(event)
     if transfer_id is None:

@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block title %}{{ account.label }} · Funding{% endblock %}
+
+{% block content %}
+<div class="breadcrumbs text-sm mb-2"><ul><li><a href="{% url 'funds:overview' %}">Funding</a></li><li>{{ account.label }}</li></ul></div>
+<h1 class="text-2xl font-bold mb-1">{{ account.label }}</h1>
+<p class="text-sm opacity-60 mb-6">{{ account.get_kind_display }} · {{ account.currency }}{% if not account.is_active %} · closed{% endif %}</p>
+
+<div class="stats stats-vertical sm:stats-horizontal shadow w-full mb-6">
+  <div class="stat"><div class="stat-title">Balance</div><div class="stat-value text-3xl {% if balance < 0 %}text-error{% endif %}">{{ balance|floatformat:"2g" }} {{ account.currency }}</div></div>
+  <div class="stat"><div class="stat-title">Money in</div><div class="stat-value text-2xl">{{ money_in|floatformat:"2g" }}</div></div>
+  <div class="stat"><div class="stat-title">Money out</div><div class="stat-value text-2xl">{{ money_out|floatformat:"2g" }}</div></div>
+</div>
+
+{% if can_act %}
+<div class="card bg-base-100 shadow-sm mb-6"><div class="card-body">
+  <h2 class="font-semibold">Move money</h2>
+  <form method="post" action="{% url 'funds:fund' account.pk %}" class="flex flex-wrap items-end gap-2">
+    {% csrf_token %}
+    <label class="form-control"><span class="label-text text-xs">Fund from the main balance ({{ account.currency }})</span>
+      <input name="amount" inputmode="decimal" class="input input-bordered input-sm w-40" required></label>
+    {% if not can_move %}<label class="label cursor-pointer gap-2 text-xs"><input type="checkbox" name="moved_by_hand" class="checkbox checkbox-xs" required> I moved it at the bank</label>{% endif %}
+    <button class="btn btn-primary btn-sm">Fund</button>
+  </form>
+  <form method="post" action="{% url 'funds:close' account.pk %}" class="mt-2" onsubmit="return confirm('Sweep what is left back to the main balance and close this jar?')">
+    {% csrf_token %}
+    {% if not can_move %}<label class="label cursor-pointer justify-start gap-2 text-xs"><input type="checkbox" name="moved_by_hand" class="checkbox checkbox-xs"> I moved the rest back at the bank</label>{% endif %}
+    <button class="btn btn-outline btn-sm">Close and sweep back</button>
+    <span class="text-xs opacity-60 ml-2">Refused while requests are approved or payments are still being sent.</span>
+  </form>
+</div></div>
+{% endif %}
+
+{% if assignments %}
+<div class="card bg-base-100 shadow-sm mb-6"><div class="card-body">
+  <h2 class="font-semibold">Used for</h2>
+  <ul class="text-sm">
+    {% for a in assignments %}<li>{{ a.owner_label }}: {{ a.valid_from|date:"j M Y" }} to {{ a.valid_until|date:"j M Y" }}, free again from {{ a.quarantine_until|date:"j M Y" }}</li>{% endfor %}
+  </ul>
+</div></div>
+{% endif %}
+
+<div class="card bg-base-100 shadow-sm">
+  <div class="card-body p-0">
+    <h2 class="text-lg font-semibold p-4 pb-0">Ledger</h2>
+    {% if entries %}
+    <div class="overflow-x-auto">
+      <table class="table table-zebra">
+        <thead><tr><th>Date</th><th>What</th><th>Source</th><th>Matched by</th><th class="text-right">Amount</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for e in entries %}
+          <tr {% if e.reversed %}class="opacity-50 line-through"{% endif %}>
+            <td class="whitespace-nowrap">{{ e.occurred_at|date:"j M Y" }}</td>
+            <td>{{ e.description|default:"-" }}{% if e.reversal_of_id %} <span class="text-xs opacity-60">(reverses an earlier entry)</span>{% endif %}</td>
+            <td>{{ e.get_source_display }}</td>
+            <td>{{ e.matched_by|default:"-" }}</td>
+            <td class="text-right tabular-nums whitespace-nowrap {% if e.direction == 'in' %}text-success{% endif %}"{% if e.rate %} title="{{ e.original_amount }} {{ e.original_currency }} at {{ e.rate }}{% if e.fee %}, fee {{ e.fee }}{% endif %}"{% endif %}>{% if e.direction == 'in' %}+{% else %}−{% endif %} {{ e.amount|floatformat:"2g" }} {{ e.currency }}</td>
+            <td>
+              {% if e.reversed %}<span class="badge badge-ghost">↺ Reversed</span>
+              {% elif e.status == 'returned' %}<span class="badge badge-info">↩ Returned</span>
+              {% elif e.status == 'held' %}<span class="badge badge-warning">Held</span>
+              {% else %}<span class="badge badge-success">✓ {{ e.get_status_display }}</span>{% endif %}
+              {% if e.rate %}<span class="badge badge-ghost badge-sm">converted</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="text-xs opacity-60 p-4">Entries are never edited or deleted. A correction is a new entry that reverses an earlier one.</p>
+    {% else %}
+    <p class="p-4 opacity-60">Nothing recorded yet.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

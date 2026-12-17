@@ -1,0 +1,281 @@
+# TODO: Event funds, inbound donations and payment tracking
+
+Status: designed, not started; open questions in T1
+Updated 2026-12-15 (T2, T3, T4, T6 done; T5 built but unconfirmed; T18 in progress)
+
+## Context
+
+Each event should have its own money, so what has come in and gone out for it can be tracked and
+reconciled. Some events take donations from outside donors (inbound); the rest are only funded by us
+and pay requesters out (outbound). Tracking correct payments is the main requirement.
+
+Today there is one Wise balance. `payments/gateways/wise_api.py` reads it (`list_balances`) and
+`tsp/views.py` compares it to what events need (`_event_money`, `_shortfalls`). Nothing records money
+per event, and nothing records incoming payments.
+
+**Decisions made (2026-12-14)**
+
+- A Wise **jar** is a `SAVINGS` balance. One jar per event, one currency. Jars can be created many
+  times; a `STANDARD` balance is one per currency per profile, so event jars are *not* standard ones.
+- **IBAN-enabled "pool" jars** with generic names are reused between events. There are 10 IBAN slots
+  per currency. Create a pool jar only when events overlap and need one.
+- **Inbound is supported in USD, GBP and EUR only** (noted 2026-12-14). So at most 3 pools of 10 slots.
+  Only EUR has a true IBAN. Wise issues local account details for the other two (account number and
+  sort code or routing number), so read "IBAN" in this document as "account details". An event whose
+  jar is in another currency (for example CHF) can still take donations, but they arrive in one of the
+  three and are converted at sweep.
+- **Attribution:** an IBAN belongs to the event assigned to it at the payment's `occurred_at`, and the
+  payment's reference must agree. A missing or conflicting reference means the money is **held in
+  suspense**, never guessed. Payments that arrive late (after the window) are held too.
+- **Shared intake jar** (one IBAN, several events, routed by reference) is allowed as a per-event mode,
+  for donors who can be given a reference. See the matching rules in T8.
+- **Time limits:** 45 days. Assumed to apply both to how long after an event donations are still
+  accepted and to the quarantine before an IBAN is reused. Confirm in T1.
+- At event close, leftover money is swept back to the main balance, as a recorded movement.
+- **Reconciliation** weekly. **Alerts** (suspense items, differences, pool exhausted) go to finance and
+  the committee. **No donation page** for now. The approver is **warned**, not blocked, when an event's
+  jar balance does not cover what is approved.
+- **Store as little as possible:** payer details only for the life of the event, then cleared.
+- The Wise token is a personal token, not subject to SCA, so statement reads are expected to work. A jar
+  can only be used through the API while `investmentState` is `NOT_INVESTED`.
+
+**Where it lives: a new Django app, `funds`.** The `payments` app sends money to people through
+gateways. This is a different job: holding money per event, a ledger, matching incoming payments and
+reconciling. Keep it provider-neutral and host-independent, as `payments` is: it must not import
+`tsp`. An event is attached through a generic link or a small adapter, as `PayableAdapter` does. The
+Wise parts of the provider live with the other Wise modules (`payments/gateways/wise*.py`), per
+`CLAUDE.md`. `tsp` asks `funds` for an event's balance and never asks Wise.
+
+**Not yet confirmed (test in the sandbox, T16):** whether every payment route (SEPA, SWIFT, Faster
+Payments) passes the payer's reference through; transfer funding from a specific jar; fees and
+onboarding steps when ordering an IBAN.
+
+## Tasks
+
+### Decisions
+
+- [ ] **T1: Confirm the open points.** What the 45 days covers; whether donors paying in another
+  currency are converted when swept (rate and fee recorded) or refused; the default mode per event
+  (own IBAN or shared intake); who in finance and the committee gets alerts.
+  - *Suggestion:* none yet, needs a decision from finance on those four points. Since inbound is only
+    USD, GBP and EUR, conversion at sweep will be common for events budgeted in anything else, so
+    record the rate and fee on the ledger row. Lean towards:
+    45 days for both windows, convert at sweep and record the rate, shared intake as the default.
+
+### Foundation
+
+- [x] ~~**T2: Create the `funds` app.**~~ Scaffold, add to `INSTALLED_APPS`, no import of `tsp`.
+  - *Suggestion:* mirror `payments` (`apps.py`, `registry.py`, `base.py`). Add a test that fails if
+    `funds` imports `tsp` or any Wise module.
+
+- [x] ~~**T3: Models.**~~ `FundAccount` (provider, external id, currency, kind: event, pool, shared intake,
+  suspense, main; status). `LedgerEntry`, append-only: direction, amount, currency, provider and
+  external id (unique together, so repeats are harmless), `occurred_at`, source (webhook, statement,
+  manual), how it was matched, the event it is earmarked to, a paired-movement id, and `reversal_of`.
+  `InboundAssignment` (pool jar, event, from, until, quarantine until). Payer fields with an expiry.
+  - *Suggestion:* forbid updates and deletes in `save()` and in the admin; corrections are new rows.
+    Money as `Decimal` with currency on every row. Keep payer name and reference apart from the
+    permanent columns so T15 can clear them.
+
+- [x] ~~**T4: Provider interface.**~~ `FundsProvider`: create a jar, read a balance, move money between
+  jars (idempotent), list transactions since a time, and turn a notification into a common incoming
+  payment. Load from a `FUNDS_PROVIDERS` setting. Include a manual provider that reads an imported
+  statement file.
+  - *Suggestion:* design it with the Wise implementation and the manual one together, so the shape is
+    not Wise's. This is the first real piece of `todo/pluggable-bank-providers.md`.
+  - *Done 2026-12-15:* `funds/base.py` (`FundsProvider`, `IncomingPayment`, `ProviderAccount`, with
+    a `capabilities` set so a provider says what it cannot do), `funds/registry.py`,
+    `funds/providers/manual.py` (statement CSV: `transaction_id, date, account, amount, currency,
+    reference, payer`), `funds/ingest.py` and `manage.py funds_sync --provider manual --file ...`.
+    Until matching (T8) exists, every credit is recorded as HELD on the account it arrived in, so it
+    appears in suspense and nothing is guessed. Re-reading is harmless (unique provider id) and
+    starts a day before the last payment seen, since notifications arrive out of order. Setting:
+    `FUNDS_PROVIDERS`.
+
+- [ ] **T5: Wise provider** (built and checked against the docs; waits on T16 to run it). In `payments/gateways/` (Wise modules only): create `SAVINGS` jars; read
+  `investmentState` and refuse anything but `NOT_INVESTED`; order IBANs; move money between jars with
+  an idempotency id; fetch an incoming transfer (reference, payer, `balanceId`, `accountDetailsId`);
+  read statements; handle the webhooks `account-details-payment#state-change`,
+  `incoming-transfer#credited` and `balances#update`.
+  - *Suggestion:* the credited webhook is thin, so always fetch the incoming transfer. Sort events by
+    `occurred_at`, since they can arrive out of order. Needs the webhook registry from
+    `pluggable-bank-providers.md` T7, or a small Wise-only route as a first step.
+  - *Built 2026-12-15, checked against the docs, not run:* `payments/gateways/wise_funds.py`
+    (`WiseFundsProvider`). Creates `SAVINGS` jars (name required, `X-idempotence-uuid`), refuses any
+    jar that is not `NOT_INVESTED`, moves money between jars (same currency; conversion needs a
+    quote with `payOut: BALANCE`, user token only, so it waits for T9), and reads incoming money
+    two ways. Main route: `incoming-transfer#credited` carries only an id, so the transfer is
+    fetched (`GET /incoming-transfers/{id}`, which gives payer, reference and balance). Backstop:
+    the balance statement, re-read on `balances#update` and `account-details-payment#state-change`.
+    Both record under Wise's reconciliation reference, so one payment seen both ways is recorded
+    once. A failed fetch returns 502 so Wise retries; a failed statement is only logged. The
+    existing signed `payments:wise_webhook` route does this; move it to a registry route when
+    `pluggable-bank-providers.md` T7 exists. Needs `USE_WISE`. Tests use a faked client.
+    - *Update:* the run against the sandbox is recorded under T16; parts 1, 2 and 4 below were
+    confirmed as risks (statements are SCA-rejected, and no per-jar details could be ordered).
+- *Found in the docs, to resolve in T16:* (1) `account-details-orders` takes only a currency, so
+    it cannot give a jar its own IBAN. `bank-details` (`targetAccountId`) can, but Wise support has
+    to enable it, it needs a user token (not a personal one), and the docs do not say it accepts a
+    SAVINGS jar. If it does not, the "IBAN per jar" design needs rethinking, for example one
+    standard balance per currency with matching done by reference only. (2) Statements are SCA
+    protected outside US, AU, NZ, SG, CA and MY, and the docs do not say a personal token is exempt,
+    which weakens T11's weekly check if it fails. (3) The incoming transfer is documented only under
+    `/2026Q4`, while our client uses legacy paths on `api.transferwise.com`; confirm that host
+    serves it. (4) The `account-details-payment` webhook has no payer reference. (5) Only statement
+    type `DEPOSIT` is accepted as a bank deposit; `INCOMING_CROSS_BALANCE` looks like our own jar
+    movements. Cost and per-currency limits for account details are not stated.
+
+### Event money
+
+- [x] ~~**T6: Event jar lifecycle.**~~ Create a jar named `EVT0042 <event>` when the event is funded;
+  fund it from the main balance as a recorded pair of entries; at close, sweep what is left back.
+  - *Suggestion:* a management command and a button for finance. Refuse to close while payments
+    are still open.
+  - *Done 2026-12-15:* `funds/lifecycle.py` (`open_account`, `fund_account`, `close_account`, `move`),
+    `manage.py funds_event open|fund|close <app.model> <pk>`, and finance-only buttons on the event
+    account page (create the jar from the "no jar yet" page, fund, close and sweep back). A movement
+    is two ledger rows sharing a `movement_id`, which is also the provider's idempotency key, so a
+    retry (`--movement-id`) never moves money twice. Close is refused while the host reports open
+    payments (`FUNDS_CLOSE_CHECKS`; `tsp/funds_checks.py` counts approved or waiting requests and
+    payments not yet finished), while money is held, or when overdrawn. Needs a `MAIN` account per
+    provider and currency, added in the admin. A provider that cannot move money (manual) needs
+    "moved by hand". Same-currency only until T9. Jars are named `DE-EUR: opensuse-conference`
+    (country, currency, slug of the event name) by `tsp.funds_checks.account_name`, set in
+    `FUNDS_ACCOUNT_NAME`; this needed a new optional `Event.country` (two letters, in the committee's
+    event form), and an event without one gets `XX`. Not run against the Wise sandbox: funding a jar
+    from the main balance there is untested, and the jar itself stays at Wise after close.
+
+- [ ] **T7: Inbound pool.** Assign a free pool jar to an event that needs inbound money, create one
+  only when events overlap, cap at the 10 slots per currency (a setting) and only for USD, GBP and EUR
+  (also a setting, not hard-coded), queue and alert when none is free, and release one only after 45 days of quarantine and a zero balance.
+  - *Suggestion:* `InboundAssignment` rows are the history; never overwrite one. A free-slot query
+    must treat quarantine as taken.
+
+- [ ] **T8: Matching.** First the IBAN and the time window; then the reference must agree. For shared
+  intake the reference is an event code such as `EVT0042-7`, with a check digit, matched ignoring
+  case, spaces and dashes. Exactly one valid, open code is a match; anything else goes to suspense.
+  - *Suggestion:* pure functions with a table of example references as tests. Record which rule
+    matched each payment on the ledger row.
+
+- [ ] **T9: Sweep.** Move each credit from the pool or shared jar to the event jar as one movement,
+  idempotent, keyed on the incoming transfer. Record a conversion (rate and fee) if the currencies
+  differ. A failed or half-done sweep leaves the money visibly in the pool jar and alerts.
+  - *Suggestion:* run it in `transaction.on_commit` from the webhook, with a retry command for
+    anything left over. Pool jars must be at zero after a clean run.
+
+- [ ] **T10: Suspense handling.** A list for finance and the committee of money held, with who it
+  came from and when; assign it to an event as a recorded movement; alert on new items.
+  - *Suggestion:* reuse the existing email and push alerts. Show age, so nothing sits unnoticed.
+
+- [ ] **T11: Weekly reconciliation.** For every jar, compare the ledger sum to the balance Wise
+  reports; pool jars should be zero; all jars plus the main balance should equal the account total.
+  Report differences and alert; never correct them silently. Also warn if any jar is not
+  `NOT_INVESTED`.
+  - *Suggestion:* a management command run by the existing housekeeping timer, with the result stored
+    as a record finance can read.
+
+- [ ] **T12: Returns and reversals.** A payment that comes back is a new ledger row against the same
+  earmark, linked by `reversal_of`.
+  - *Suggestion:* mirror `PayableAdapter.on_payment_returned`; test inbound and outbound returns.
+
+### Connecting to the rest of Marvin
+
+- [ ] **T13: Warn the approver.** When approving a request, show the event jar's balance against what
+  is already approved, as a warning that does not block.
+  - *Suggestion:* a read-only `funds` call from the review view; `tsp` must not mention Wise.
+
+- [ ] **T14: Pay from the event jar.** Outbound payments for an event take their money from that
+  event's jar, and the payment record names the source.
+  - *Suggestion:* extend the gateway call with an optional source account; Wise already funds a
+    transfer from a balance. Do T16 first to confirm funding from a specific jar.
+
+- [ ] **T15: Data minimisation.** Clear payer name and reference when the event is archived, and keep
+  the amount, date, transaction id, event and how it was matched. Do not store payer account numbers
+  (at most the last four digits).
+  - *Suggestion:* add it to `archive_event`, and update the privacy document
+    (`todo/legal-documents.md`) to say what is kept and for how long.
+
+### Interface
+
+- [ ] **T18: Funding screens and the "Funding" menu entry** (in progress). Add a "Funding" entry to the left
+  navigation (`templates/includes/leftnav.html`) that opens the funds overview. Build the screens
+  from the mockup in `docs/mockups/funds.html`: overview (stat tiles, alerts, event jar table), the
+  event "Funds" tab with its ledger, suspense queue, inbound pool grid, and weekly reconciliation.
+  The approver warning is T13, not this task.
+  - *Suggestion:* put the views, urls (`app_name = "funds"`, overview at `funds:overview`) and
+    templates in `funds/`, and add the entry after "Payments", shown only to finance and the
+    committee (the people who get the alerts; check which profile flags that means, as
+    `profile.is_finance` alone leaves the committee out). Mark it active with
+    `request.resolver_match.app_name == 'funds'`, as "Payments" does. Use "account details" and
+    "provider" in labels, never "IBAN" or "Wise". Start read-only over the ledger as soon as T3
+    exists, fed by the manual provider (T4); add suspense, pool and reconciliation as T7 to T11
+    land. The event "Funds" tab is the one piece that lives on a `tsp` page, so include it as a
+    template fragment fetched from `funds`, not as `tsp` code that reads the ledger. Rebuild the
+    CSS per `css_build/README.md`, since the mockup uses classes (`stats`, `collapse`, `modal`) the
+    purged stylesheet may lack.
+  - *Done 2026-12-14:* the "Funding" entry (finance and committee, via `profile.is_committee`) and
+    four read-only screens over the ledger: overview, event account page with ledger, suspense,
+    inbound pool, reconciliation (also `ReconciliationRun` and `ReconciliationLine` models). The
+    stylesheet is rebuilt. The event card (`tsp/events/_card.html`) now shows the jar balance and a
+    "Funds for this event" link to committee and finance, through the `event_funds` tag from `funds`
+    (there is no single event page, so the card is where it lives). **Still to do:** assigning suspense (T10), creating and funding jars (T6), the pool actions
+    (T7) and the weekly check that fills the reconciliation page (T11); the approved and shortfall
+    columns, which need the host's data and belong with T13. Settings: `FUNDS_INBOUND_CURRENCIES`,
+    `FUNDS_POOL_SLOTS`, `FUNDS_WINDOW_DAYS`, `FUNDS_SUSPENSE_WARN_DAYS`.
+
+### Proving it
+
+- [ ] **T16: Sandbox tests** (partly done 2026-12-15, see below). Check that references arrive
+  across the payment routes, that a transfer can be funded from a jar, what ordering an IBAN costs and
+  requires, and that `investmentState` is read correctly. Use the sandbox's bank-transaction simulation.
+  - *Suggestion:* do this first for the unconfirmed items; the answers change T5 and T14.
+  - *Result, sandbox, 2026-12-15 (the configured token, sandbox host only):*
+    - **Works:** creating a `SAVINGS` jar; replaying the same idempotency key returns the same jar;
+      `investmentState` is `NOT_INVESTED` on new jars; a simulated top-up of the standard EUR
+      balance; moving money from the standard balance into a jar (same currency, rate 1, no fee), and
+      a repeated key moves money once. The test jar was emptied and deleted afterwards.
+    - **Does not work:** `bank-details` (the only call that targets one balance) gave 404 and 400, so
+      a jar cannot be given its own IBAN this way. `account-details-orders` serves only the standard
+      balance per currency, stayed `PENDING_USER` (verification) after the simulated verification, and
+      creating an order returned a 500. Statements returned 403, SCA rejected, on both path styles.
+    - **Standard-balance details (second run, same day):** not obtainable either. For both the
+      business and the personal sandbox profile, `GET /v1/profiles/{id}/account-details` lists
+      EUR, GBP, USD and eight more currencies as `AVAILABLE`, with `id: null` and `balanceId: -1`, and
+      the IBAN and account numbers are masked (`BE29 9670 xxxx xxxx`), so they are previews, not
+      issued details. `GET /v1/borderless-accounts` shows `bankDetails: null` for every balance. An
+      `account-details-orders` order is accepted for the personal profile but sits at
+      `VERIFICATION: PENDING_USER`, and for the business profile it returns a 500. The simulated
+      verification calls answer 200 but change nothing, probably because Wise documents them as
+      user-token only and this is a personal token. The `/v3` and `/v1` `account-details` POST calls
+      are 404. Getting past this needs a user (OAuth) token, or verifying the sandbox profile in
+      Wise's sandbox web UI.
+    - **Not tested:** that the payer's reference arrives (no receiving details, so the simulated bank
+      payment answered 400 "No account details found"); what an order costs; funding a transfer to a
+      person from a jar; the incoming-transfer reply; webhooks; moving between currencies.
+    - **Needs from you or Wise:** a sandbox profile that can be issued receiving details (try the
+      `PENDING_USER` verification in the sandbox UI, or ask Wise support to enable `bank-details`),
+      and a public HTTPS URL for webhooks. Until then T7 (a pool of IBANs, one per jar) cannot be
+      built or checked.
+    - **Design consequence for T1/T7:** if per-jar details are not possible, receiving details belong
+      to the standard balance, one set per currency, so every donation lands in the main balance and
+      is attributed by reference only (the "shared intake" mode), then moved to the event jar. The
+      pool of 10 slots per currency would not exist. Decide this before building T7 to T9.
+
+- [ ] **T17: Docs and rules.** Describe the app and its rules in the README, and add it to `CLAUDE.md`
+  (`funds` must not import `tsp` or Wise code).
+  - *Suggestion:* update `CONTRIBUTING.md` when the first provider exists.
+
+## Suggested order
+
+T16 (answers the unknowns) and T1 first. Then T2, T3, T4. Then T5 and T6 for events funded by us,
+which is the simpler half and already useful. Then T7 to T12 for inbound. T18 can start once T3 and T4 exist (read-only overview first) and grow
+with each task after. T13, T14 and T15 last.
+
+## Checks when building
+
+- A repeated webhook or retried sweep never creates a second ledger row or a second movement.
+- Pool jars are zero after a clean run, and the weekly check passes with the sandbox.
+- A payment with no reference, a bad code, a closed event, or arriving late lands in suspense.
+- Asking for inbound in a currency other than USD, GBP or EUR is refused with a clear message.
+- A reused IBAN cannot misattribute a late payment from the previous event.
+- No Wise code is imported by `funds` or `tsp`, and the existing Wise tests pass unchanged.

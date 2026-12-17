@@ -1,4 +1,4 @@
-{% load tsp_tags %}
+{% load tsp_tags funds_tags %}
 <div class="card bg-base-100 shadow-sm{% if event.is_past %} opacity-70{% endif %}">
   <div class="card-body">
     <div class="flex justify-between items-start">
@@ -56,8 +56,10 @@
         {% endfor %}
       </div>
       {% endif %}
+      {% event_funds event %}
     </div>
     <div class="card-actions justify-end items-center mt-auto pt-2">
+
       {% if profile.is_tsp and event.proposed_by_id %}
         {% include "tsp/events/_proposal_actions.html" %}
       {% endif %}

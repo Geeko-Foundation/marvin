@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     'django_otp.plugins.otp_totp',
     'django_otp.plugins.otp_static',
     'payments',
+    'funds',
     'profile',
     'tsp',
     'chat',
@@ -241,6 +242,23 @@ PAYMENTS_ADAPTERS = [
 
 PAYMENTS_DEFAULT_ADAPTER = 'tsp.travelrequest'
 PAYMENTS_PERMISSION_CHECK = 'profile.permissions.finance_can_process_payments'
+
+# Event funds (the ``funds`` app). Inbound payments are supported in these currencies only,
+# with this many reusable account slots per currency. Days are used for the window after an
+# event in which donations are accepted and for the quarantine before a slot is reused.
+FUNDS_PROVIDERS = [
+    'funds.providers.manual.ManualProvider',
+    *(['payments.gateways.wise_funds.WiseFundsProvider'] if USE_WISE else []),
+]
+# Host checks that must pass before an event's account can be closed: dotted paths to functions
+# taking the event and returning a list of reasons it cannot be closed yet.
+# Names an event's money account: a function taking the event and the currency.
+FUNDS_ACCOUNT_NAME = 'tsp.funds_checks.account_name'
+FUNDS_CLOSE_CHECKS = ['tsp.funds_checks.open_payments']
+FUNDS_INBOUND_CURRENCIES = ('EUR', 'GBP', 'USD')
+FUNDS_POOL_SLOTS = 10
+FUNDS_WINDOW_DAYS = 45
+FUNDS_SUSPENSE_WARN_DAYS = 21
 
 # Development sandbox token. Set WISE_API_TOKEN in .env for production.
 WISE_API_TOKEN = env(

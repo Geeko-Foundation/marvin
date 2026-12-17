@@ -1,0 +1,17 @@
+from django.urls import path
+
+from funds import views
+
+app_name = 'funds'
+
+urlpatterns = [
+    path('', views.overview, name='overview'),
+    path('accounts/<int:pk>/', views.account_detail, name='account'),
+    path('for/<str:app_label>/<str:model>/<int:pk>/', views.for_owner, name='owner'),
+    path('for/<str:app_label>/<str:model>/<int:pk>/open/', views.open_account, name='open_account'),
+    path('accounts/<int:pk>/fund/', views.fund, name='fund'),
+    path('accounts/<int:pk>/close/', views.close, name='close'),
+    path('suspense/', views.suspense, name='suspense'),
+    path('pool/', views.pool, name='pool'),
+    path('reconciliation/', views.reconciliation, name='reconciliation'),
+]

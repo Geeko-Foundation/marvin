@@ -1,0 +1,455 @@
+import ast
+from datetime import timedelta
+from decimal import Decimal
+from pathlib import Path
+
+from django.contrib.auth.models import Group, User
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from funds.models import (
+    AccountKind, AppendOnlyError, Direction, EntryStatus, FundAccount, InboundAssignment,
+    LedgerEntry, ReconciliationLine, ReconciliationRun,
+)
+from profile.groups import GROUP_FINANCE, GROUP_REQUESTER, GROUP_TSP, ensure_groups
+from django.contrib.contenttypes.models import ContentType
+
+
+def make_user(name, group):
+    ensure_groups()
+    user = User.objects.create_user(name, f'{name}@example.org', 'pw')
+    user.groups.add(Group.objects.get(name=group))
+    return user
+
+
+def entry(account, amount, direction=Direction.IN, **kwargs):
+    kwargs.setdefault('occurred_at', timezone.now())
+    return LedgerEntry.objects.create(
+        account=account, direction=direction, amount=Decimal(amount), currency=account.currency, **kwargs,
+    )
+
+
+class IndependenceTests(TestCase):
+    def test_funds_never_imports_tsp_or_wise_code(self):
+        """funds must stay host-independent and provider-neutral (see CLAUDE.md)."""
+        offenders = []
+        for path in Path(__file__).parent.rglob('*.py'):
+            if path.name == 'tests.py' or 'migrations' in path.parts:
+                continue
+            for node in ast.walk(ast.parse(path.read_text())):
+                names = []
+                if isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    names = [node.module or '']
+                for name in names:
+                    if name.split('.')[0] == 'tsp' or 'wise' in name.lower():
+                        offenders.append(f'{path.name}: {name}')
+        self.assertEqual(offenders, [])
+
+
+class LedgerTests(TestCase):
+    def setUp(self):
+        self.account = FundAccount.objects.create(label='EVT0042 Conf', kind=AccountKind.EVENT, currency='EUR')
+
+    def test_balance_is_in_minus_out(self):
+        entry(self.account, '100.00')
+        entry(self.account, '30.50', Direction.OUT)
+        self.assertEqual(self.account.balance, Decimal('69.50'))
+
+    def test_entries_cannot_be_changed_or_deleted(self):
+        row = entry(self.account, '10.00')
+        row.amount = Decimal('99.00')
+        with self.assertRaises(AppendOnlyError):
+            row.save()
+        with self.assertRaises(AppendOnlyError):
+            row.delete()
+        with self.assertRaises(AppendOnlyError):
+            LedgerEntry.objects.all().update(amount=1)
+        with self.assertRaises(AppendOnlyError):
+            LedgerEntry.objects.all().delete()
+
+    def test_a_repeated_provider_id_is_refused(self):
+        from django.db import IntegrityError, transaction
+        entry(self.account, '10.00', provider='x', external_id='tr-1')
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            entry(self.account, '10.00', provider='x', external_id='tr-1')
+
+    def test_rows_without_an_external_id_do_not_clash(self):
+        entry(self.account, '10.00')
+        entry(self.account, '10.00')
+        self.assertEqual(self.account.entries.count(), 2)
+
+
+class AccessTests(TestCase):
+    def test_anonymous_is_sent_to_sign_in(self):
+        response = self.client.get(reverse('funds:overview'))
+        self.assertEqual(response.status_code, 302)
+
+    def test_requesters_never_reach_any_page(self):
+        # An unfinished requester is sent to onboarding first; a finished one gets 403.
+        self.client.force_login(make_user('rita', GROUP_REQUESTER))
+        account = FundAccount.objects.create(label='J', kind=AccountKind.EVENT, currency='EUR')
+        for url in (
+            reverse('funds:overview'), reverse('funds:suspense'), reverse('funds:pool'),
+            reverse('funds:reconciliation'), reverse('funds:account', args=[account.pk]),
+        ):
+            self.assertIn(self.client.get(url).status_code, (302, 403), url)
+
+    def test_finance_and_committee_can_open_pages(self):
+        for name, group in (('fin', GROUP_FINANCE), ('tom', GROUP_TSP)):
+            self.client.force_login(make_user(name, group))
+            for name_ in ('overview', 'suspense', 'pool', 'reconciliation'):
+                self.assertEqual(self.client.get(reverse(f'funds:{name_}')).status_code, 200, name_)
+
+
+class ScreenTests(TestCase):
+    def setUp(self):
+        self.client.force_login(make_user('fin', GROUP_FINANCE))
+        self.event = FundAccount.objects.create(label='EVT0042 Conf', kind=AccountKind.EVENT, currency='EUR')
+        self.chf = FundAccount.objects.create(label='EVT0040 Zurich', kind=AccountKind.EVENT, currency='CHF')
+        self.suspense = FundAccount.objects.create(label='Suspense', kind=AccountKind.SUSPENSE, currency='EUR')
+
+    def test_overview_never_adds_across_currencies(self):
+        entry(self.event, '1000.00')
+        entry(self.chf, '500.00')
+        response = self.client.get(reverse('funds:overview'))
+        self.assertEqual(response.context['jar_totals'], [('CHF', Decimal('500.00')), ('EUR', Decimal('1000.00'))])
+
+    def test_overview_shows_overdrawn_jar(self):
+        entry(self.event, '50.00', Direction.OUT)
+        self.assertContains(self.client.get(reverse('funds:overview')), 'Overdrawn')
+
+    def test_suspense_lists_held_money_oldest_first_with_age_levels(self):
+        now = timezone.now()
+        entry(self.suspense, '10.00', status=EntryStatus.HELD, occurred_at=now - timedelta(days=40), payer_name='Old')
+        entry(self.suspense, '20.00', status=EntryStatus.HELD, occurred_at=now - timedelta(days=22), payer_name='Mid')
+        entry(self.suspense, '30.00', status=EntryStatus.HELD, occurred_at=now - timedelta(days=2), payer_name='New')
+        rows = self.client.get(reverse('funds:suspense')).context['rows']
+        self.assertEqual([r['entry'].payer_name for r in rows], ['Old', 'Mid', 'New'])
+        self.assertEqual([r['level'] for r in rows], ['error', 'warning', 'ghost'])
+
+    def test_assigned_money_leaves_suspense(self):
+        held = entry(self.suspense, '10.00', status=EntryStatus.HELD)
+        entry(self.suspense, '10.00', Direction.OUT, reversal_of=held, status=EntryStatus.MOVED)
+        self.assertEqual(self.client.get(reverse('funds:suspense')).context['rows'], [])
+
+    def test_account_page_marks_reversed_entries(self):
+        original = entry(self.event, '40.00')
+        entry(self.event, '40.00', Direction.OUT, reversal_of=original)
+        entries = self.client.get(reverse('funds:account', args=[self.event.pk])).context['entries']
+        self.assertEqual(sorted(e.reversed for e in entries), [False, True])
+
+    def test_pool_slot_states(self):
+        now = timezone.now()
+        ct = ContentType.objects.get_for_model(User)
+        used = FundAccount.objects.create(label='Pool EUR 1', kind=AccountKind.POOL, currency='EUR')
+        quar = FundAccount.objects.create(label='Pool EUR 2', kind=AccountKind.POOL, currency='EUR')
+        free = FundAccount.objects.create(label='Pool EUR 3', kind=AccountKind.POOL, currency='EUR')
+        InboundAssignment.objects.create(
+            account=used, owner_type=ct, owner_id=1, owner_label='A', valid_from=now - timedelta(days=5),
+            valid_until=now + timedelta(days=5), quarantine_until=now + timedelta(days=50),
+        )
+        InboundAssignment.objects.create(
+            account=quar, owner_type=ct, owner_id=2, owner_label='B', valid_from=now - timedelta(days=60),
+            valid_until=now - timedelta(days=10), quarantine_until=now + timedelta(days=35),
+        )
+        InboundAssignment.objects.create(
+            account=free, owner_type=ct, owner_id=3, owner_label='C', valid_from=now - timedelta(days=200),
+            valid_until=now - timedelta(days=150), quarantine_until=now - timedelta(days=105),
+        )
+        eur = self.client.get(reverse('funds:pool')).context['sections'][0]
+        self.assertEqual(eur['currency'], 'EUR')
+        self.assertEqual([s['state'] for s in eur['slots']], ['used', 'quarantine', 'free'])
+        self.assertEqual(eur['counts'], {'used': 1, 'quarantine': 1, 'free': 8})
+
+    def test_pool_shows_only_inbound_currencies(self):
+        currencies = [s['currency'] for s in self.client.get(reverse('funds:pool')).context['sections']]
+        self.assertEqual(currencies, ['EUR', 'GBP', 'USD'])
+
+    def test_reconciliation_flags_difference(self):
+        run = ReconciliationRun.objects.create(ran_at=timezone.now())
+        ReconciliationLine.objects.create(
+            run=run, account=self.event, ledger_balance=Decimal('100'), provider_balance=Decimal('87.60'),
+        )
+        response = self.client.get(reverse('funds:reconciliation'))
+        self.assertEqual(response.context['selected'].difference_count, 1)
+        self.assertContains(response, '-12.40')
+
+    def test_overview_shows_warning_for_latest_difference(self):
+        run = ReconciliationRun.objects.create(ran_at=timezone.now())
+        ReconciliationLine.objects.create(
+            run=run, account=self.event, ledger_balance=Decimal('100'), provider_balance=Decimal('90'),
+        )
+        self.assertContains(self.client.get(reverse('funds:overview')), 'found 1 difference')
+
+
+class NavTests(TestCase):
+    def test_funding_entry_shows_for_committee_and_finance_not_requesters(self):
+        link = reverse('funds:overview')
+        for name, group, shown in (
+            ('fin', GROUP_FINANCE, True), ('tom', GROUP_TSP, True), ('rita', GROUP_REQUESTER, False),
+        ):
+            self.client.force_login(make_user(name, group))
+            html = self.client.get(reverse('dashboard')).content.decode()
+            self.assertEqual(f'href="{link}"' in html, shown, name)
+
+
+class EventCardTests(TestCase):
+    """The host's event card asks funds for the jar; funds never imports the host."""
+
+    def setUp(self):
+        from datetime import date
+        from tsp.models import Event
+        self.event = Event.objects.create(
+            name='Conf', location='Nuremberg', start_date=date(2027, 3, 1), end_date=date(2027, 3, 3),
+        )
+        self.ct = ContentType.objects.get_for_model(Event)
+
+    def jar(self):
+        return FundAccount.objects.create(
+            label='EVT Conf', kind=AccountKind.EVENT, currency='EUR', owner_type=self.ct, owner_id=self.event.pk,
+        )
+
+    def test_card_shows_balance_to_committee_and_links_to_the_jar(self):
+        jar = self.jar()
+        entry(jar, '250.00')
+        self.client.force_login(make_user('tom', GROUP_TSP))
+        html = self.client.get(reverse('event_list')).content.decode()
+        self.assertIn('250.00 EUR', html)
+        self.assertIn(reverse('funds:owner', args=['tsp', 'event', self.event.pk]), html)
+
+    def test_card_says_no_jar_yet(self):
+        self.client.force_login(make_user('fin', GROUP_FINANCE))
+        self.assertContains(self.client.get(reverse('event_list')), 'no jar yet')
+
+    def test_requesters_see_nothing_about_funds(self):
+        self.jar()
+        user = make_user('rita', GROUP_REQUESTER)
+        self.client.force_login(user)
+        response = self.client.get(reverse('event_list'))
+        if response.status_code == 200:  # an unfinished requester is sent to onboarding instead
+            self.assertNotContains(response, 'In the jar')
+
+    def test_owner_link_goes_to_the_jar_or_explains_there_is_none(self):
+        self.client.force_login(make_user('fin', GROUP_FINANCE))
+        url = reverse('funds:owner', args=['tsp', 'event', self.event.pk])
+        self.assertContains(self.client.get(url), 'no jar yet')
+        jar = self.jar()
+        self.assertRedirects(self.client.get(url), reverse('funds:account', args=[jar.pk]))
+
+    def test_owner_link_404s_for_an_unknown_object(self):
+        self.client.force_login(make_user('fin', GROUP_FINANCE))
+        self.assertEqual(self.client.get(reverse('funds:owner', args=['tsp', 'event', 99999])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('funds:owner', args=['nope', 'nothing', 1])).status_code, 404)
+
+
+# ---- T6: event account lifecycle ---------------------------------------------------------------
+
+from unittest import mock
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import override_settings
+
+from funds import lifecycle, registry
+from funds.base import FundsProvider, ProviderAccount, ProviderError
+
+
+class FakeProvider(FundsProvider):
+    provider_id = 'fake'
+    label = 'Fake bank'
+    capabilities = frozenset({'create_accounts', 'move'})
+
+    def __init__(self):
+        self.moves, self.created = {}, {}
+
+    def get_account(self, external_id):
+        return ProviderAccount(external_id, '', 'EUR', Decimal('0'))
+
+    def create_account(self, label, currency, *, receives_payments=False, idempotency_key=''):
+        acct = self.created.setdefault(idempotency_key, ProviderAccount(f'j{len(self.created) + 1}', label, currency, Decimal('0')))
+        return acct
+
+    def move(self, source_id, target_id, amount, currency, *, idempotency_key):
+        self.moves.setdefault(idempotency_key, (source_id, target_id, amount))
+        return f'm-{idempotency_key}'
+
+
+def host_name(owner, currency):
+    return f'XX-{currency}: custom'
+
+
+def no_blockers(owner):
+    return []
+
+
+def a_blocker(owner):
+    return ['2 request(s) are approved']
+
+
+@override_settings(FUNDS_CLOSE_CHECKS=[f'{__name__}.no_blockers'], FUNDS_ACCOUNT_NAME='')
+class LifecycleTests(TestCase):
+    def setUp(self):
+        registry.reset()
+        self.provider = FakeProvider()
+        registry.register_provider(self.provider)
+        registry._loaded = True
+        self.addCleanup(registry.reset)
+        # Any saved model will do as a host; a user stands in for an event.
+        self.owner = User.objects.create_user('evt', 'e@example.org', 'pw')
+        self.main = FundAccount.objects.create(
+            label='Main EUR', kind=AccountKind.MAIN, currency='EUR', provider='fake', external_id='main')
+
+    def opened(self):
+        return lifecycle.open_account(self.owner, provider_id='fake', currency='EUR')
+
+    def test_open_creates_a_named_jar_and_only_one_open_jar(self):
+        account = self.opened()
+        self.assertEqual(account.label, f'EVT{self.owner.pk:04d} evt')
+        self.assertEqual(account.external_id, 'j1')
+        self.assertEqual(lifecycle.open_account_for(self.owner), account)
+        with self.assertRaises(lifecycle.LifecycleError):
+            self.opened()
+
+    def test_the_host_names_the_account(self):
+        with override_settings(FUNDS_ACCOUNT_NAME=f'{__name__}.host_name'):
+            account = self.opened()
+        self.assertEqual(account.label, 'XX-EUR: custom')
+
+    def test_open_refuses_a_provider_that_cannot_open_accounts(self):
+        FakeProvider.capabilities = frozenset({'move'})
+        self.addCleanup(setattr, FakeProvider, 'capabilities', frozenset({'create_accounts', 'move'}))
+        with self.assertRaises(lifecycle.LifecycleError):
+            self.opened()
+
+    def test_funding_writes_both_halves_and_moves_once(self):
+        account = self.opened()
+        mid = lifecycle.fund_account(account, Decimal('500.00'))
+        self.assertEqual(account.balance, Decimal('500.00'))
+        self.assertEqual(self.main.balance, Decimal('-500.00'))
+        pair = LedgerEntry.objects.filter(movement_id=mid)
+        self.assertEqual(sorted(e.direction for e in pair), ['in', 'out'])
+        # A retry with the same id is harmless: no second ledger pair, no second bank move.
+        lifecycle.fund_account(account, Decimal('500.00'), movement_id=mid)
+        self.assertEqual(account.balance, Decimal('500.00'))
+        self.assertEqual(len(self.provider.moves), 1)
+
+    def test_a_failed_move_records_nothing(self):
+        account = self.opened()
+        with mock.patch.object(self.provider, 'move', side_effect=ProviderError('declined')):
+            with self.assertRaises(lifecycle.LifecycleError):
+                lifecycle.fund_account(account, Decimal('5'))
+        self.assertEqual(LedgerEntry.objects.count(), 0)
+
+    def test_a_provider_that_cannot_move_needs_it_done_by_hand(self):
+        manual = FundAccount.objects.create(label='M', kind=AccountKind.MAIN, currency='USD', provider='manual')
+        jar = FundAccount.objects.create(label='J', kind=AccountKind.EVENT, currency='USD', provider='manual')
+        from funds.providers.manual import ManualProvider
+        registry.register_provider(ManualProvider())
+        with self.assertRaises(lifecycle.LifecycleError):
+            lifecycle.fund_account(jar, Decimal('10'))
+        lifecycle.fund_account(jar, Decimal('10'), moved_by_hand=True)
+        self.assertEqual(jar.balance, Decimal('10.00'))
+
+    def test_amount_must_be_positive_and_same_currency(self):
+        account = self.opened()
+        with self.assertRaises(lifecycle.LifecycleError):
+            lifecycle.fund_account(account, Decimal('0'))
+        usd = FundAccount.objects.create(label='U', kind=AccountKind.MAIN, currency='USD', provider='fake')
+        with self.assertRaises(lifecycle.LifecycleError):
+            lifecycle.move(usd, account, Decimal('1'), description='x')
+
+    def test_close_sweeps_the_rest_back_and_closes(self):
+        account = self.opened()
+        lifecycle.fund_account(account, Decimal('500.00'))
+        entry(account, '120.00', Direction.OUT, status=EntryStatus.PAID)
+        swept = lifecycle.close_account(account)
+        account.refresh_from_db()
+        self.assertEqual(swept, Decimal('380.00'))
+        self.assertEqual(account.balance, Decimal('0'))
+        self.assertFalse(account.is_active)
+        self.assertEqual(self.main.balance, Decimal('-120.00'))
+        self.assertIsNone(lifecycle.open_account_for(self.owner))
+
+    def test_close_refuses_while_the_host_has_open_payments(self):
+        account = self.opened()
+        with override_settings(FUNDS_CLOSE_CHECKS=[f'{__name__}.a_blocker']):
+            with self.assertRaisesMessage(lifecycle.LifecycleError, 'approved'):
+                lifecycle.close_account(account)
+        account.refresh_from_db()
+        self.assertTrue(account.is_active)
+
+    def test_close_refuses_with_held_money_or_an_overdrawn_account(self):
+        account = self.opened()
+        held = entry(account, '10.00', status=EntryStatus.HELD)
+        with self.assertRaises(lifecycle.LifecycleError):
+            lifecycle.close_account(account)
+        entry(account, '30.00', Direction.OUT, status=EntryStatus.PAID)
+        # held money is reversed, balance now negative
+        entry(account, '10.00', Direction.OUT, status=EntryStatus.REVERSED, reversal_of=held)
+        with self.assertRaisesMessage(lifecycle.LifecycleError, 'overdrawn'):
+            lifecycle.close_account(account)
+
+    def test_a_closed_event_can_get_a_new_jar(self):
+        first = self.opened()
+        lifecycle.close_account(first)
+        second = self.opened()
+        self.assertNotEqual(first.external_id, second.external_id)
+
+    def test_command_runs_the_whole_cycle(self):
+        call_command('funds_event', 'open', 'auth.user', self.owner.pk, '--provider', 'fake', '--currency', 'eur')
+        call_command('funds_event', 'fund', 'auth.user', self.owner.pk, '--amount', '40')
+        call_command('funds_event', 'close', 'auth.user', self.owner.pk)
+        self.assertEqual(self.main.balance, Decimal('0'))
+        with self.assertRaises(CommandError):
+            call_command('funds_event', 'close', 'auth.user', self.owner.pk)
+
+    def test_funds_never_imports_tsp_for_the_close_check(self):
+        """The check is configured, not imported: lifecycle names no host."""
+        self.assertNotIn('tsp', Path(lifecycle.__file__).read_text().replace('FUNDS_CLOSE_CHECKS', ''))
+
+
+@override_settings(FUNDS_CLOSE_CHECKS=[f'{__name__}.no_blockers'], FUNDS_ACCOUNT_NAME='')
+class LifecycleViewTests(TestCase):
+    def setUp(self):
+        registry.reset()
+        registry.register_provider(FakeProvider())
+        registry._loaded = True
+        self.addCleanup(registry.reset)
+        self.owner = User.objects.create_user('evt', 'e@example.org', 'pw')
+        FundAccount.objects.create(label='Main', kind=AccountKind.MAIN, currency='EUR', provider='fake', external_id='main')
+        self.finance = make_user('fin', GROUP_FINANCE)
+        self.committee = make_user('com', GROUP_TSP)
+
+    def test_only_finance_can_open_fund_or_close(self):
+        url = reverse('funds:open_account', args=['auth', 'user', self.owner.pk])
+        self.client.force_login(self.committee)
+        self.assertEqual(self.client.post(url, {'provider': 'fake', 'currency': 'EUR'}).status_code, 403)
+        self.client.force_login(self.finance)
+        resp = self.client.post(url, {'provider': 'fake', 'currency': 'EUR'})
+        account = lifecycle.open_account_for(self.owner)
+        self.assertRedirects(resp, reverse('funds:account', args=[account.pk]))
+        self.assertEqual(self.client.post(reverse('funds:fund', args=[account.pk]), {'amount': '25'}).status_code, 302)
+        self.assertEqual(account.balance, Decimal('25.00'))
+        self.client.post(reverse('funds:close', args=[account.pk]))
+        account.refresh_from_db()
+        self.assertFalse(account.is_active)
+
+    def test_actions_need_post(self):
+        self.client.force_login(self.finance)
+        self.assertEqual(self.client.get(reverse('funds:close', args=[1])).status_code, 405)
+
+    def test_bad_amount_is_reported_not_crashed(self):
+        self.client.force_login(self.finance)
+        account = FundAccount.objects.create(label='J', kind=AccountKind.EVENT, currency='EUR', provider='fake', external_id='j')
+        resp = self.client.post(reverse('funds:fund', args=[account.pk]), {'amount': 'abc'}, follow=True)
+        self.assertContains(resp, 'Enter the amount as a number')
+
+    def test_buttons_show_to_finance_only(self):
+        account = FundAccount.objects.create(label='J', kind=AccountKind.EVENT, currency='EUR', provider='fake', external_id='j')
+        self.client.force_login(self.finance)
+        self.assertContains(self.client.get(reverse('funds:account', args=[account.pk])), 'Close and sweep back')
+        self.client.force_login(self.committee)
+        self.assertNotContains(self.client.get(reverse('funds:account', args=[account.pk])), 'Close and sweep back')

@@ -1,0 +1,286 @@
+"""Read-only screens for finance and the committee. Nothing here moves money."""
+
+from collections import defaultdict
+from decimal import Decimal
+from functools import wraps
+
+from django.conf import settings
+from django.contrib.auth.decorators import login_required as django_login_required
+from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
+from django.db.models import Prefetch, Sum
+from django.contrib import messages
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+
+from funds.models import (
+    AccountKind, Direction, EntryStatus, FundAccount, InboundAssignment, LedgerEntry,
+    ReconciliationRun,
+)
+from funds import lifecycle, registry, services
+from decimal import InvalidOperation
+from django.views.decorators.http import require_POST
+from profile.audit_log import record as audit
+from profile.groups import GROUP_FINANCE, GROUP_TSP, user_in_any_group
+
+login_required = django_login_required(login_url=settings.APP_LOGIN_URL)
+
+# Currencies that can take inbound payments, and slots per currency (see the todo document).
+INBOUND_CURRENCIES = getattr(settings, 'FUNDS_INBOUND_CURRENCIES', ('EUR', 'GBP', 'USD'))
+POOL_SLOTS = getattr(settings, 'FUNDS_POOL_SLOTS', 10)
+# How long held money may wait, and when to start warning. Days.
+SUSPENSE_LIMIT_DAYS = getattr(settings, 'FUNDS_WINDOW_DAYS', 45)
+SUSPENSE_WARN_DAYS = getattr(settings, 'FUNDS_SUSPENSE_WARN_DAYS', 21)
+SUSPENSE_ALERT_DAYS = SUSPENSE_LIMIT_DAYS - 7
+
+
+def funds_required(view_func):
+    """Login plus Finance or TSP Committee membership; anyone else gets a 403."""
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        if not user_in_any_group(request.user, GROUP_FINANCE, GROUP_TSP):
+            raise PermissionDenied
+        # Every tab shows how many payments are held, so count them once per visit.
+        request.funds_held_count = _held_entries().count()
+        return view_func(request, *args, **kwargs)
+    return login_required(wrapper)
+
+
+def _held_entries():
+    """Money received and not yet matched to an event, wherever the provider holds it."""
+    return (
+        LedgerEntry.objects
+        .filter(direction=Direction.IN, status=EntryStatus.HELD)
+        .filter(reversals__isnull=True)
+        .select_related('account')
+        .order_by('occurred_at')
+    )
+
+
+def _per_currency(pairs):
+    """Sum (currency, amount) pairs without ever adding across currencies."""
+    totals = defaultdict(Decimal)
+    for currency, amount in pairs:
+        totals[currency] += amount
+    return sorted(totals.items())
+
+
+@funds_required
+def overview(request):
+    accounts = list(FundAccount.objects.filter(kind=AccountKind.EVENT).order_by('-is_active', 'label'))
+    for account in accounts:
+        rows = {d: 0 for d in Direction.values}
+        for direction, total in account.entries.values_list('direction').annotate(
+            total=Sum('amount'),
+        ):
+            rows[direction] = total
+        account.money_in = rows[Direction.IN]
+        account.money_out = rows[Direction.OUT]
+        account.current = account.money_in - account.money_out
+
+    held = list(_held_entries())
+    main = [a for a in FundAccount.objects.filter(kind=AccountKind.MAIN) if a.is_active]
+    latest_run = ReconciliationRun.objects.prefetch_related('lines').first()
+
+    return render(request, 'funds/overview.html', {
+        'accounts': accounts,
+        'open_accounts': [a for a in accounts if a.is_active],
+        'main_totals': _per_currency((a.currency, a.balance) for a in main),
+        'jar_totals': _per_currency((a.currency, a.current) for a in accounts if a.is_active),
+        'held_count': len(held),
+        'held_totals': _per_currency((e.currency, e.amount) for e in held),
+        'oldest_held_days': (timezone.now() - held[0].occurred_at).days if held else None,
+        'suspense_limit_days': SUSPENSE_LIMIT_DAYS,
+        'latest_run': latest_run,
+    })
+
+
+@funds_required
+def account_detail(request, pk):
+    account = get_object_or_404(FundAccount, pk=pk)
+    entries = list(
+        account.entries.select_related('reversal_of')
+        .prefetch_related('reversals').order_by('-occurred_at', '-pk')
+    )
+    for entry in entries:
+        entry.reversed = bool(entry.reversals.all())
+    totals = {d: sum((e.amount for e in entries if e.direction == d), Decimal('0')) for d in Direction.values}
+    return render(request, 'funds/account.html', {
+        'account': account,
+        'entries': entries,
+        'money_in': totals[Direction.IN],
+        'money_out': totals[Direction.OUT],
+        'balance': totals[Direction.IN] - totals[Direction.OUT],
+        'assignments': account.assignments.all()[:5],
+        'can_act': _is_finance(request.user) and account.kind == AccountKind.EVENT and account.is_active,
+        'can_move': _can_move(account),
+    })
+
+
+@funds_required
+def for_owner(request, app_label, model, pk):
+    """An event's funds page, found from the host's own model, so hosts can link here by name."""
+    try:
+        owner = ContentType.objects.get_by_natural_key(app_label, model).get_object_for_this_type(pk=pk)
+    except ObjectDoesNotExist:
+        raise Http404
+    account = services.event_account(owner)
+    if account:
+        return redirect('funds:account', pk=account.pk)
+    return render(request, 'funds/no_account.html', {
+        'owner': owner, 'app_label': app_label, 'model': model, 'can_act': _is_finance(request.user), 'providers': _creating_providers(),
+        'currency': getattr(owner, 'budget_currency', ''),
+    })
+
+
+@funds_required
+def suspense(request):
+    now = timezone.now()
+    rows = []
+    for entry in _held_entries():
+        age = (now - entry.occurred_at).days
+        if age >= SUSPENSE_ALERT_DAYS:
+            level = 'error'
+        elif age >= SUSPENSE_WARN_DAYS:
+            level = 'warning'
+        else:
+            level = 'ghost'
+        rows.append({'entry': entry, 'age': age, 'level': level})
+    return render(request, 'funds/suspense.html', {
+        'rows': rows,
+        'warn_days': SUSPENSE_WARN_DAYS,
+        'alert_days': SUSPENSE_ALERT_DAYS,
+    })
+
+
+def _slot_state(account, now):
+    """Return (state, assignment) for a pool account: free, used or quarantine."""
+    latest = account.assignments.first()  # ordered newest first
+    if latest is None or now >= latest.quarantine_until:
+        return 'free', None
+    if now <= latest.valid_until:
+        return 'used', latest
+    return 'quarantine', latest
+
+
+@funds_required
+def pool(request):
+    now = timezone.now()
+    pool_accounts = FundAccount.objects.filter(kind=AccountKind.POOL, is_active=True).prefetch_related(
+        Prefetch('assignments', queryset=InboundAssignment.objects.order_by('-valid_from')),
+    )
+    by_currency = defaultdict(list)
+    for account in pool_accounts:
+        by_currency[account.currency].append(account)
+
+    sections = []
+    for currency in INBOUND_CURRENCIES:
+        slots = []
+        for account in sorted(by_currency.get(currency, []), key=lambda a: a.label):
+            state, assignment = _slot_state(account, now)
+            slots.append({'account': account, 'state': state, 'assignment': assignment})
+        counts = {s: sum(1 for slot in slots if slot['state'] == s) for s in ('used', 'quarantine', 'free')}
+        # Slots that do not exist yet are created only when events overlap and none is free.
+        placeholders = max(POOL_SLOTS - len(slots), 0)
+        counts['free'] += placeholders
+        sections.append({
+            'currency': currency, 'slots': slots, 'counts': counts,
+            'placeholders': range(len(slots) + 1, len(slots) + 1 + placeholders),
+        })
+    return render(request, 'funds/pool.html', {'sections': sections, 'pool_slots': POOL_SLOTS})
+
+
+@funds_required
+def reconciliation(request):
+    runs = list(ReconciliationRun.objects.prefetch_related('lines__account')[:20])
+    selected = None
+    wanted = request.GET.get('run')
+    if wanted and wanted.isdigit():
+        selected = next((r for r in runs if r.pk == int(wanted)), None)
+    selected = selected or (runs[0] if runs else None)
+    return render(request, 'funds/reconciliation.html', {'runs': runs, 'selected': selected})
+
+
+# ---- lifecycle actions: finance only, POST only --------------------------------------------
+
+def _is_finance(user):
+    return user_in_any_group(user, GROUP_FINANCE)
+
+
+def _creating_providers():
+    return [p for p in registry.get_all_providers() if p.can('create_accounts')]
+
+
+def _can_move(account):
+    """False when the provider cannot move money, so the form asks to confirm it was done by hand."""
+    provider = registry.get_provider(account.provider)
+    return bool(provider and provider.can('move'))
+
+
+def finance_required(view_func):
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        if not _is_finance(request.user):
+            raise PermissionDenied
+        return view_func(request, *args, **kwargs)
+    return login_required(wrapper)
+
+
+def _owner(app_label, model, pk):
+    try:
+        return ContentType.objects.get_by_natural_key(app_label, model).get_object_for_this_type(pk=pk)
+    except ObjectDoesNotExist:
+        raise Http404
+
+
+@finance_required
+@require_POST
+def open_account(request, app_label, model, pk):
+    owner = _owner(app_label, model, pk)
+    currency = (request.POST.get('currency') or '').strip().upper()
+    try:
+        if len(currency) != 3:
+            raise lifecycle.LifecycleError('Enter a three-letter currency.')
+        account = lifecycle.open_account(owner, provider_id=request.POST.get('provider', ''), currency=currency)
+    except lifecycle.LifecycleError as exc:
+        messages.error(request, str(exc))
+        return redirect('funds:owner', app_label, model, pk)
+    audit('funds.account_opened', user=request.user, target=f'{app_label}.{model} {pk}', detail=account.label)
+    messages.success(request, f'Opened {account.label}.')
+    return redirect('funds:account', pk=account.pk)
+
+
+@finance_required
+@require_POST
+def fund(request, pk):
+    account = get_object_or_404(FundAccount, pk=pk, kind=AccountKind.EVENT)
+    try:
+        amount = Decimal((request.POST.get('amount') or '').replace(',', ''))
+    except InvalidOperation:
+        messages.error(request, 'Enter the amount as a number.')
+        return redirect('funds:account', pk=pk)
+    try:
+        lifecycle.fund_account(account, amount, moved_by_hand=bool(request.POST.get('moved_by_hand')),
+                               movement_id=request.POST.get('movement_id', ''))
+    except lifecycle.LifecycleError as exc:
+        messages.error(request, str(exc))
+    else:
+        audit('funds.account_funded', user=request.user, target=account.label, detail=f'{amount} {account.currency}')
+        messages.success(request, f'Moved {amount} {account.currency} into {account.label}.')
+    return redirect('funds:account', pk=pk)
+
+
+@finance_required
+@require_POST
+def close(request, pk):
+    account = get_object_or_404(FundAccount, pk=pk, kind=AccountKind.EVENT)
+    try:
+        swept = lifecycle.close_account(account, moved_by_hand=bool(request.POST.get('moved_by_hand')),
+                                        movement_id=request.POST.get('movement_id', ''))
+    except lifecycle.LifecycleError as exc:
+        messages.error(request, str(exc))
+    else:
+        audit('funds.account_closed', user=request.user, target=account.label, detail=f'swept {swept} {account.currency}')
+        messages.success(request, f'Closed {account.label}; swept back {swept} {account.currency}.')
+    return redirect('funds:account', pk=pk)

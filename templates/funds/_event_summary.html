@@ -1,0 +1,9 @@
+{% if allowed %}
+<div class="mt-2 text-sm">
+  <div class="flex justify-between items-center font-medium">
+    <span class="opacity-60">In the jar</span>
+    {% if account %}<span class="{% if balance < 0 %}text-error{% endif %}">{{ balance|floatformat:"2g" }} {{ account.currency }}</span>{% else %}<span class="opacity-60">no jar yet</span>{% endif %}
+  </div>
+  <a href="{% url 'funds:owner' app_label model pk %}" class="link link-primary text-xs">Funds for this event</a>
+</div>
+{% endif %}

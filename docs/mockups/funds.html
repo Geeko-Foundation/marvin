@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Funds: UI mockup (static, fake data)</title>
+<link rel="stylesheet" href="../../static/css/styles.css">
+<style>
+  /* Layout helpers, so the mockup does not depend on which utilities were purged from styles.css */
+  body { background: oklch(var(--b2, 97% 0 0)); }
+  .wrap { max-width: 72rem; margin: 0 auto; padding: 1rem; }
+  .row { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
+  .grow { flex: 1 1 0; min-width: 0; }
+  .grid { display: grid; gap: 1rem; }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); }
+  .slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; }
+  .slot { border: 1px solid oklch(var(--bc) / .2); border-radius: .5rem; padding: .5rem; font-size: .75rem; min-height: 4.5rem; }
+  .slot b { display: block; font-size: .8rem; }
+  .slot.free { border-style: dashed; opacity: .75; }
+  .slot.used { background: oklch(var(--p) / .12); border-color: oklch(var(--p) / .5); }
+  .slot.quar { background: oklch(var(--wa) / .18); border-color: oklch(var(--wa) / .6); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .muted { opacity: .65; }
+  .pad { padding: 1rem; }
+  .mt { margin-top: 1rem; }
+  .screen { display: none; }
+  .screen.on { display: block; }
+  .note { font-size: .8rem; opacity: .7; margin: .25rem 0 0; }
+  .bar { display: flex; height: 1.25rem; border-radius: .4rem; overflow: hidden; background: oklch(var(--b3)); }
+  .bar i { display: block; height: 100%; }
+  .b-paid { background: oklch(var(--su)); } .b-appr { background: oklch(var(--wa)); } .b-free { background: oklch(var(--in) / .5); }
+  .legend { display: flex; gap: 1rem; font-size: .8rem; flex-wrap: wrap; margin-top: .4rem; }
+  .legend span::before { content: ""; display: inline-block; width: .7rem; height: .7rem; border-radius: .15rem; margin-right: .35rem; vertical-align: -1px; }
+  .l-paid::before { background: oklch(var(--su)); } .l-appr::before { background: oklch(var(--wa)); } .l-free::before { background: oklch(var(--in) / .5); }
+  .reversed td { text-decoration: line-through; opacity: .55; }
+  .tag { white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="alert alert-info" role="note">
+    <span><b>Mockup only.</b> Static page, invented figures, no backend. Use the tabs to move between the screens.
+    Labels say "account details" and "provider", never "IBAN" or "Wise" (bank-neutral, per CLAUDE.md).</span>
+  </div>
+
+  <div role="tablist" class="tabs tabs-boxed mt" id="nav">
+    <a role="tab" class="tab tab-active" data-s="overview">Overview</a>
+    <a role="tab" class="tab" data-s="event">Event funds</a>
+    <a role="tab" class="tab" data-s="suspense">Suspense <span class="badge badge-error badge-sm" style="margin-left:.4rem">3</span></a>
+    <a role="tab" class="tab" data-s="pool">Inbound pool</a>
+    <a role="tab" class="tab" data-s="recon">Reconciliation</a>
+    <a role="tab" class="tab" data-s="approve">Approver warning</a>
+  </div>
+
+  <!-- ============ 1. OVERVIEW ============ -->
+  <section class="screen on" id="overview">
+    <h1 class="text-2xl font-bold mt">Funds</h1>
+
+    <div class="alert alert-error mt" role="alert">
+      <span><b>3 payments are held in suspense</b>, the oldest for 31 days (limit 45). <a class="link" data-go="suspense">Review them</a></span>
+    </div>
+    <div class="alert alert-warning mt" role="alert">
+      <span><b>Last weekly check found 1 difference</b> (EVT0038 Prague, 12 Dec). <a class="link" data-go="recon">See the check</a></span>
+    </div>
+
+    <div class="stats shadow mt" style="display:flex; flex-wrap:wrap; width:100%">
+      <div class="stat"><div class="stat-title">Main balance</div><div class="stat-value">€ 41,260</div><div class="stat-desc">available to fund events</div></div>
+      <div class="stat"><div class="stat-title">Held in event jars</div><div class="stat-value">€ 18,904</div><div class="stat-desc">across 6 open events, in EUR value</div></div>
+      <div class="stat"><div class="stat-title">In suspense</div><div class="stat-value text-error">€ 2,150</div><div class="stat-desc">3 payments, not yet assigned</div></div>
+      <div class="stat"><div class="stat-title">Weekly check</div><div class="stat-value" style="font-size:1.5rem"><span class="badge badge-warning">1 difference</span></div><div class="stat-desc">ran Sun 13 Dec</div></div>
+    </div>
+
+    <div class="card bg-base-100 shadow mt">
+      <div class="pad row">
+        <h2 class="text-lg font-semibold grow">Event jars</h2>
+        <input class="input input-bordered input-sm" placeholder="Filter events">
+        <select class="select select-bordered select-sm"><option>Open events</option><option>All</option><option>Closed (sweep pending)</option></select>
+      </div>
+      <div class="overflow-x-auto">
+      <table class="table table-zebra">
+        <thead><tr><th>Event</th><th>Cur.</th><th class="num">Balance</th><th class="num">Approved</th><th class="num">Paid out</th><th class="num">Shortfall</th><th>Inbound</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td><a class="link">EVT0042 openSUSE Conference</a></td><td>EUR</td><td class="num">7,420.00</td><td class="num">9,100.00</td><td class="num">3,200.00</td><td class="num text-error">−1,680.00</td><td><span class="badge badge-ghost badge-sm">own account</span></td><td><span class="badge badge-warning">Shortfall</span></td></tr>
+          <tr><td><a class="link">EVT0041 Summit Lisbon</a></td><td>EUR</td><td class="num">3,880.00</td><td class="num">2,950.00</td><td class="num">1,100.00</td><td class="num">0.00</td><td><span class="badge badge-ghost badge-sm">shared intake</span></td><td><span class="badge badge-success">Covered</span></td></tr>
+          <tr><td><a class="link">EVT0040 LibreCon Zurich</a></td><td>CHF</td><td class="num">2,100.00</td><td class="num">2,600.00</td><td class="num">0.00</td><td class="num text-error">−500.00</td><td><span class="muted">none</span></td><td><span class="badge badge-warning">Shortfall</span></td></tr>
+          <tr><td><a class="link">EVT0038 Prague Hack Week</a></td><td>EUR</td><td class="num">1,204.00</td><td class="num">1,204.00</td><td class="num">980.00</td><td class="num">0.00</td><td><span class="badge badge-ghost badge-sm">own account</span></td><td><span class="badge badge-error">Check difference</span></td></tr>
+          <tr><td><a class="link">EVT0037 Berlin Meetup</a></td><td>EUR</td><td class="num">300.00</td><td class="num">0.00</td><td class="num">1,450.00</td><td class="num">0.00</td><td><span class="muted">window ends in 12 days</span></td><td><span class="badge badge-info">Ready to close</span></td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 2. EVENT FUNDS ============ -->
+  <section class="screen" id="event">
+    <div class="breadcrumbs text-sm mt"><ul><li><a>Events</a></li><li><a>EVT0042 openSUSE Conference</a></li><li>Funds</li></ul></div>
+    <div role="tablist" class="tabs tabs-border">
+      <a role="tab" class="tab">Details</a><a role="tab" class="tab">Requests</a><a role="tab" class="tab tab-active">Funds</a><a role="tab" class="tab">Documents</a>
+    </div>
+
+    <div class="grid g2 mt">
+      <div class="card bg-base-100 shadow"><div class="pad">
+        <div class="row"><h2 class="text-lg font-semibold grow">Funded versus needed</h2>
+          <button class="btn btn-primary btn-sm">Fund this event</button></div>
+        <p class="text-3xl font-bold mt">€ 7,420.00 <span class="text-base font-normal muted">in the event jar</span></p>
+        <div class="bar mt" role="img" aria-label="Paid out 3,200, approved but unpaid 5,900, shortfall 1,680 of 9,100 approved">
+          <i class="b-paid" style="width:35%"></i><i class="b-appr" style="width:30%"></i><i class="b-free" style="width:20%"></i>
+        </div>
+        <div class="legend"><span class="l-paid">Paid out € 3,200</span><span class="l-appr">Approved, unpaid € 5,900</span><span class="l-free">Free € 320</span></div>
+        <div class="alert alert-warning mt"><span>Approved requests exceed the jar by <b>€ 1,680</b>. Fund it or reduce approvals.</span></div>
+      </div></div>
+
+      <div class="card bg-base-100 shadow"><div class="pad">
+        <h2 class="text-lg font-semibold">Inbound donations</h2>
+        <p class="note">Mode: own account details. Window: 3 Nov to 15 Jan (45 days after the event).</p>
+        <table class="table table-sm mt">
+          <tbody>
+            <tr><td class="muted">Account details</td><td>DE89 3704 0044 0532 0130 00 <button class="btn btn-ghost btn-xs">Copy</button></td></tr>
+            <tr><td class="muted">Reference to quote</td><td><code>EVT0042-7</code></td></tr>
+            <tr><td class="muted">Received so far</td><td>€ 1,850.00 in 4 payments</td></tr>
+            <tr><td class="muted">Account reusable from</td><td>1 Mar (quarantine after the window)</td></tr>
+          </tbody>
+        </table>
+        <div class="collapse collapse-arrow bg-base-200 mt"><input type="checkbox"><div class="collapse-title text-sm">Payer details (cleared when the event is archived)</div>
+          <div class="collapse-content text-sm">Shown only to finance and the committee while the event is open.</div></div>
+      </div></div>
+    </div>
+
+    <div class="card bg-base-100 shadow mt">
+      <div class="pad row"><h2 class="text-lg font-semibold grow">Ledger</h2>
+        <select class="select select-bordered select-sm"><option>All entries</option><option>Money in</option><option>Money out</option></select>
+        <button class="btn btn-outline btn-sm">Export CSV</button>
+        <button class="btn btn-error btn-outline btn-sm" disabled title="2 payments are still open">Close and sweep</button></div>
+      <div class="overflow-x-auto">
+      <table class="table table-zebra">
+        <thead><tr><th>Date</th><th>What</th><th>Source</th><th>Matched by</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>14 Dec</td><td>Donation, Acme GmbH</td><td>Statement</td><td>Account + reference</td><td class="num text-success">+ 500.00 EUR</td><td><span class="badge badge-success tag">✓ Swept</span></td><td><button class="btn btn-ghost btn-xs">Reverse</button></td></tr>
+          <tr><td>12 Dec</td><td>Payout TSR-001234, M. Okafor</td><td>Payment</td><td>n/a</td><td class="num">− 640.00 EUR</td><td><span class="badge badge-success tag">✓ Paid</span></td><td></td></tr>
+          <tr class="reversed"><td>10 Dec</td><td>Payout TSR-001230, J. Silva</td><td>Payment</td><td>n/a</td><td class="num">− 410.00 EUR</td><td><span class="badge tag">↺ Reversed</span></td><td></td></tr>
+          <tr><td>10 Dec</td><td>Return of TSR-001230 (bank rejected)</td><td>Webhook</td><td>Linked to the payout</td><td class="num text-success">+ 410.00 EUR</td><td><span class="badge badge-info tag">↩ Returned</span></td><td></td></tr>
+          <tr><td>08 Dec</td><td>Donation, anonymous (USD 300)</td><td>Webhook</td><td>Account + reference</td><td class="num text-success" title="Rate 0.9215, fee 1.10 EUR">+ 275.35 EUR</td><td><span class="badge badge-success tag">✓ Swept</span> <span class="badge badge-ghost badge-sm">converted</span></td><td></td></tr>
+          <tr><td>03 Nov</td><td>Funding from main balance</td><td>Manual</td><td>n/a</td><td class="num text-success">+ 10,000.00 EUR</td><td><span class="badge badge-success tag">✓ Moved</span></td><td></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p class="note pad">Entries are never edited or deleted. A correction is a Reverse, which adds a linked row. Hover a converted amount to see rate and fee.</p>
+    </div>
+  </section>
+
+  <!-- ============ 3. SUSPENSE ============ -->
+  <section class="screen" id="suspense">
+    <h1 class="text-2xl font-bold mt">Suspense</h1>
+    <p class="note">Money received that could not be matched safely. Nothing is guessed. Oldest first.</p>
+    <div class="card bg-base-100 shadow mt"><div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th>Age</th><th>Received</th><th>From</th><th>Reference given</th><th>Why held</th><th class="num">Amount</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><span class="badge badge-warning">31 days</span></td><td>13 Nov</td><td>J. Meyer</td><td><code>(none)</code></td><td>No reference</td><td class="num">1,200.00 EUR</td><td><button class="btn btn-primary btn-sm" data-modal="assign">Assign to event</button></td></tr>
+          <tr><td><span class="badge badge-ghost">12 days</span></td><td>02 Dec</td><td>Tech4Good e.V.</td><td><code>EVT0O42-7</code></td><td>Bad check digit</td><td class="num">750.00 EUR</td><td><button class="btn btn-primary btn-sm" data-modal="assign">Assign to event</button></td></tr>
+          <tr><td><span class="badge badge-ghost">3 days</span></td><td>11 Dec</td><td>Anonymous</td><td><code>EVT0036-2</code></td><td>Event closed, window passed</td><td class="num">200.00 GBP</td><td><button class="btn btn-primary btn-sm" data-modal="assign">Assign to event</button></td></tr>
+        </tbody>
+      </table>
+    </div></div>
+    <p class="note">Badge colour: grey under 21 days, amber from 21, red from 38 (a week before the 45 day limit).</p>
+
+    <dialog class="modal" id="assign">
+      <div class="modal-box">
+        <h3 class="font-bold text-lg">Assign 1,200.00 EUR to an event</h3>
+        <label class="form-control mt"><span class="label-text">Event</span>
+          <select class="select select-bordered"><option>EVT0042 openSUSE Conference</option><option>EVT0041 Summit Lisbon</option></select></label>
+        <label class="form-control mt"><span class="label-text">Note (required, kept in the ledger)</span>
+          <textarea class="textarea textarea-bordered" rows="2">Donor confirmed by email 14 Dec</textarea></label>
+        <div class="alert mt text-sm"><span>This will record: <b>+ 1,200.00 EUR</b> to EVT0042 jar, matched by "manual assignment" by you, today.</span></div>
+        <div class="modal-action"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" data-close>Assign</button></div>
+      </div>
+      <form method="dialog" class="modal-backdrop"><button>close</button></form>
+    </dialog>
+  </section>
+
+  <!-- ============ 4. POOL ============ -->
+  <section class="screen" id="pool">
+    <h1 class="text-2xl font-bold mt">Inbound pool</h1>
+    <p class="note">Reusable account details for events that take donations. Inbound is supported in EUR, GBP and USD only. 10 slots per currency.</p>
+
+    <div class="card bg-base-100 shadow mt"><div class="pad">
+      <div class="row"><h2 class="text-lg font-semibold grow">EUR</h2><span class="badge badge-ghost">4 in use · 1 in quarantine · 5 free of 10</span></div>
+      <div class="slots mt">
+        <div class="slot used"><b>Pool EUR 1</b>EVT0042<br>to 15 Jan</div>
+        <div class="slot used"><b>Pool EUR 2</b>EVT0041<br>to 02 Feb</div>
+        <div class="slot used"><b>Pool EUR 3</b>EVT0039<br>to 20 Dec</div>
+        <div class="slot used"><b>Pool EUR 4</b>EVT0038<br>to 30 Dec</div>
+        <div class="slot quar"><b>Pool EUR 5</b>Quarantine<br>free in 18 days</div>
+        <div class="slot free"><b>Pool EUR 6</b>Free</div><div class="slot free"><b>Pool EUR 7</b>Free</div>
+        <div class="slot free"><b>Pool EUR 8</b>Not created</div><div class="slot free"><b>Pool EUR 9</b>Not created</div><div class="slot free"><b>Pool EUR 10</b>Not created</div>
+      </div>
+      <p class="note">New slots are created only when events overlap and none is free.</p>
+    </div></div>
+
+    <div class="card bg-base-100 shadow mt"><div class="pad">
+      <div class="row"><h2 class="text-lg font-semibold grow">GBP</h2><span class="badge badge-ghost">1 in use · 9 free</span></div>
+      <div class="slots mt">
+        <div class="slot used"><b>Pool GBP 1</b>EVT0041<br>to 02 Feb</div>
+        <div class="slot free"><b>Pool GBP 2</b>Not created</div><div class="slot free"><b>Pool GBP 3</b>Not created</div><div class="slot free"><b>Pool GBP 4</b>Not created</div><div class="slot free"><b>Pool GBP 5</b>Not created</div>
+      </div>
+    </div></div>
+
+    <div class="card bg-base-100 shadow mt"><div class="pad">
+      <h2 class="text-lg font-semibold">Waiting for a slot</h2>
+      <p class="note">None right now. When every slot is taken, events queue here and finance is alerted.</p>
+    </div></div>
+  </section>
+
+  <!-- ============ 5. RECON ============ -->
+  <section class="screen" id="recon">
+    <h1 class="text-2xl font-bold mt">Reconciliation</h1>
+    <div class="grid g2 mt">
+      <div class="card bg-base-100 shadow"><div class="pad">
+        <h2 class="text-lg font-semibold">Runs</h2>
+        <ul class="menu">
+          <li><a class="active">Sun 13 Dec <span class="badge badge-warning">1 difference</span></a></li>
+          <li><a>Sun 06 Dec <span class="badge badge-success">All match</span></a></li>
+          <li><a>Sun 29 Nov <span class="badge badge-success">All match</span></a></li>
+        </ul>
+      </div></div>
+      <div class="card bg-base-100 shadow"><div class="pad">
+        <h2 class="text-lg font-semibold">Checks in this run</h2>
+        <ul class="text-sm" style="display:grid;gap:.4rem;margin-top:.5rem">
+          <li><span class="badge badge-success badge-sm">✓</span> Pool jars are at zero</li>
+          <li><span class="badge badge-success badge-sm">✓</span> No jar is invested</li>
+          <li><span class="badge badge-error badge-sm">✗</span> Jars + main balance equal the account total (differs by 12.40 EUR)</li>
+        </ul>
+      </div></div>
+    </div>
+
+    <div class="card bg-base-100 shadow mt"><div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th>Account</th><th>Cur.</th><th class="num">Ledger</th><th class="num">Provider balance</th><th class="num">Difference</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>Main</td><td>EUR</td><td class="num">41,260.00</td><td class="num">41,260.00</td><td class="num">0.00</td><td><span class="badge badge-success">Match</span></td></tr>
+          <tr><td>EVT0042 openSUSE Conference</td><td>EUR</td><td class="num">7,420.00</td><td class="num">7,420.00</td><td class="num">0.00</td><td><span class="badge badge-success">Match</span></td></tr>
+          <tr class="bg-error/10"><td>EVT0038 Prague Hack Week</td><td>EUR</td><td class="num">1,204.00</td><td class="num">1,191.60</td><td class="num text-error">−12.40</td><td><span class="badge badge-error">Difference</span> <button class="btn btn-outline btn-xs">Add manual entry…</button></td></tr>
+          <tr><td>Pool EUR 1 to 5</td><td>EUR</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td><span class="badge badge-success">Match</span></td></tr>
+        </tbody>
+      </table>
+    </div></div>
+    <p class="note">There is no "fix" button. A difference stays visible until someone records a manual entry with a reason.</p>
+  </section>
+
+  <!-- ============ 6. APPROVER ============ -->
+  <section class="screen" id="approve">
+    <h1 class="text-2xl font-bold mt">Review request <span class="muted">TSR-001240</span></h1>
+    <div class="card bg-base-100 shadow mt"><div class="pad">
+      <p><b>Requester:</b> A. Novak &nbsp; <b>Event:</b> EVT0042 openSUSE Conference &nbsp; <b>Amount:</b> € 780.00</p>
+      <div class="alert alert-warning mt" role="alert">
+        <span><b>Funds warning.</b> The event holds € 7,420.00. € 9,100.00 is already approved; approving this makes it € 9,880.00, which is € 2,460.00 more than the event holds. You can still approve.</span>
+        <a class="btn btn-ghost btn-sm">Event funds</a>
+      </div>
+      <div class="row mt"><button class="btn btn-success">Approve</button><button class="btn btn-outline btn-error">Decline</button><button class="btn btn-ghost">Ask a question</button></div>
+    </div></div>
+    <p class="note">The warning never disables Approve. The funds app answers the question and the review page only shows it.</p>
+  </section>
+
+</div>
+
+<script>
+  const tabs = document.querySelectorAll('#nav .tab');
+  function show(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
+    tabs.forEach(t => t.classList.toggle('tab-active', t.dataset.s === id));
+    window.scrollTo(0, 0);
+  }
+  tabs.forEach(t => t.addEventListener('click', () => show(t.dataset.s)));
+  document.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', () => show(a.dataset.go)));
+  document.querySelectorAll('[data-modal]').forEach(b => b.addEventListener('click', () => document.getElementById(b.dataset.modal).showModal()));
+  document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+</script>
+</body>
+</html>

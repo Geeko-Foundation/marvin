@@ -1,0 +1,209 @@
+"""
+The life of an event's account: open it, fund it from the main balance, close it and sweep back.
+
+Provider-neutral and host-independent. The host (an event) is passed in as an object and is only
+used through a generic link. What "payments still open" means is the host's business, so it is
+asked through ``settings.FUNDS_CLOSE_CHECKS``: dotted paths to functions that take the host object
+and return a list of reasons it cannot be closed yet. No reasons means it can.
+
+Every movement is two ledger rows (out of one account, into the other) sharing a ``movement_id``,
+and that id is also the idempotency key sent to the provider, so a retry never moves money twice.
+"""
+
+from __future__ import annotations
+
+import uuid
+from decimal import Decimal
+
+from django.conf import settings
+from django.contrib.contenttypes.models import ContentType
+from django.db import transaction
+from django.utils import timezone
+from django.utils.module_loading import import_string
+
+from funds import registry
+from funds.base import FundsProvider, NotSupported, ProviderError
+from funds.models import (
+    AccountKind, Direction, EntrySource, EntryStatus, FundAccount, LedgerEntry,
+)
+
+
+class LifecycleError(Exception):
+    """The step was refused. The message says why, in words for finance."""
+
+
+def event_code(owner) -> str:
+    """A short stable code for a host object, such as ``EVT0042``. Matching (T8) builds on it."""
+    return f'EVT{owner.pk:04d}'
+
+
+def jar_name(owner, currency: str = '') -> str:
+    """
+    The name an event's account gets at the provider.
+
+    The host decides it (``settings.FUNDS_ACCOUNT_NAME``, a function taking the host object and the
+    currency), since it knows things like the country. Without one, ``EVT0042 <name>``.
+    """
+    path = getattr(settings, 'FUNDS_ACCOUNT_NAME', '')
+    name = import_string(path)(owner, currency) if path else f'{event_code(owner)} {owner}'
+    return name[:100]
+
+
+def _provider(provider_id: str) -> FundsProvider:
+    provider = registry.get_provider(provider_id)
+    if provider is None:
+        raise LifecycleError(f'No funds provider called "{provider_id}" is configured.')
+    return provider
+
+
+def open_account_for(owner):
+    """The open event account for a host object, or None."""
+    return (
+        FundAccount.objects
+        .filter(kind=AccountKind.EVENT, is_active=True, owner_type=ContentType.objects.get_for_model(owner),
+                owner_id=owner.pk)
+        .first()
+    )
+
+
+def main_account(provider_id: str, currency: str) -> FundAccount:
+    account = FundAccount.objects.filter(
+        kind=AccountKind.MAIN, provider=provider_id, currency=currency, is_active=True,
+    ).first()
+    if account is None:
+        raise LifecycleError(
+            f'There is no main {currency} account for {provider_id}. Add one in the admin first '
+            f'(kind "Main", the provider and its id for the main balance).',
+        )
+    return account
+
+
+def open_account(owner, *, provider_id: str, currency: str, name: str = '') -> FundAccount:
+    """Create the jar for an event at the provider and record it. One open jar per event."""
+    provider = _provider(provider_id)
+    if not provider.can('create_accounts'):
+        raise LifecycleError(f'{provider.label} cannot open accounts. Add the account by hand in the admin.')
+    owner_type = ContentType.objects.get_for_model(owner)
+    with transaction.atomic():
+        # Lock the host row's slot by taking a lock on any existing accounts for it.
+        existing = list(FundAccount.objects.select_for_update().filter(
+            kind=AccountKind.EVENT, is_active=True, owner_type=owner_type, owner_id=owner.pk))
+        if existing:
+            raise LifecycleError(f'{owner} already has an open account ({existing[0].label}).')
+        label = name or jar_name(owner, currency)
+        # The same key always returns the same jar, so a retry after a failure cannot open a second.
+        # Closed jars are kept, so a reopened event needs a new key: count the earlier ones.
+        earlier = FundAccount.objects.filter(kind=AccountKind.EVENT, owner_type=owner_type, owner_id=owner.pk).count()
+        key = f'event-jar:{owner_type.pk}:{owner.pk}:{earlier}'
+        try:
+            made = provider.create_account(label, currency, idempotency_key=key)
+        except NotSupported as exc:
+            raise LifecycleError(str(exc)) from exc
+        except ProviderError as exc:
+            raise LifecycleError(f'{provider.label} could not open the account: {exc}') from exc
+        if not made.usable:
+            raise LifecycleError(f'{provider.label} says the new account cannot be used through the API.')
+        return FundAccount.objects.create(
+            label=label, kind=AccountKind.EVENT, currency=currency, provider=provider_id,
+            external_id=made.external_id, owner_type=owner_type, owner_id=owner.pk,
+        )
+
+
+def _record_pair(source: FundAccount, target: FundAccount, amount: Decimal, movement_id: str,
+                 description: str) -> None:
+    now = timezone.now()
+    common = dict(
+        amount=amount, currency=source.currency, status=EntryStatus.MOVED, source=EntrySource.MANUAL,
+        matched_by='Movement between accounts', occurred_at=now, movement_id=movement_id,
+    )
+    LedgerEntry.objects.create(
+        account=source, direction=Direction.OUT, description=f'{description} to {target.label}', **common)
+    LedgerEntry.objects.create(
+        account=target, direction=Direction.IN, description=f'{description} from {source.label}', **common)
+
+
+def move(source: FundAccount, target: FundAccount, amount: Decimal, *, description: str,
+         moved_by_hand: bool = False, movement_id: str = '') -> str:
+    """
+    Move money between two of our accounts and record both halves. Returns the movement id.
+
+    Same provider and same currency only (a conversion is T9). A provider that cannot move money
+    (the manual one) needs ``moved_by_hand=True``: finance did it at the bank and is recording it.
+    Pass the ``movement_id`` of a failed attempt to retry it safely.
+    """
+    amount = Decimal(amount)
+    if amount <= 0:
+        raise LifecycleError('The amount must be more than zero.')
+    if source.pk == target.pk:
+        raise LifecycleError('Source and target are the same account.')
+    if source.currency != target.currency:
+        raise LifecycleError('Moving between currencies is not supported yet.')
+    if source.provider != target.provider:
+        raise LifecycleError('Both accounts must be at the same provider.')
+    movement_id = movement_id or uuid.uuid4().hex
+    with transaction.atomic():
+        # Lock both accounts, always in the same order, so two moves cannot overdraw one.
+        locked = {a.pk: a for a in FundAccount.objects.select_for_update().filter(pk__in=[source.pk, target.pk]).order_by('pk')}
+        source, target = locked[source.pk], locked[target.pk]
+        if LedgerEntry.objects.filter(movement_id=movement_id).exists():
+            return movement_id  # already recorded; a repeat is harmless
+        if source.balance < amount and source.kind != AccountKind.MAIN:
+            raise LifecycleError(f'{source.label} holds {source.balance} {source.currency}, less than {amount}.')
+        provider = _provider(source.provider) if source.provider else None
+        if provider and provider.can('move'):
+            try:
+                provider.move(source.external_id, target.external_id, amount, source.currency,
+                              idempotency_key=movement_id)
+            except ProviderError as exc:
+                raise LifecycleError(f'{provider.label} did not move the money: {exc}') from exc
+        elif not moved_by_hand:
+            raise LifecycleError(
+                'This provider cannot move money. Move it at the bank, then record it here as "moved by hand".')
+        _record_pair(source, target, amount, movement_id, description)
+    return movement_id
+
+
+def fund_account(account: FundAccount, amount: Decimal, *, moved_by_hand: bool = False,
+                 movement_id: str = '') -> str:
+    """Put money into an event's account from the main balance."""
+    if account.kind != AccountKind.EVENT or not account.is_active:
+        raise LifecycleError('Only an open event account can be funded.')
+    main = main_account(account.provider, account.currency)
+    return move(main, account, amount, description='Funding', moved_by_hand=moved_by_hand,
+                movement_id=movement_id)
+
+
+def close_blockers(owner) -> list[str]:
+    """Reasons the host gives for not closing yet. Empty when it can be closed."""
+    reasons: list[str] = []
+    for path in getattr(settings, 'FUNDS_CLOSE_CHECKS', []):
+        reasons.extend(import_string(path)(owner))
+    return reasons
+
+
+def close_account(account: FundAccount, *, moved_by_hand: bool = False, movement_id: str = '') -> Decimal:
+    """
+    Close an event's account: refuse while the host has open payments or money is held in it,
+    sweep what is left back to the main balance, then mark it closed. Returns the amount swept.
+    """
+    if account.kind != AccountKind.EVENT or not account.is_active:
+        raise LifecycleError('Only an open event account can be closed.')
+    owner = account.owner
+    if owner is not None:
+        reasons = close_blockers(owner)
+        if reasons:
+            raise LifecycleError('Not closed: ' + '; '.join(reasons))
+    if account.entries.filter(direction=Direction.IN, status=EntryStatus.HELD, reversals__isnull=True).exists():
+        raise LifecycleError('Not closed: money in this account is still held and must be assigned first.')
+    left = account.balance
+    if left < 0:
+        raise LifecycleError(f'Not closed: the account is overdrawn by {-left} {account.currency}.')
+    with transaction.atomic():
+        if left > 0:
+            main = main_account(account.provider, account.currency)
+            move(account, main, left, description='Swept back at close', moved_by_hand=moved_by_hand,
+                 movement_id=movement_id)
+        account = FundAccount.objects.select_for_update().get(pk=account.pk)
+        account.is_active = False
+        account.save(update_fields=['is_active'])
+    return left
