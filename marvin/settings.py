@@ -255,6 +255,11 @@ FUNDS_PROVIDERS = [
 # Names an event's money account: a function taking the event and the currency.
 FUNDS_ACCOUNT_NAME = 'tsp.funds_checks.account_name'
 FUNDS_CLOSE_CHECKS = ['tsp.funds_checks.open_payments']
+# Inbound money: matching donations to events and sweeping them into event accounts. Off until
+# it has been checked against the live provider. The limit caps what one sweep run may move,
+# per currency, for the first live runs, for example {'EUR': 50}.
+FUNDS_INBOUND_ENABLED = env_bool('FUNDS_INBOUND_ENABLED', default=False)
+FUNDS_SWEEP_RUN_LIMIT = {}
 FUNDS_INBOUND_CURRENCIES = ('EUR', 'GBP', 'USD')
 FUNDS_POOL_SLOTS = 10
 FUNDS_WINDOW_DAYS = 45

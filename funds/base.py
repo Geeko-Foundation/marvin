@@ -52,6 +52,19 @@ class IncomingPayment:
     source: str = 'statement'   # a funds.models.EntrySource value
 
 
+@dataclass(frozen=True)
+class Conversion:
+    """The result of moving money between two accounts of different currencies."""
+
+    external_id: str
+    source_amount: Decimal
+    source_currency: str
+    target_amount: Decimal
+    target_currency: str
+    rate: Decimal
+    fee: Decimal | None = None   # in the source currency, when the provider says
+
+
 class FundsProvider(ABC):
     """
     A place event money can be held, moved and read back from.
@@ -67,6 +80,7 @@ class FundsProvider(ABC):
     #   receive_payments give an account details that donors can pay into
     #   move             move money between accounts, idempotently
     #   statements       list incoming payments since a time
+    #   convert          move money between accounts of different currencies
     capabilities: frozenset[str] = frozenset()
 
     def can(self, capability: str) -> bool:
@@ -94,6 +108,16 @@ class FundsProvider(ABC):
         Calling again with the same ``idempotency_key`` must not move money twice.
         """
         raise NotSupported(f'{self.label or self.provider_id} does not support move.')
+
+    def convert(
+        self, source_id: str, target_id: str, amount: Decimal, source_currency: str, target_currency: str,
+        *, idempotency_key: str,
+    ) -> Conversion:
+        """Convert ``amount`` of the source currency and put the result in the target account.
+
+        Calling again with the same ``idempotency_key`` must not convert twice.
+        """
+        raise NotSupported(f'{self.label or self.provider_id} does not support convert.')
 
     def list_incoming(self, account_external_id: str, since: datetime | None) -> list[IncomingPayment]:
         """Credits to one account since a time, oldest first. Repeats are harmless."""

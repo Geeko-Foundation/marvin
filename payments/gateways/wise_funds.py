@@ -37,7 +37,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.utils.dateparse import parse_datetime
 
-from funds.base import FundsProvider, IncomingPayment, NotSupported, ProviderAccount, ProviderError
+from funds.base import Conversion, FundsProvider, IncomingPayment, NotSupported, ProviderAccount, ProviderError
 from payments.gateways.wise_api import WiseApiError, get_wise_client
 
 logger = logging.getLogger('marvin.wise')
@@ -70,7 +70,7 @@ def _decimal(value, what: str) -> Decimal:
 class WiseFundsProvider(FundsProvider):
     provider_id = 'wise'
     label = 'Wise'
-    capabilities = frozenset({'create_accounts', 'receive_payments', 'move', 'statements'})
+    capabilities = frozenset({'create_accounts', 'receive_payments', 'move', 'statements', 'convert'})
 
     def __init__(self, client=None):
         self._client = client
@@ -181,6 +181,51 @@ class WiseFundsProvider(FundsProvider):
         if not isinstance(data, dict) or 'id' not in data:
             raise ProviderError('Wise did not confirm the movement.')
         return str(data['id'])
+
+    def convert(self, source_id, target_id, amount, source_currency, target_currency, *, idempotency_key):
+        """
+        Convert between two of our jars: a quote with ``payOut: BALANCE``, then a balance movement.
+
+        Wise's docs list the quote call for a user token only, so a personal token may be refused;
+        that is reported as a ProviderError and the sweep leaves the money where it is. Unproven
+        until run in production (T16). The movement is keyed, so a retry cannot convert twice.
+        """
+        if not idempotency_key:
+            raise ProviderError('A conversion needs an idempotency key, so a retry cannot convert twice.')
+        for account in (self.get_account(source_id), self.get_account(target_id)):
+            if not account.usable:
+                raise ProviderError(
+                    f'Wise balance {account.external_id} is not {USABLE_STATE}, so it cannot be used through the API.',
+                )
+        profile = self._profile()
+        quote = self._call(
+            'POST', f'/v3/profiles/{profile}/quotes',
+            {'sourceCurrency': source_currency, 'targetCurrency': target_currency,
+             'sourceAmount': float(amount), 'payOut': 'BALANCE'},
+        )
+        if not isinstance(quote, dict) or not quote.get('id'):
+            raise ProviderError('Wise did not return a quote for the conversion.')
+        data = self._call(
+            'POST', f'/v2/profiles/{profile}/balance-movements',
+            {'quoteId': quote['id'], 'sourceBalanceId': int(source_id), 'targetBalanceId': int(target_id)},
+            extra_headers={'X-idempotence-uuid': _idempotence_uuid(f'convert:{idempotency_key}')},
+        )
+        if not isinstance(data, dict) or 'id' not in data:
+            raise ProviderError('Wise did not confirm the conversion.')
+        state = data.get('state')
+        if state != 'COMPLETED':
+            raise ProviderError(f'Wise conversion {data["id"]} is {state or "in an unknown state"}, not completed.')
+        source, target = data.get('sourceAmount') or {}, data.get('targetAmount') or {}
+        fees = data.get('feeAmounts') or []
+        fee = None
+        if fees and all(f.get('currency') == source_currency for f in fees):
+            fee = sum((_decimal(f.get('value', 0), 'fee') for f in fees), Decimal('0'))
+        return Conversion(
+            external_id=str(data['id']),
+            source_amount=_decimal(source.get('value'), 'source amount'), source_currency=source.get('currency') or source_currency,
+            target_amount=_decimal(target.get('value'), 'target amount'), target_currency=target.get('currency') or target_currency,
+            rate=_decimal(data.get('rate'), 'rate'), fee=fee,
+        )
 
     # ---- reading incoming payments -------------------------------------------------------
 

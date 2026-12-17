@@ -1172,9 +1172,9 @@ class FundsCloseCheckTests(TestCase):
         from tsp.funds_checks import account_name
         self.event.name = 'openSUSE Conference 2027!'
         self.event.country = 'de'
-        self.assertEqual(account_name(self.event, 'eur'), 'DE-EUR: opensuse-conference-2027')
+        self.assertEqual(account_name(self.event, 'eur'), 'DE-EUR:opensuse-conference-2027')
         self.event.country = ''
-        self.assertEqual(account_name(self.event, 'CHF'), 'XX-CHF: opensuse-conference-2027')
+        self.assertEqual(account_name(self.event, 'CHF'), 'XX-CHF:opensuse-conference-2027')
 
     def test_event_form_uppercases_and_checks_the_country(self):
         from tsp.forms import EventForm

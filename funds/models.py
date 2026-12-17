@@ -122,6 +122,11 @@ class LedgerEntry(models.Model):
     occurred_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # The event account this money belongs to, once matching has decided. A sweep moves it there.
+    earmarked_to = models.ForeignKey(
+        FundAccount, on_delete=models.PROTECT, null=True, blank=True, related_name='earmarked_entries',
+    )
+
     # Both halves of a movement between accounts carry the same id.
     movement_id = models.CharField(max_length=64, blank=True, db_index=True)
     reversal_of = models.ForeignKey(

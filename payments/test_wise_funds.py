@@ -287,3 +287,43 @@ class WiseFundsWebhookTests(TestCase):
         with self.assertLogs('marvin.wise', level='WARNING'):
             response = self.post(self.BALANCE)
         self.assertEqual(response.status_code, 200)
+
+
+class WiseConvertTests(SimpleTestCase):
+    def answers(self, movement=None, extra=None):
+        movement = movement or {
+            'id': 900, 'state': 'COMPLETED', 'sourceAmount': {'value': 100, 'currency': 'USD'},
+            'targetAmount': {'value': 92.1, 'currency': 'EUR'}, 'rate': 0.9215,
+            'feeAmounts': [{'value': 0.5, 'currency': 'USD'}],
+        }
+        return {
+            ('GET', '/balances/1'): balance(1, 'USD'), ('GET', '/balances/2'): balance(2, 'EUR'),
+            ('POST', '/quotes'): {'id': 'q-1'}, ('POST', '/balance-movements'): movement, **(extra or {}),
+        }
+
+    def test_converts_with_a_balance_quote_and_a_keyed_movement(self):
+        client = FakeClient(self.answers())
+        result = WiseFundsProvider(client).convert('1', '2', Decimal('100'), 'USD', 'EUR', idempotency_key='sweep-5')
+        quote = next(c for c in client.calls if c[1].endswith('/quotes'))
+        self.assertEqual(quote[2]['payOut'], 'BALANCE')
+        movement = next(c for c in client.calls if c[1].endswith('/balance-movements'))
+        self.assertEqual(movement[2], {'quoteId': 'q-1', 'sourceBalanceId': 1, 'targetBalanceId': 2})
+        self.assertEqual(movement[3], {'X-idempotence-uuid': _idempotence_uuid('convert:sweep-5')})
+        self.assertEqual((result.target_amount, result.rate, result.fee), (Decimal('92.1'), Decimal('0.9215'), Decimal('0.5')))
+
+    def test_a_refused_quote_is_a_provider_error(self):
+        client = FakeClient(self.answers(extra={('POST', '/quotes'): WiseApiError('forbidden', 403)}))
+        with self.assertRaises(ProviderError):
+            WiseFundsProvider(client).convert('1', '2', Decimal('1'), 'USD', 'EUR', idempotency_key='k')
+
+    def test_a_conversion_that_is_not_completed_is_not_recorded(self):
+        client = FakeClient(self.answers(movement={'id': 9, 'state': 'PENDING'}))
+        with self.assertRaises(ProviderError):
+            WiseFundsProvider(client).convert('1', '2', Decimal('1'), 'USD', 'EUR', idempotency_key='k')
+
+    def test_refuses_an_invested_jar_and_a_missing_key(self):
+        client = FakeClient(self.answers(extra={('GET', '/balances/2'): balance(2, 'EUR', state='INVESTED')}))
+        with self.assertRaises(ProviderError):
+            WiseFundsProvider(client).convert('1', '2', Decimal('1'), 'USD', 'EUR', idempotency_key='k')
+        with self.assertRaises(ProviderError):
+            WiseFundsProvider(FakeClient(self.answers())).convert('1', '2', Decimal('1'), 'USD', 'EUR', idempotency_key='')

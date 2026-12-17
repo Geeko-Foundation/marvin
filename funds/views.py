@@ -18,7 +18,7 @@ from funds.models import (
     AccountKind, Direction, EntryStatus, FundAccount, InboundAssignment, LedgerEntry,
     ReconciliationRun,
 )
-from funds import lifecycle, registry, services
+from funds import lifecycle, matching, registry, services
 from decimal import InvalidOperation
 from django.views.decorators.http import require_POST
 from profile.audit_log import record as audit
@@ -115,6 +115,7 @@ def account_detail(request, pk):
         'money_out': totals[Direction.OUT],
         'balance': totals[Direction.IN] - totals[Direction.OUT],
         'assignments': account.assignments.all()[:5],
+        'donor_reference': _donor_reference(account),
         'can_act': _is_finance(request.user) and account.kind == AccountKind.EVENT and account.is_active,
         'can_move': _can_move(account),
     })
@@ -154,6 +155,16 @@ def suspense(request):
         'warn_days': SUSPENSE_WARN_DAYS,
         'alert_days': SUSPENSE_ALERT_DAYS,
     })
+
+
+def _donor_reference(account):
+    """What a donor writes so a payment finds this event's account; blank where it makes no sense."""
+    if account.kind != AccountKind.EVENT or not account.is_active or account.owner is None:
+        return ''
+    try:
+        return matching.reference_for(account.owner)
+    except ValueError:
+        return ''
 
 
 def _slot_state(account, now):

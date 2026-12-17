@@ -1,6 +1,6 @@
 # TODO: Event funds, inbound donations and payment tracking
 
-Status: designed, not started; open questions in T1
+Status: in progress; T1 decided 2026-12-17
 Updated 2026-12-15 (T2, T3, T4, T6 done; T5 built but unconfirmed; T18 in progress)
 
 ## Context
@@ -54,13 +54,20 @@ onboarding steps when ordering an IBAN.
 
 ### Decisions
 
-- [ ] **T1: Confirm the open points.** What the 45 days covers; whether donors paying in another
+- [x] ~~**T1: Confirm the open points.**~~ What the 45 days covers; whether donors paying in another
   currency are converted when swept (rate and fee recorded) or refused; the default mode per event
   (own IBAN or shared intake); who in finance and the committee gets alerts.
   - *Suggestion:* none yet, needs a decision from finance on those four points. Since inbound is only
     USD, GBP and EUR, conversion at sweep will be common for events budgeted in anything else, so
     record the rate and fee on the ledger row. Lean towards:
     45 days for both windows, convert at sweep and record the rate, shared intake as the default.
+  - *Decided 2026-12-17:* (1) 45 days covers both the donation window and the quarantine. (2) Other
+    currencies are converted at sweep, with rate and fee recorded. (3) Pool jars are *virtual*: if a
+    jar can be given bank details, the pool jar only carries the money through, and a sweep moves it
+    into the event's named jar, which has no inbound details of its own. Whether a jar can be given
+    details is still unproven and can only be tested in production (T16), so shared intake (one
+    account, matched by reference) is the fallback and the sweep is built to work either way.
+    (4) Alerts go to finance and the committee (the Finance and TSP Committee groups).
 
 ### Foundation
 
@@ -139,7 +146,7 @@ onboarding steps when ordering an IBAN.
     payments (`FUNDS_CLOSE_CHECKS`; `tsp/funds_checks.py` counts approved or waiting requests and
     payments not yet finished), while money is held, or when overdrawn. Needs a `MAIN` account per
     provider and currency, added in the admin. A provider that cannot move money (manual) needs
-    "moved by hand". Same-currency only until T9. Jars are named `DE-EUR: opensuse-conference`
+    "moved by hand". Same-currency only until T9. Jars are named `DE-EUR:opensuse-conference`
     (country, currency, slug of the event name) by `tsp.funds_checks.account_name`, set in
     `FUNDS_ACCOUNT_NAME`; this needed a new optional `Event.country` (two letters, in the committee's
     event form), and an event without one gets `XX`. Not run against the Wise sandbox: funding a jar
@@ -151,17 +158,38 @@ onboarding steps when ordering an IBAN.
   - *Suggestion:* `InboundAssignment` rows are the history; never overwrite one. A free-slot query
     must treat quarantine as taken.
 
-- [ ] **T8: Matching.** First the IBAN and the time window; then the reference must agree. For shared
+- [x] ~~**T8: Matching.**~~ First the IBAN and the time window; then the reference must agree. For shared
   intake the reference is an event code such as `EVT0042-7`, with a check digit, matched ignoring
   case, spaces and dashes. Exactly one valid, open code is a match; anything else goes to suspense.
   - *Suggestion:* pure functions with a table of example references as tests. Record which rule
     matched each payment on the ledger row.
+  - *Done 2026-12-17:* `funds/matching.py`. A reference is `EVT0042-2` (event number plus a Luhn check
+    digit, so one wrong or swapped digit is rejected), found ignoring case, spaces, dashes and dots,
+    inside other text. A pool account matches only inside an `InboundAssignment` window and with a
+    reference naming that same event; shared intake needs exactly one valid code naming an event
+    with an open account; anything else is held with a reason. The matched rule is on the ledger row
+    (`matched_by`) and the event account in the new `LedgerEntry.earmarked_to` (migration 0003). The
+    account page shows finance the reference to give donors. Limit: `funds` does not know when an
+    event ended, so for shared intake the 45-day donation window is not enforced; closing the
+    event's account (T6) is the cut-off. Only active when `FUNDS_INBOUND_ENABLED`.
 
-- [ ] **T9: Sweep.** Move each credit from the pool or shared jar to the event jar as one movement,
+- [ ] **T9: Sweep** (built and tested with a fake provider; live behaviour unproven, see T16). Move each credit from the pool or shared jar to the event jar as one movement,
   idempotent, keyed on the incoming transfer. Record a conversion (rate and fee) if the currencies
   differ. A failed or half-done sweep leaves the money visibly in the pool jar and alerts.
   - *Suggestion:* run it in `transaction.on_commit` from the webhook, with a retry command for
     anything left over. Pool jars must be at zero after a clean run.
+  - *Built 2026-12-17:* `funds/sweep.py` and `manage.py funds_sweep [--dry-run]`. One movement per
+    credit, keyed `sweep-<entry id>`, so a retry or repeat never moves it twice (swept is derived
+    from that movement, since ledger rows are never edited). The webhook sweeps after recording; a
+    sweep failure never fails the webhook, leaves the money visible in the pool account, and pushes
+    an alert to Finance and the committee (push and log only; no email yet). Other currencies use
+    the provider's new `convert` capability and record original amount, rate and fee on the event
+    row. **Off by default** (`FUNDS_INBOUND_ENABLED`); `FUNDS_SWEEP_RUN_LIMIT` caps one run per
+    currency for the first live runs. **Unproven at Wise:** the conversion needs a quote with
+    `payOut: BALANCE`, which the docs list for a user token only (a personal token may be refused,
+    which would show as a failed, alerted sweep); the docs do not say whether the movement also needs
+    the balance ids; and statement re-reads are SCA-blocked. First live run: `funds_sweep --dry-run`,
+    then one small transfer you send yourself with a low run limit.
 
 - [ ] **T10: Suspense handling.** A list for finance and the committee of money held, with who it
   came from and when; assign it to an event as a recorded movement; alert on new items.

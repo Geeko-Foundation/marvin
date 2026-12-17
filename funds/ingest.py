@@ -13,6 +13,9 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from django.conf import settings
+
+from funds import matching
 from funds.base import FundsProvider, IncomingPayment
 from funds.models import AccountKind, Direction, EntryStatus, FundAccount, LedgerEntry
 
@@ -46,12 +49,19 @@ def record(payments: list[IncomingPayment]) -> list[LedgerEntry]:
         if LedgerEntry.objects.filter(provider=payment.provider, external_id=payment.external_id).exists():
             continue
         account = _account_for(payment)
+        # Matching is off until inbound is switched on; until then every credit is held.
+        decision = None
+        if getattr(settings, 'FUNDS_INBOUND_ENABLED', False):
+            decision = matching.match(account, payment.occurred_at, payment.payer_reference)
+        matched = decision is not None and decision.event_account is not None
         try:
             with transaction.atomic():
                 created.append(LedgerEntry.objects.create(
                     account=account, direction=Direction.IN, amount=payment.amount, currency=payment.currency,
                     description=f'Received from {payment.payer_name}' if payment.payer_name else 'Received',
-                    status=EntryStatus.HELD, source=payment.source, matched_by=UNMATCHED,
+                    status=EntryStatus.MATCHED if matched else EntryStatus.HELD, source=payment.source,
+                    matched_by=decision.rule if matched else (decision.reason if decision else UNMATCHED),
+                    earmarked_to=decision.event_account if matched else None,
                     provider=payment.provider, external_id=payment.external_id, occurred_at=payment.occurred_at,
                     payer_name=payment.payer_name, payer_reference=payment.payer_reference,
                 ))

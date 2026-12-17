@@ -376,7 +376,22 @@ def _funds_notification(actions):
                 created += len(ingest.sync_account(provider, account))
             except ProviderError:
                 logger.warning('Wise statement for balance %s could not be read', account.external_id, exc_info=True)
+    _sweep_after_recording()
     return JsonResponse({'status': 'ok', 'recorded': created})
+
+
+def _sweep_after_recording():
+    """Move newly matched donations into their event accounts. A failure here never fails the webhook.
+
+    The credit is already recorded and a failed sweep alerts finance, so Wise need not retry; the
+    ``funds_sweep`` command picks up anything left over.
+    """
+    from funds import sweep
+
+    try:
+        sweep.sweep_pending()
+    except Exception:
+        logger.exception('Sweeping matched donations failed')
 
 
 @csrf_exempt

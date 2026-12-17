@@ -6,7 +6,7 @@ from payments.models import PaymentRecord
 from tsp.models import RequestState, SETTLED_PAYMENT_STATUSES, TravelRequest
 
 def account_name(event, currency: str) -> str:
-    """``DE-EUR: opensuse-conference``: country, currency, then the event's name as a slug.
+    """``DE-EUR:opensuse-conference``: country, currency, then the event's name as a slug.
 
     An event with no country yet gets ``XX``, so it can still be funded and renamed in the provider.
     """
