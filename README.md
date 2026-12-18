@@ -173,10 +173,19 @@ Wise API activity is logged to the console and `logs/wise.log`.
 
 ### Wise webhooks
 
-Marvin receives Wise notifications at `POST /payments/webhooks/wise/` (route `payments:wise_webhook`). Nothing in Marvin creates the subscriptions, so someone with access to the Wise account must subscribe once per environment (sandbox and live are separate), in Wise's developer settings or through its webhooks API.
+Marvin receives Wise notifications at `POST /payments/webhooks/wise/` (route `payments:wise_webhook`). Subscriptions are made once per environment (sandbox and live are separate) with the `wise_subscribe` command, or by hand in Wise's Developer Hub.
+
+```
+python manage.py wise_subscribe --url https://your.domain/payments/webhooks/wise/          # dry run: shows what it would create
+python manage.py wise_subscribe --url https://your.domain/payments/webhooks/wise/ --apply  # creates the missing ones
+python manage.py wise_subscribe --list                                                    # what Wise has
+python manage.py wise_subscribe --delete ID --apply                                       # remove one
+```
+
+It creates one subscription per event below (Wise allows one event type each), skips any that already exist for that address, and stops at the first refusal Wise gives. Wise sends a test notification to the address as each is created. The address must be a public HTTPS domain (no port, query string or IP address). Without `--url` it uses `SITE_BASE_URL`.
 
 1. Your site must be reachable over **public HTTPS**. The sandbox cannot call `localhost`.
-2. Subscribe, with the URL above (your `SITE_BASE_URL` plus the path), to:
+2. Subscribe (the command above does this) to:
 
    | Event | What Marvin does |
    |-------|------------------|

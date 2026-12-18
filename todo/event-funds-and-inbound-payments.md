@@ -237,6 +237,10 @@ onboarding steps when ordering an IBAN.
     notification can arrive later) and only a difference leaves a record. **Unverified:** whether Wise
     sends `balances#update` for a move made between your own balances in its app; the weekly check is
     the safety net either way. Not built: the "all jars plus main equal the account total" check.
+    *Subscriptions:* `manage.py wise_subscribe` (dry run unless `--apply`) creates the four Wise
+    webhook subscriptions. Run against the Wise sandbox on 2026-12-18: list and create work with the
+    personal token (four subscriptions, address on Railway). Delete untested. Still to do: set
+    `WISE_WEBHOOK_PUBLIC_KEY` (sandbox key) on that deployment, then confirm deliveries arrive.
     *Added 2026-12-18:* each `balances#update` is kept as a `BalanceEvent` (credit or debit, amount,
     balance after, Wise's label and reference, step and delivery ids) and set against Marvin's own
     ledger (same account, direction, amount and currency within 10 minutes). One nothing accounts for,
