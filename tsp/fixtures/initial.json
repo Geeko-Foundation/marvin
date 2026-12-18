@@ -361,7 +361,9 @@
     "state": "paid",
     "approved_at": null,
     "accepted_at": null,
-    "accepted_by": null
+    "accepted_by": null,
+    "request_type": "TSR",
+    "number": 1001
   }
 },
 {
@@ -380,7 +382,9 @@
     "state": "submitted",
     "approved_at": null,
     "accepted_at": null,
-    "accepted_by": null
+    "accepted_by": null,
+    "request_type": "TSR",
+    "number": 1002
   }
 },
 {
@@ -399,7 +403,9 @@
     "state": "submitted",
     "approved_at": null,
     "accepted_at": null,
-    "accepted_by": null
+    "accepted_by": null,
+    "request_type": "TSR",
+    "number": 1003
   }
 },
 {
@@ -418,7 +424,9 @@
     "state": "submitted",
     "approved_at": null,
     "accepted_at": null,
-    "accepted_by": null
+    "accepted_by": null,
+    "request_type": "TSR",
+    "number": 1004
   }
 },
 {
@@ -437,7 +445,9 @@
     "state": "draft",
     "approved_at": null,
     "accepted_at": null,
-    "accepted_by": null
+    "accepted_by": null,
+    "request_type": "TSR",
+    "number": 1005
   }
 },
 {
@@ -677,6 +687,13 @@
     "to_state": "draft",
     "user": 4,
     "notes": "Request created"
+  }
+},
+{
+  "model": "tsp.requestcounter",
+  "pk": "TSR",
+  "fields": {
+    "last_number": 1005
   }
 }
 ]
