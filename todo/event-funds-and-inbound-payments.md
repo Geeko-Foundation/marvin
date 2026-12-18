@@ -237,6 +237,10 @@ onboarding steps when ordering an IBAN.
     notification can arrive later) and only a difference leaves a record. **Unverified:** whether Wise
     sends `balances#update` for a move made between your own balances in its app; the weekly check is
     the safety net either way. Not built: the "all jars plus main equal the account total" check.
+    *No duplicate jars:* `open_account` lists the provider's jars first (Wise allows two of one name)
+    and uses one of the same name and currency instead of creating another; a closed jar of the same
+    event is reopened; one recorded for something else is refused; two at the provider, or a listing
+    that fails, stops it with nothing opened. Pool slots (`Pool EUR 01`) are not covered.
     *Subscriptions:* `manage.py wise_subscribe` (dry run unless `--apply`) creates the four Wise
     webhook subscriptions. Run against the Wise sandbox on 2026-12-18: list and create work with the
     personal token (four subscriptions, address on Railway). Delete untested. Still to do: set

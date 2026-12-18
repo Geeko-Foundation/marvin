@@ -78,8 +78,42 @@ def main_account(provider_id: str, currency: str) -> FundAccount:
     return account
 
 
+def _same_name(a: str, b: str) -> bool:
+    return ' '.join(a.split()).casefold() == ' '.join(b.split()).casefold()
+
+
+def _existing_jar(provider, label: str, currency: str):
+    """
+    The provider's own jar of this name and currency, or None.
+
+    A provider may hold two accounts with one name (Wise does), so the name is checked before a
+    jar is opened. A provider that cannot list its accounts is not checked. If it can but fails,
+    nothing is opened: guessing could make the duplicate this exists to prevent.
+    """
+    if not provider.can('list_accounts'):
+        return None
+    try:
+        listed = provider.list_accounts()
+    except (NotSupported, ProviderError) as exc:
+        raise LifecycleError(
+            f'Could not check {provider.label} for an existing account called {label} ({exc}). '
+            'Nothing was opened; try again.') from exc
+    found = [a for a in listed if not a.standard and a.currency == currency and _same_name(a.label, label)]
+    if len(found) > 1:
+        raise LifecycleError(
+            f'{provider.label} already has {len(found)} accounts called {label} '
+            f'({", ".join(a.external_id for a in found)}). Remove or rename the extras there, then try again.')
+    return found[0] if found else None
+
+
 def open_account(owner, *, provider_id: str, currency: str, name: str = '') -> FundAccount:
-    """Create the jar for an event at the provider and record it. One open jar per event."""
+    """
+    Create the jar for an event at the provider and record it. One open jar per event.
+
+    If the provider already holds a jar of that name and currency, that one is used and no second
+    is created. The returned account has ``reused = True`` then. It is refused if the jar is
+    already recorded for something else, such as another event.
+    """
     provider = _provider(provider_id)
     if not provider.can('create_accounts'):
         raise LifecycleError(f'{provider.label} cannot open accounts. Add the account by hand in the admin.')
@@ -91,6 +125,9 @@ def open_account(owner, *, provider_id: str, currency: str, name: str = '') -> F
         if existing:
             raise LifecycleError(f'{owner} already has an open account ({existing[0].label}).')
         label = name or jar_name(owner, currency)
+        present = _existing_jar(provider, label, currency)
+        if present is not None:
+            return _adopt(owner, owner_type, provider_id, currency, label, present)
         # The same key always returns the same jar, so a retry after a failure cannot open a second.
         # Closed jars are kept, so a reopened event needs a new key: count the earlier ones.
         earlier = FundAccount.objects.filter(kind=AccountKind.EVENT, owner_type=owner_type, owner_id=owner.pk).count()
@@ -103,10 +140,32 @@ def open_account(owner, *, provider_id: str, currency: str, name: str = '') -> F
             raise LifecycleError(f'{provider.label} could not open the account: {exc}') from exc
         if not made.usable:
             raise LifecycleError(f'{provider.label} says the new account cannot be used through the API.')
-        return FundAccount.objects.create(
+        account = FundAccount.objects.create(
             label=label, kind=AccountKind.EVENT, currency=currency, provider=provider_id,
             external_id=made.external_id, owner_type=owner_type, owner_id=owner.pk,
         )
+        account.reused = False
+        return account
+
+
+def _adopt(owner, owner_type, provider_id: str, currency: str, label: str, present) -> FundAccount:
+    """Record (or reopen) the jar the provider already has under this name, for this event."""
+    row = FundAccount.objects.select_for_update().filter(provider=provider_id, external_id=present.external_id).first()
+    if row is None:
+        row = FundAccount.objects.create(
+            label=label, kind=AccountKind.EVENT, currency=currency, provider=provider_id,
+            external_id=present.external_id, owner_type=owner_type, owner_id=owner.pk,
+        )
+    elif row.kind == AccountKind.EVENT and row.owner_type_id == owner_type.pk and row.owner_id == owner.pk:
+        # This event's own jar from an earlier opening, closed since: use it again.
+        row.is_active = True
+        row.save(update_fields=['is_active'])
+    else:
+        raise LifecycleError(
+            f'The account called {label} at the provider is already used for {row.label} '
+            f'({row.get_kind_display()}). Give this event a different name, or close that one first.')
+    row.reused = True
+    return row
 
 
 def _record_pair(source: FundAccount, target: FundAccount, amount: Decimal, movement_id: str,

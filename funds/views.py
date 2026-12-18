@@ -271,6 +271,12 @@ def _owner(app_label, model, pk):
         raise Http404
 
 
+def _opened_text(account) -> str:
+    if getattr(account, 'reused', False):
+        return f'{account.label} already existed at the provider, so it is being used. No second one was made.'
+    return f'Opened {account.label}.'
+
+
 @finance_required
 @require_POST
 def open_account(request, app_label, model, pk):
@@ -284,7 +290,7 @@ def open_account(request, app_label, model, pk):
         messages.error(request, str(exc))
         return redirect('funds:owner', app_label, model, pk)
     audit('funds.account_opened', user=request.user, target=f'{app_label}.{model} {pk}', detail=account.label)
-    messages.success(request, f'Opened {account.label}.')
+    messages.success(request, _opened_text(account))
     return redirect('funds:account', pk=account.pk)
 
 
@@ -474,7 +480,7 @@ def setup(request, app_label, model, pk):
                     raise lifecycle.LifecycleError(f'Set up the {currency} main account first.')
                 account = lifecycle.open_account(owner, provider_id=provider.provider_id, currency=currency)
                 audit('funds.account_opened', user=request.user, target=f'{app_label}.{model} {pk}', detail=account.label)
-                messages.success(request, f'Opened {account.label}.')
+                messages.success(request, _opened_text(account))
             elif action == 'fund':
                 account = lifecycle.open_account_for(owner)
                 if account is None:

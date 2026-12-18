@@ -612,3 +612,95 @@ class MainAccountSetupTests(TestCase):
         self.assertTrue(FundAccount.objects.filter(kind=AccountKind.MAIN).exists())
         with self.assertRaises(CommandError):
             call_command('funds_main', 'fake', '--use', 'jar-1')
+
+
+class ListingProvider(FakeProvider):
+    """A provider that can be asked what it already holds, as Wise can."""
+    capabilities = frozenset({'create_accounts', 'move', 'list_accounts'})
+
+    def __init__(self):
+        super().__init__()
+        self.fail_listing = False
+
+    def list_accounts(self):
+        if self.fail_listing:
+            raise ProviderError('down')
+        return self.listed + list(self.created.values())
+
+
+@override_settings(FUNDS_CLOSE_CHECKS=[f'{__name__}.no_blockers'], FUNDS_ACCOUNT_NAME=f'{__name__}.host_name')
+class NoDuplicateJarTests(TestCase):
+    """A provider may hold two accounts of one name, so the name is checked first and an existing jar used."""
+
+    def setUp(self):
+        registry.reset()
+        self.provider = ListingProvider()
+        registry.register_provider(self.provider)
+        registry._loaded = True
+        self.addCleanup(registry.reset)
+        self.owner = User.objects.create_user('evt', 'e@example.org', 'pw')
+        self.provider.listed.append(ProviderAccount('there', 'XX-EUR: custom', 'EUR', Decimal('0')))
+
+    def open(self, owner=None):
+        return lifecycle.open_account(owner or self.owner, provider_id='fake', currency='EUR')
+
+    def test_a_jar_of_that_name_at_the_provider_is_used_not_duplicated(self):
+        account = self.open()
+        self.assertEqual(account.external_id, 'there')
+        self.assertTrue(account.reused)
+        self.assertEqual(self.provider.created, {})
+        self.assertEqual(FundAccount.objects.filter(external_id='there').count(), 1)
+
+    def test_the_name_is_compared_ignoring_case_and_spacing(self):
+        self.provider.listed[-1] = ProviderAccount('there', ' xx-eur:  CUSTOM ', 'EUR', Decimal('0'))
+        self.assertEqual(self.open().external_id, 'there')
+
+    def test_a_jar_in_another_currency_or_the_main_balance_does_not_count(self):
+        self.provider.listed[-1] = ProviderAccount('there', 'XX-EUR: custom', 'USD', Decimal('0'))
+        self.provider.listed.append(ProviderAccount('main', 'XX-EUR: custom', 'EUR', Decimal('9'), standard=True))
+        account = self.open()
+        self.assertFalse(account.reused)
+        self.assertEqual(len(self.provider.created), 1)
+
+    def test_no_match_opens_a_new_jar(self):
+        self.provider.listed.pop()
+        account = self.open()
+        self.assertFalse(account.reused)
+        self.assertEqual(account.external_id, 'j1')
+
+    def test_two_at_the_provider_is_refused_with_their_ids(self):
+        self.provider.listed.append(ProviderAccount('there2', 'XX-EUR: custom', 'EUR', Decimal('0')))
+        with self.assertRaisesMessage(lifecycle.LifecycleError, 'there, there2'):
+            self.open()
+        self.assertEqual(FundAccount.objects.count(), 0)
+
+    def test_it_is_refused_when_the_jar_already_belongs_to_another_event(self):
+        other = User.objects.create_user('other', 'o@example.org', 'pw')
+        self.open(other)
+        with self.assertRaisesMessage(lifecycle.LifecycleError, 'already used for'):
+            self.open()
+
+    def test_a_closed_jar_of_the_same_event_is_reopened_not_duplicated(self):
+        first = self.open()
+        FundAccount.objects.filter(pk=first.pk).update(is_active=False)
+        again = self.open()
+        self.assertEqual(again.pk, first.pk)
+        self.assertTrue(FundAccount.objects.get(pk=first.pk).is_active)
+
+    def test_a_closed_jar_of_a_different_event_is_not_taken_over(self):
+        other = User.objects.create_user('other', 'o@example.org', 'pw')
+        FundAccount.objects.filter(pk=self.open(other).pk).update(is_active=False)
+        with self.assertRaisesMessage(lifecycle.LifecycleError, 'already used for'):
+            self.open()
+
+    def test_if_the_provider_cannot_be_checked_nothing_is_opened(self):
+        self.provider.fail_listing = True
+        with self.assertRaisesMessage(lifecycle.LifecycleError, 'Nothing was opened'):
+            self.open()
+        self.assertEqual((FundAccount.objects.count(), self.provider.created), (0, {}))
+
+    def test_a_provider_that_cannot_list_is_not_checked(self):
+        registry.reset()
+        registry.register_provider(FakeProvider())
+        registry._loaded = True
+        self.assertFalse(self.open().reused)

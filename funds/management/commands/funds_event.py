@@ -40,7 +40,8 @@ class Command(BaseCommand):
                     raise CommandError('open needs --provider and --currency.')
                 account = lifecycle.open_account(owner, provider_id=o['provider'],
                                                  currency=o['currency'].upper(), name=o['name'])
-                self.stdout.write(f'Opened {account.label} ({account.provider} {account.external_id}).')
+                verb = 'Already existed, using' if getattr(account, 'reused', False) else 'Opened'
+                self.stdout.write(f'{verb} {account.label} ({account.provider} {account.external_id}).')
                 return
             account = lifecycle.open_account_for(owner)
             if account is None:
