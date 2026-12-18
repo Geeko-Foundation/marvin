@@ -33,6 +33,7 @@ logs/             Application logs (e.g. Wise API)
 | `profile` | `UserProfile`, role groups/permissions, signup/onboarding, Wise recipient services, push notification preferences |
 | `tsp` | Events, travel requests, expenses, documents, state machine, dashboards, search |
 | `payments` | Gateway-agnostic payment records and finance processing UI |
+| `funds` | Money held per event: accounts, an append-only ledger, inbound donations, reconciliation. Provider-neutral and independent of `tsp` (see Funding below) |
 | `webpush` | Third-party app - browser subscription storage and service worker (via django-webpush) |
 
 All domain models in `profile`, `tsp`, and `payments` inherit from `AuditModel`, which adds automatic timestamp and user tracking on every save:
@@ -170,6 +171,38 @@ export WISE_SOURCE_CURRENCY=EUR
 
 Wise API activity is logged to the console and `logs/wise.log`.
 
+### Wise webhooks
+
+Marvin receives Wise notifications at `POST /payments/webhooks/wise/` (route `payments:wise_webhook`). Nothing in Marvin creates the subscriptions, so someone with access to the Wise account must subscribe once per environment (sandbox and live are separate), in Wise's developer settings or through its webhooks API.
+
+1. Your site must be reachable over **public HTTPS**. The sandbox cannot call `localhost`.
+2. Subscribe, with the URL above (your `SITE_BASE_URL` plus the path), to:
+
+   | Event | What Marvin does |
+   |-------|------------------|
+   | `transfers#state-change` | Refreshes the outbound payment's state |
+   | `incoming-transfer#credited` | Reads the incoming transfer back from Wise and records the donation (then matches and sweeps it) |
+   | `balances#update` | Re-reads that balance's statement and compares the balance with the ledger |
+   | `account-details-payment#state-change` | Same as `balances#update` |
+
+3. Set `WISE_WEBHOOK_PUBLIC_KEY` to the signing key Wise publishes **for that environment**. Without it the endpoint answers 503; a request that is unsigned or wrongly signed is refused and records nothing.
+
+A webhook is only a prompt to look. Marvin reads the payment or balance back from Wise, so a replayed or forged call cannot create money, and a repeat is harmless. Whether Wise sends `balances#update` for a move you make between your own balances in its app is unverified; the weekly reconciliation (below) is the safety net either way.
+
+## Funding (the `funds` app)
+
+Finance and the committee see **Funding** in the left navigation. Everything is a ledger: rows are never edited or deleted, and a correction is a new row.
+
+- **Set up event funding** (finance): a short wizard that picks the main account, opens the event's account at the provider, and funds it. The account is named like `DE-EUR:opensuse-conference` (country, currency, event name when it was opened); the name does not follow later renames. Closing an event's account is on its page and sweeps what is left back to the main account.
+- **Funding Pools**: reusable account details for events that take donations (USD, GBP and EUR only; 10 per currency). Create one with *Create Inbound Funding Pool*. Donors write the event's reference (shown on its page, like `EVT0042-2`). A payment is matched to the event only when the account, dates and reference agree; anything else waits in **Suspense** for a person. Matched donations are moved into the event's account (**sweep**), converted if the currencies differ.
+- **Reconciliation**: the ledger is compared with the provider's balances weekly, and on each balance notification. A difference is never corrected silently: it leaves a *disagreement* line on the account's ledger, alerts finance and the committee, and stays open until finance corrects it with a reason, which adds a *correction* line.
+
+Settings (`marvin/settings.py`): `FUNDS_PROVIDERS`, `FUNDS_INBOUND_ENABLED` (matching, sweeping and pools; environment variable of the same name), `FUNDS_SWEEP_RUN_LIMIT` (cap per currency per sweep run, for the first live runs), `FUNDS_INBOUND_CURRENCIES`, `FUNDS_POOL_SLOTS`, `FUNDS_WINDOW_DAYS` (45: how long after an event donations are accepted and an account rests before reuse), `FUNDS_RECONCILE_DAYS`. Where `funds` needs something only `tsp` knows (events, budgets, open payments, account names) it calls a function named in `FUNDS_EVENTS`, `FUNDS_INBOUND_EVENTS`, `FUNDS_CLOSE_CHECKS` or `FUNDS_ACCOUNT_NAME`.
+
+Commands (all safe to repeat): `funds_event open|fund|close`, `funds_main <provider> [--use ID]`, `funds_pool assign|process`, `funds_sweep [--dry-run]`, `funds_reconcile [--if-due]`, `funds_sync` (manual statement file). `marvin-housekeeping.service` runs `funds_reconcile --if-due` and `funds_pool process` hourly.
+
+Wise-only behaviour lives in `payments/gateways/wise_funds.py`. Several Wise calls here (account details for a jar, converting between balances with a personal token, statements) are **not yet proven against Wise**; run `funds_sweep --dry-run` and a small supervised transfer first. `todo/event-funds-and-inbound-payments.md` has the detail.
+
 ## Push notifications
 
 Marvin uses [django-webpush](https://github.com/safwanrahman/django-webpush) for browser push notifications. Users opt in from **Profile → Push Notifications**.
@@ -210,6 +243,7 @@ python manage.py migrate              # Apply database migrations
 python manage.py seed_data            # Load demo fixture + set password "demo"
 python manage.py seed_data --force    # Flush DB and reload demo data
 python manage.py check                # Validate project configuration
+python manage.py funds_reconcile      # Compare the ledger with the provider (see Funding)
 python manage.py runserver            # Start dev server
 ```
 
@@ -262,6 +296,8 @@ There are two settings modules:
 | `USE_WISE` | `false` runs without Wise: no bank step at sign-up, payments recorded by hand |
 | `WISE_API_TOKEN` | Wise API bearer token |
 | `WISE_API_SANDBOX` | `true` for sandbox, `false` for live |
+| `WISE_WEBHOOK_PUBLIC_KEY` | Wise's signing key for this environment (see Wise webhooks); newlines may be written `\n` |
+| `FUNDS_INBOUND_ENABLED` | `true` / `false`: match, sweep and pool inbound donations |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web push keys |
 | `WEBPUSH_APP_BASE_URL` | Public site URL for notification links |
 | `TWO_FACTOR_ENFORCED` | Require two-step sign-in (on in production) |
