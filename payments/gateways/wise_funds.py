@@ -56,8 +56,13 @@ _IDEMPOTENCY_NAMESPACE = uuid.UUID('6f1c2f0e-6d7a-4b52-9d0e-3b1e8f6a9c11')
 
 
 def _idempotence_uuid(key: str) -> str:
-    """A stable UUID for a caller's key, since Wise wants one and a retry must send the same."""
-    return str(uuid.uuid5(_IDEMPOTENCY_NAMESPACE, key))
+    """
+    A stable UUID for a caller's key, since Wise wants one and a retry must send the same.
+
+    Wise refuses anything but a version 4 UUID ("UUID must be randomly generated"), so the same key
+    always maps to the same value, but the bytes are stamped as version 4 instead of version 5.
+    """
+    return str(uuid.UUID(bytes=uuid.uuid5(_IDEMPOTENCY_NAMESPACE, key).bytes, version=4))
 
 
 def _decimal(value, what: str) -> Decimal:

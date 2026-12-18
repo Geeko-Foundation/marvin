@@ -40,6 +40,16 @@ def balance(id_, currency='EUR', value='100.00', state='NOT_INVESTED', name='jar
             'amount': {'value': value, 'currency': currency}, 'investmentState': state}
 
 
+class IdempotenceUuidTests(SimpleTestCase):
+    def test_it_is_a_version_4_uuid_that_is_stable_per_key(self):
+        import uuid
+        for key in ('evt42', 'move:sweep-5', 'convert:x', 'event-jar:7:42:0'):
+            value = uuid.UUID(_idempotence_uuid(key))
+            self.assertEqual((value.version, value.variant), (4, uuid.RFC_4122))
+            self.assertEqual(_idempotence_uuid(key), _idempotence_uuid(key))
+        self.assertNotEqual(_idempotence_uuid('a'), _idempotence_uuid('b'))
+
+
 class WiseJarTests(SimpleTestCase):
     def test_creates_a_savings_jar_with_a_stable_idempotency_key(self):
         client = FakeClient({('POST', '/balances'): balance(11, name='EVT0042 Conf')})
