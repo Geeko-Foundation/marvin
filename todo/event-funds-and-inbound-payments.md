@@ -152,11 +152,25 @@ onboarding steps when ordering an IBAN.
     event form), and an event without one gets `XX`. Not run against the Wise sandbox: funding a jar
     from the main balance there is untested, and the jar itself stays at Wise after close.
 
-- [ ] **T7: Inbound pool.** Assign a free pool jar to an event that needs inbound money, create one
+- [ ] **T7: Inbound pool** (built and tested with a fake provider; needs a live check, see T16). Assign a free pool jar to an event that needs inbound money, create one
   only when events overlap, cap at the 10 slots per currency (a setting) and only for USD, GBP and EUR
   (also a setting, not hard-coded), queue and alert when none is free, and release one only after 45 days of quarantine and a zero balance.
   - *Suggestion:* `InboundAssignment` rows are the history; never overwrite one. A free-slot query
     must treat quarantine as taken.
+  - *Built 2026-12-18:* `funds/pool.py` and `manage.py funds_pool assign <app.model> <pk> --currency
+    EUR --until YYYY-MM-DD` / `funds_pool process`. A slot is free for a period only if no
+    assignment's span (start to end of quarantine) overlaps it and it holds nothing; a slot is
+    opened (with its payment details, new `FundAccount.receiving_details`) only when none is free
+    and fewer than `FUNDS_POOL_SLOTS` exist; otherwise the request joins a queue (`PoolWaiting`),
+    finance and the committee are alerted, and `funds_pool process` serves it oldest first as
+    slots free up (run it on the housekeeping timer). The event's account page shows donors where to
+    pay and the reference. Refused when inbound is off, for currencies outside
+    `FUNDS_INBOUND_CURRENCIES`, or when the event has no open account. **Unproven:** it relies on
+    Wise issuing account details for a jar (`bank-details` with `targetAccountId`, which Wise
+    support must enable and which needs a user token). You have been told a jar can have details;
+    the sandbox could not show it. A refusal is reported and leaves nothing behind. Not built: ending
+    an assignment early, and a finance button for assigning (the host's events cannot be picked
+    from `funds`; use the command).
 
 - [x] ~~**T8: Matching.**~~ First the IBAN and the time window; then the reference must agree. For shared
   intake the reference is an event code such as `EVT0042-7`, with a check digit, matched ignoring

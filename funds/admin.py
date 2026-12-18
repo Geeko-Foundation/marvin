@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from funds.models import FundAccount, InboundAssignment, LedgerEntry
+from funds.models import FundAccount, InboundAssignment, LedgerEntry, PoolWaiting
 
 
 @admin.register(FundAccount)
@@ -34,3 +34,8 @@ class InboundAssignmentAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(PoolWaiting)
+class PoolWaitingAdmin(admin.ModelAdmin):
+    list_display = ('owner_label', 'currency', 'valid_from', 'valid_until', 'requested_at')

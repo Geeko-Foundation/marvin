@@ -162,7 +162,7 @@ class ScreenTests(TestCase):
         eur = self.client.get(reverse('funds:pool')).context['sections'][0]
         self.assertEqual(eur['currency'], 'EUR')
         self.assertEqual([s['state'] for s in eur['slots']], ['used', 'quarantine', 'free'])
-        self.assertEqual(eur['counts'], {'used': 1, 'quarantine': 1, 'free': 8})
+        self.assertEqual(eur['counts'], {'used': 1, 'quarantine': 1, 'holding': 0, 'free': 8})
 
     def test_pool_shows_only_inbound_currencies(self):
         currencies = [s['currency'] for s in self.client.get(reverse('funds:pool')).context['sections']]

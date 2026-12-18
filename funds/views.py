@@ -16,9 +16,9 @@ from django.utils import timezone
 
 from funds.models import (
     AccountKind, Direction, EntryStatus, FundAccount, InboundAssignment, LedgerEntry,
-    ReconciliationRun,
+    PoolWaiting, ReconciliationRun,
 )
-from funds import lifecycle, matching, registry, services
+from funds import lifecycle, matching, pool as pool_module, registry, services
 from decimal import InvalidOperation
 from django.views.decorators.http import require_POST
 from profile.audit_log import record as audit
@@ -116,6 +116,7 @@ def account_detail(request, pk):
         'balance': totals[Direction.IN] - totals[Direction.OUT],
         'assignments': account.assignments.all()[:5],
         'donor_reference': _donor_reference(account),
+        'donation_accounts': _donation_accounts(account),
         'can_act': _is_finance(request.user) and account.kind == AccountKind.EVENT and account.is_active,
         'can_move': _can_move(account),
     })
@@ -167,14 +168,20 @@ def _donor_reference(account):
         return ''
 
 
+def _donation_accounts(account):
+    """Pool accounts assigned to this event from now on, with the details donors pay into."""
+    if account.kind != AccountKind.EVENT or account.owner_id is None:
+        return []
+    return list(
+        InboundAssignment.objects.filter(
+            owner_type_id=account.owner_type_id, owner_id=account.owner_id, valid_until__gte=timezone.now(),
+        ).select_related('account')
+    )
+
+
 def _slot_state(account, now):
-    """Return (state, assignment) for a pool account: free, used or quarantine."""
-    latest = account.assignments.first()  # ordered newest first
-    if latest is None or now >= latest.quarantine_until:
-        return 'free', None
-    if now <= latest.valid_until:
-        return 'used', latest
-    return 'quarantine', latest
+    """Return (state, assignment) for a pool account: free, used, quarantine or holding."""
+    return pool_module.slot_state(account, now)
 
 
 @funds_required
@@ -193,7 +200,7 @@ def pool(request):
         for account in sorted(by_currency.get(currency, []), key=lambda a: a.label):
             state, assignment = _slot_state(account, now)
             slots.append({'account': account, 'state': state, 'assignment': assignment})
-        counts = {s: sum(1 for slot in slots if slot['state'] == s) for s in ('used', 'quarantine', 'free')}
+        counts = {s: sum(1 for slot in slots if slot['state'] == s) for s in ('used', 'quarantine', 'holding', 'free')}
         # Slots that do not exist yet are created only when events overlap and none is free.
         placeholders = max(POOL_SLOTS - len(slots), 0)
         counts['free'] += placeholders
@@ -201,7 +208,9 @@ def pool(request):
             'currency': currency, 'slots': slots, 'counts': counts,
             'placeholders': range(len(slots) + 1, len(slots) + 1 + placeholders),
         })
-    return render(request, 'funds/pool.html', {'sections': sections, 'pool_slots': POOL_SLOTS})
+    return render(request, 'funds/pool.html', {
+        'sections': sections, 'pool_slots': POOL_SLOTS, 'waiting': PoolWaiting.objects.all(),
+    })
 
 
 @funds_required

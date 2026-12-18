@@ -12,14 +12,15 @@
   <div class="card-body">
     <div class="flex flex-wrap items-center gap-2">
       <h2 class="text-lg font-semibold grow">{{ section.currency }}</h2>
-      <span class="badge badge-ghost">{{ section.counts.used }} in use · {{ section.counts.quarantine }} in quarantine · {{ section.counts.free }} free of {{ pool_slots }}</span>
+      <span class="badge badge-ghost">{{ section.counts.used }} in use · {{ section.counts.quarantine }} in quarantine{% if section.counts.holding %} · {{ section.counts.holding }} holding money{% endif %} · {{ section.counts.free }} free of {{ pool_slots }}</span>
     </div>
     <ul class="grid grid-cols-2 sm:grid-cols-5 gap-2 mt-2">
       {% for slot in section.slots %}
-      <li class="rounded-lg border p-2 text-xs min-h-[4.5rem] {% if slot.state == 'used' %}border-primary bg-primary/10{% elif slot.state == 'quarantine' %}border-warning bg-warning/15{% else %}border-dashed opacity-75{% endif %}">
+      <li class="rounded-lg border p-2 text-xs min-h-[4.5rem] {% if slot.state == 'used' %}border-primary bg-primary/10{% elif slot.state == 'quarantine' %}border-warning bg-warning/15{% elif slot.state == 'holding' %}border-error bg-error/10{% else %}border-dashed opacity-75{% endif %}">
         <a href="{% url 'funds:account' slot.account.pk %}" class="font-semibold link link-hover">{{ slot.account.label }}</a><br>
         {% if slot.state == 'used' %}{{ slot.assignment.owner_label }}<br>to {{ slot.assignment.valid_until|date:"j M" }}
         {% elif slot.state == 'quarantine' %}Quarantine<br>free {{ slot.assignment.quarantine_until|date:"j M" }}
+        {% elif slot.state == 'holding' %}Holds money<br>sweep or assign it
         {% else %}Free{% endif %}
       </li>
       {% endfor %}
@@ -30,4 +31,11 @@
   </div>
 </div>
 {% endfor %}
+
+{% if waiting %}
+<div class="card bg-base-100 shadow-sm mb-4"><div class="card-body">
+  <h2 class="text-lg font-semibold">Waiting for an account</h2>
+  <ul class="text-sm">{% for w in waiting %}<li>{{ w.owner_label }} · {{ w.currency }} · from {{ w.requested_at|date:"j M Y" }}</li>{% endfor %}</ul>
+</div></div>
+{% endif %}
 {% endblock %}

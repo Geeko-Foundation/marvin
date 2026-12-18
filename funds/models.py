@@ -40,6 +40,8 @@ class FundAccount(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # The newest incoming payment read from the provider, so the next read starts near it.
     synced_through = models.DateTimeField(null=True, blank=True)
+    # What a donor needs to pay into this account (account number, IBAN...), as the provider gave it.
+    receiving_details = models.TextField(blank=True)
 
     # The host object this account belongs to (an event), kept generic on purpose.
     owner_type = models.ForeignKey(ContentType, on_delete=models.PROTECT, null=True, blank=True)
@@ -193,6 +195,26 @@ class InboundAssignment(models.Model):
 
     def __str__(self):
         return f'{self.account.label} → {self.owner_label}'
+
+
+class PoolWaiting(models.Model):
+    """An event waiting for an inbound pool account because none was free. Handled oldest first."""
+
+    owner_type = models.ForeignKey(ContentType, on_delete=models.PROTECT)
+    owner_id = models.PositiveIntegerField()
+    owner = GenericForeignKey('owner_type', 'owner_id')
+    owner_label = models.CharField(max_length=200)
+    currency = models.CharField(max_length=3)
+    valid_from = models.DateTimeField()
+    valid_until = models.DateTimeField()
+    provider = models.CharField(max_length=50, blank=True)
+    requested_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['requested_at', 'pk']
+
+    def __str__(self):
+        return f'{self.owner_label} waiting for a {self.currency} account'
 
 
 class ReconciliationRun(models.Model):

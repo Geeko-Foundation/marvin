@@ -34,6 +34,16 @@
 </div></div>
 {% endif %}
 
+{% if donation_accounts %}
+<div class="card bg-base-100 shadow-sm mb-6"><div class="card-body">
+  <h2 class="font-semibold">Where donors pay</h2>
+  {% for a in donation_accounts %}
+  <p class="text-sm"><span class="font-medium">{{ a.account.currency }}</span>, {{ a.valid_from|date:"j M Y" }} to {{ a.valid_until|date:"j M Y" }}: {{ a.account.receiving_details|default:"details not recorded" }}</p>
+  {% endfor %}
+  {% if donor_reference %}<p class="text-xs opacity-60">Donors must also write the reference {{ donor_reference }}, or the money is held for a person to assign.</p>{% endif %}
+</div></div>
+{% endif %}
+
 {% if assignments %}
 <div class="card bg-base-100 shadow-sm mb-6"><div class="card-body">
   <h2 class="font-semibold">Used for</h2>
