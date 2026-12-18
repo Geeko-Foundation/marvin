@@ -62,4 +62,28 @@
 {% else %}
 <div class="card bg-base-100 shadow-sm"><div class="card-body"><p class="opacity-60">No weekly check has run yet.</p></div></div>
 {% endif %}
+
+<h2 class="text-lg font-semibold mt-8 mb-1">What the provider has reported</h2>
+<p class="text-sm opacity-60 mb-3">Every credit or debit the provider tells us about on an account we track. "Not made by Marvin" means no ledger entry accounts for it, for example money moved in the provider's own app: finance and the committee are alerted, and the ledger is brought into line on this page.{% if events_total %} Showing the latest {{ events|length }} of {{ events_total }}.{% endif %}</p>
+<div class="card bg-base-100 shadow-sm"><div class="card-body p-0">
+  {% if events %}
+  <div class="overflow-x-auto"><table class="table table-sm">
+    <thead><tr><th>When (UTC)</th><th>Account</th><th>What</th><th class="text-right">Amount</th><th class="text-right">Balance after</th><th>Provider's label</th><th>Reference</th><th></th></tr></thead>
+    <tbody>
+      {% for e in events %}
+      <tr {% if not e.explained %}class="bg-error/10"{% endif %}>
+        <td class="whitespace-nowrap">{{ e.occurred_at|date:"j M H:i" }}</td>
+        <td>{{ e.account.label }}</td>
+        <td>{% if e.direction == 'in' %}Credit{% else %}Debit{% endif %}</td>
+        <td class="text-right tabular-nums {% if e.direction == 'in' %}text-success{% endif %}">{% if e.direction == 'in' %}+{% else %}−{% endif %} {{ e.amount|floatformat:"2g" }} {{ e.currency }}</td>
+        <td class="text-right tabular-nums">{% if e.balance_after is not None %}{{ e.balance_after|floatformat:"2g" }}{% else %}-{% endif %}</td>
+        <td>{{ e.channel|default:"-" }}</td>
+        <td>{{ e.reference|default:"-" }}</td>
+        <td>{% if e.explained %}<span class="badge badge-success badge-sm" title="{{ e.explanation }}">✓ Marvin</span>{% elif e.acknowledged %}<span class="badge badge-info badge-sm">✎ Corrected</span>{% else %}<span class="badge badge-error badge-sm">Not made by Marvin</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="p-4 opacity-60">Nothing reported yet. Once Wise notifications are switched on (see the README), every credit and debit on a tracked account appears here.</p>{% endif %}
+</div></div>
 {% endblock %}

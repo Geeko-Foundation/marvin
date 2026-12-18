@@ -237,6 +237,14 @@ onboarding steps when ordering an IBAN.
     notification can arrive later) and only a difference leaves a record. **Unverified:** whether Wise
     sends `balances#update` for a move made between your own balances in its app; the weekly check is
     the safety net either way. Not built: the "all jars plus main equal the account total" check.
+    *Added 2026-12-18:* each `balances#update` is kept as a `BalanceEvent` (credit or debit, amount,
+    balance after, Wise's label and reference, step and delivery ids) and set against Marvin's own
+    ledger (same account, direction, amount and currency within 10 minutes). One nothing accounts for,
+    after a short wait for the ledger to catch up, alerts finance and the committee immediately and is
+    named on the disagreement line; corrections acknowledge it. The main balance is recorded but never
+    raised (finance also uses Wise's app there). A list of what the provider reported is on the
+    Reconciliation tab, so it can be seen whether app moves arrive at all. The docs say "credited or
+    debited" with no exception for the app; still unconfirmed in practice.
 
 - [ ] **T12: Returns and reversals.** A payment that comes back is a new ledger row against the same
   allocation, linked by `reversal_of`.

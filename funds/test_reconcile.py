@@ -275,3 +275,119 @@ class ReconcileScreenTests(TestCase):
         self.assertIn('Not due yet', out.getvalue())
         call_command('funds_reconcile', stdout=out)
         self.assertEqual(ReconciliationRun.objects.count(), 2)
+
+
+from datetime import datetime, timedelta, timezone as dt_timezone
+
+from funds.base import BalanceChange
+from funds.models import BalanceEvent
+
+
+def change(external_id='j1', direction='out', amount='50.00', at=None, **kw):
+    return BalanceChange(
+        provider='fake', external_id=external_id, direction=direction, amount=Decimal(amount), currency='EUR',
+        occurred_at=at or timezone.now(), balance_after=kw.pop('balance_after', Decimal('120.00')),
+        reference=kw.pop('reference', 'TR-77'), channel=kw.pop('channel', 'TRANSFER'),
+        step_id=kw.pop('step_id', 's1'), delivery_id=kw.pop('delivery_id', 'd1'), **kw)
+
+
+@override_settings(FUNDS_RECONCILE_SETTLE_SECONDS=0, FUNDS_CLOSE_CHECKS=[])
+class BalanceChangeTests(TestCase):
+    """What the provider says moved, set against what Marvin did."""
+
+    def setUp(self):
+        registry.reset()
+        self.bank = Bank()
+        registry.register_provider(self.bank)
+        registry._loaded = True
+        self.addCleanup(registry.reset)
+        self.jar = FundAccount.objects.create(label='DE-EUR:gala', kind=AccountKind.EVENT, currency='EUR',
+                                              provider='fake', external_id='j1')
+        self.main = FundAccount.objects.create(label='Main EUR', kind=AccountKind.MAIN, currency='EUR',
+                                               provider='fake', external_id='m1')
+        p = mock.patch('funds.alerts.alert')
+        self.alerts = p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_movement_marvin_made_is_explained_and_raises_no_alarm(self):
+        entry(self.jar, '50.00', Direction.OUT, status=EntryStatus.MOVED, description='Swept back')
+        self.assertEqual(reconcile.handle_changes([change()]), [])
+        event = BalanceEvent.objects.get()
+        self.assertTrue(event.explained)
+        self.assertIn('Swept back', event.explanation)
+        self.assertFalse(self.alerts.called)
+
+    def test_money_moved_without_marvin_alerts_at_once_with_what_the_provider_said(self):
+        unexplained = reconcile.handle_changes([change(reference='APP-9', channel='TRANSFER')])
+        self.assertEqual(len(unexplained), 1)
+        head, body = self.alerts.call_args.args[:2]
+        self.assertEqual(head, 'Money moved outside Marvin')
+        for text in ('DE-EUR:gala', 'debit of 50.00 EUR', 'APP-9', 'TRANSFER', 'balance then 120.00', 'did not make'):
+            self.assertIn(text, body)
+
+    def test_the_wrong_amount_direction_or_time_is_not_an_explanation(self):
+        entry(self.jar, '50.00', Direction.IN, status=EntryStatus.MOVED)                       # wrong direction
+        entry(self.jar, '49.00', Direction.OUT, status=EntryStatus.MOVED)                      # wrong amount
+        old = timezone.now() - timedelta(hours=3)
+        entry(self.jar, '50.00', Direction.OUT, status=EntryStatus.MOVED, occurred_at=old)     # long ago
+        self.assertEqual(len(reconcile.handle_changes([change()])), 1)
+
+    def test_a_correction_does_not_explain_a_later_notification(self):
+        entry(self.jar, '50.00', Direction.OUT, status=EntryStatus.CORRECTED, description='Correction')
+        self.assertEqual(len(reconcile.handle_changes([change()])), 1)
+
+    def test_a_ledger_a_moment_behind_is_given_time_before_anyone_is_told(self):
+        with override_settings(FUNDS_RECONCILE_SETTLE_SECONDS=2):
+            def catch_up(seconds):
+                entry(self.jar, '50.00', Direction.OUT, status=EntryStatus.MOVED, description='Late')
+            with mock.patch('funds.reconcile.time.sleep', side_effect=catch_up):
+                self.assertEqual(reconcile.handle_changes([change()]), [])
+        self.assertTrue(BalanceEvent.objects.get().explained)
+        self.assertFalse(self.alerts.called)
+
+    def test_the_main_balance_is_recorded_but_never_policed_and_unknown_balances_are_ignored(self):
+        self.assertEqual(reconcile.handle_changes([change('m1'), change('other', delivery_id='d2')]), [])
+        self.assertEqual(BalanceEvent.objects.count(), 1)
+        self.assertTrue(BalanceEvent.objects.get().explained)
+        self.assertFalse(self.alerts.called)
+
+    def test_a_repeated_delivery_is_kept_once(self):
+        reconcile.handle_changes([change()])
+        reconcile.handle_changes([change()])
+        self.assertEqual(BalanceEvent.objects.count(), 1)
+        self.assertEqual(self.alerts.call_count, 1)
+
+    def test_without_a_delivery_id_the_same_step_is_still_kept_once(self):
+        at = timezone.now()
+        reconcile.handle_changes([change(delivery_id='', at=at)])
+        reconcile.handle_changes([change(delivery_id='', at=at)])
+        self.assertEqual(BalanceEvent.objects.count(), 1)
+
+    def test_the_disagreement_line_names_what_the_provider_reported(self):
+        self.bank.balances['j1'] = '-50.00'
+        reconcile.handle_changes([change()])
+        reconcile.check_accounts('fake', ['j1'], settled=True)
+        line = self.jar.entries.get(status=EntryStatus.DISAGREEMENT)
+        self.assertIn('Reported by the provider, not made through Marvin', line.description)
+        self.assertIn('debit of 50.00 EUR', line.description)
+
+    def test_correcting_acknowledges_the_notices_and_the_weekly_check_re_explains_old_ones(self):
+        self.bank.balances['j1'] = '-50.00'
+        reconcile.handle_changes([change()])
+        run = reconcile.run_check()
+        reconcile.correct(run.lines.get(account=self.jar), reason='accountant moved it in the app')
+        self.assertTrue(BalanceEvent.objects.get().acknowledged)
+        # A notice that was only late: the ledger catches up, the weekly check clears it quietly.
+        other = change(step_id='s2', delivery_id='d9', amount='7.00')
+        reconcile.handle_changes([other])
+        entry(self.jar, '7.00', Direction.OUT, status=EntryStatus.MOVED)
+        reconcile.run_check()
+        self.assertTrue(BalanceEvent.objects.get(delivery_id='d9').explained)
+
+    def test_the_page_lists_what_was_reported_and_flags_the_unexplained(self):
+        reconcile.handle_changes([change()])
+        self.client.force_login(make_user('fin', GROUP_FINANCE))
+        page = self.client.get(reverse('funds:reconciliation'))
+        self.assertContains(page, 'What the provider has reported')
+        self.assertContains(page, 'Not made by Marvin')
+        self.assertContains(page, 'TR-77')

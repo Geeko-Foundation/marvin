@@ -222,6 +222,54 @@ class PoolWaiting(models.Model):
         return f'{self.owner_label} waiting for a {self.currency} account'
 
 
+class BalanceEvent(models.Model):
+    """
+    A provider's notice that an account was credited or debited, kept so finance can see what the
+    provider reported and whether Marvin explains it. A notice no ledger entry explains means money
+    moved by someone else (for example in the provider's own app).
+    """
+
+    account = models.ForeignKey(FundAccount, on_delete=models.PROTECT, related_name='balance_events')
+    provider = models.CharField(max_length=50)
+    delivery_id = models.CharField(max_length=100, blank=True)
+    direction = models.CharField(max_length=3, choices=Direction.choices)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    balance_after = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    occurred_at = models.DateTimeField()
+    received_at = models.DateTimeField(auto_now_add=True)
+    reference = models.CharField(max_length=140, blank=True)
+    channel = models.CharField(max_length=60, blank=True)
+    step_id = models.CharField(max_length=100, blank=True)
+    # Whether a ledger entry of Marvin's accounts for it, and what said so.
+    explained = models.BooleanField(default=False)
+    explanation = models.CharField(max_length=200, blank=True)
+    # Set once a person has dealt with the disagreement it belongs to.
+    acknowledged = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['-occurred_at', '-pk']
+        constraints = [
+            models.UniqueConstraint(fields=['provider', 'delivery_id'], condition=~Q(delivery_id=''),
+                                    name='funds_balanceevent_delivery_unique'),
+        ]
+
+    def __str__(self):
+        return f'{self.get_direction_display()} {self.amount} {self.currency} on {self.account.label}'
+
+    @property
+    def summary(self) -> str:
+        word = 'credit' if self.direction == Direction.IN else 'debit'
+        text = f'{word} of {self.amount:.2f} {self.currency} at {self.occurred_at:%-d %b %H:%M} UTC'
+        if self.channel:
+            text += f' ({self.channel})'
+        if self.reference:
+            text += f', reference {self.reference}'
+        if self.balance_after is not None:
+            text += f', balance then {self.balance_after:.2f}'
+        return text
+
+
 class ReconciliationRun(models.Model):
     """The result of one weekly check, kept so finance can read it later."""
 

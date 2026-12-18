@@ -377,17 +377,28 @@ def _funds_notification(actions):
             except ProviderError:
                 logger.warning('Wise statement for balance %s could not be read', account.external_id, exc_info=True)
     _sweep_after_recording()
+    _handle_balance_changes(actions.get('changes', []))
     if refresh:
-        _check_balances(provider.provider_id, refresh)
+        _check_balances(provider.provider_id, refresh, settled=bool(actions.get('changes')))
     return JsonResponse({'status': 'ok', 'recorded': created})
 
 
-def _check_balances(provider_id, refresh):
+def _handle_balance_changes(changes):
+    """Keep what Wise says changed each balance and tell finance about anything Marvin did not do."""
+    from funds import reconcile
+
+    try:
+        reconcile.handle_changes(changes)
+    except Exception:
+        logger.exception('Recording Wise balance changes failed')
+
+
+def _check_balances(provider_id, refresh, settled=False):
     """Compare the balances Wise just reported with the ledger. A failure here never fails the webhook."""
     from funds import reconcile
 
     try:
-        reconcile.check_accounts(provider_id, refresh)
+        reconcile.check_accounts(provider_id, refresh, settled=settled)
     except Exception:
         logger.exception('Balance check after a Wise notification failed')
 
@@ -444,7 +455,7 @@ def wise_webhook(request):
     if not isinstance(event, dict):
         return JsonResponse({'error': 'Malformed JSON.'}, status=400)
 
-    actions = WiseFundsProvider.notification_actions(event)
+    actions = WiseFundsProvider.notification_actions(event, request.headers.get('X-Delivery-Id', ''))
     if actions['fetch'] or actions['refresh']:
         return _funds_notification(actions)
 

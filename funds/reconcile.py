@@ -23,13 +23,13 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from funds import alerts, registry
 from funds.base import NotSupported, ProviderError
 from funds.models import (
-    AccountKind, Direction, EntrySource, EntryStatus, FundAccount, LedgerEntry,
+    AccountKind, BalanceEvent, Direction, EntrySource, EntryStatus, FundAccount, LedgerEntry,
     ReconciliationLine, ReconciliationRun,
 )
 
@@ -91,6 +91,7 @@ def _record(account, line, now):
     existing = open_disagreement(account)
     if line.difference == 0:
         if existing is not None:
+            BalanceEvent.objects.filter(account=account, acknowledged=False).update(acknowledged=True)
             _write(account, ledger, remote, now, status=EntryStatus.CORRECTED, amount=Decimal('0'),
                    direction=Direction.IN, mid=existing.movement_id,
                    description=f'Resolved: the ledger now matches the provider ({remote:.2f} {account.currency}); nothing to correct')
@@ -99,11 +100,14 @@ def _record(account, line, now):
         before = ReconciliationLine.objects.filter(pk=int(existing.movement_id.split('-')[1])).first()
         if before is not None and before.difference == line.difference:
             return None   # already recorded, still the same
+    description = (f'Disagreement: ledger {ledger:.2f}, provider {remote:.2f}, '
+                   f'difference {line.difference:.2f} {account.currency}.')
+    seen = list(BalanceEvent.objects.filter(account=account, explained=False, acknowledged=False)[:3])
+    if seen:
+        description += ' Reported by the provider, not made through Marvin: ' + '; '.join(e.summary for e in seen) + '.'
     return _write(
         account, ledger, remote, now, status=EntryStatus.DISAGREEMENT, amount=Decimal('0'), direction=Direction.IN,
-        mid=_mid(line),
-        description=(f'Disagreement: ledger {ledger:.2f}, provider {remote:.2f}, '
-                     f'difference {line.difference:.2f} {account.currency}'),
+        mid=_mid(line), description=description[:300],
     )
 
 
@@ -145,6 +149,8 @@ def _alert(new, notes, head='Ledger and provider disagree'):
 
 def run_check() -> ReconciliationRun:
     """The weekly check: every account the provider can report on, recorded as a run finance can read."""
+    for pending in BalanceEvent.objects.filter(explained=False, acknowledged=False):
+        explain(pending)      # the ledger may have caught up since the notification
     run = ReconciliationRun.objects.create(ran_at=timezone.now())
     lines, new, notes = _check(_accounts(), lambda: run)
     run.notes = ' '.join(notes)[:300]
@@ -153,7 +159,7 @@ def run_check() -> ReconciliationRun:
     return run
 
 
-def check_accounts(provider_id: str, external_ids) -> list:
+def check_accounts(provider_id: str, external_ids, *, settled: bool = False) -> list:
     """
     A check prompted by a provider notification about a balance. Only a disagreement leaves a record.
 
@@ -176,7 +182,7 @@ def check_accounts(provider_id: str, external_ids) -> list:
                 suspects.append(account)
     if not suspects:
         return []
-    wait = getattr(settings, 'FUNDS_RECONCILE_SETTLE_SECONDS', 8)
+    wait = 0 if settled else getattr(settings, 'FUNDS_RECONCILE_SETTLE_SECONDS', 8)
     if wait:
         time.sleep(wait)
     run = None
@@ -217,6 +223,7 @@ def correct(line: ReconciliationLine, *, reason: str) -> LedgerEntry:
         difference = remote.balance - ledger
         mid = _mid(line)
         now = timezone.now()
+        BalanceEvent.objects.filter(account=account, acknowledged=False).update(acknowledged=True)
         if difference == 0:
             return _write(account, ledger, remote, now, status=EntryStatus.CORRECTED, amount=Decimal('0'),
                           direction=Direction.IN, mid=mid,
@@ -234,3 +241,86 @@ def due(now=None) -> bool:
     days = getattr(settings, 'FUNDS_RECONCILE_DAYS', 7)
     last = ReconciliationRun.objects.exclude(notes__startswith='Checked when').first()
     return last is None or now - last.ran_at >= timedelta(days=days) - timedelta(minutes=5)
+
+
+# ---- what the provider says happened ---------------------------------------------------------
+
+EXPLAIN_WINDOW = timedelta(minutes=10)
+
+
+def explain(event: BalanceEvent) -> bool:
+    """
+    Whether one of Marvin's own ledger entries accounts for a notified credit or debit: the same
+    account, direction, amount and currency, close in time. Corrections never explain anything.
+    Updates and returns ``event.explained``.
+    """
+    if event.account.kind == AccountKind.MAIN:
+        # Finance also uses the provider's own app on the main balance, so it is not policed.
+        event.explained, event.explanation = True, 'Main balance: not checked against the ledger.'
+        event.save(update_fields=['explained', 'explanation'])
+        return True
+    low, high = event.occurred_at - EXPLAIN_WINDOW, event.occurred_at + EXPLAIN_WINDOW
+    match = (
+        event.account.entries
+        .filter(direction=event.direction, amount=event.amount, currency=event.currency)
+        .exclude(status__in=(EntryStatus.DISAGREEMENT, EntryStatus.CORRECTED))
+        .filter(occurred_at__range=(low, high))
+        .first()
+    )
+    if match is not None:
+        event.explained, event.explanation = True, f'Ledger entry: {match.description or match.get_status_display()}'[:200]
+    else:
+        event.explained, event.explanation = False, 'No ledger entry accounts for it'
+    event.save(update_fields=['explained', 'explanation'])
+    return event.explained
+
+
+def record_changes(changes) -> list:
+    """Keep each notified credit or debit on a tracked account; a repeat of one already kept is ignored."""
+    kept = []
+    for change in changes:
+        account = FundAccount.objects.filter(
+            provider=change.provider, external_id=change.external_id, is_active=True).first()
+        if account is None:
+            continue   # a balance we do not track, such as another of the accountant's own
+        duplicate = BalanceEvent.objects.filter(provider=change.provider, delivery_id=change.delivery_id).exists() \
+            if change.delivery_id else BalanceEvent.objects.filter(
+                account=account, step_id=change.step_id, direction=change.direction,
+                amount=change.amount, occurred_at=change.occurred_at).exists()
+        if duplicate:
+            continue
+        try:
+            with transaction.atomic():
+                kept.append(BalanceEvent.objects.create(
+                    account=account, provider=change.provider, delivery_id=change.delivery_id,
+                    direction=change.direction, amount=change.amount, currency=change.currency,
+                    balance_after=change.balance_after, occurred_at=change.occurred_at,
+                    reference=change.reference[:140], channel=change.channel[:60], step_id=change.step_id[:100],
+                ))
+        except IntegrityError:
+            continue
+    return kept
+
+
+def handle_changes(changes) -> list:
+    """
+    Act on the credits and debits a provider reports.
+
+    Each is kept, then checked against the ledger. One nothing accounts for may only be the ledger
+    running a moment behind (a payment's own notification can arrive after the balance's), so it is
+    looked at again after a short wait. If it is still unexplained, money moved without Marvin and
+    finance and the committee are told at once, with what the provider said. Returns the unexplained.
+    """
+    kept = record_changes(changes)
+    unexplained = [e for e in kept if not explain(e)]
+    wait = getattr(settings, 'FUNDS_RECONCILE_SETTLE_SECONDS', 8)
+    if unexplained and wait:
+        time.sleep(wait)
+        unexplained = [e for e in unexplained if not explain(e)]
+    for event in unexplained:
+        alerts.alert(
+            'Money moved outside Marvin',
+            f'{event.account.label}: {event.summary}. Marvin did not make this movement. '
+            f'Check it, then correct the ledger on the Reconciliation tab.',
+        )
+    return unexplained

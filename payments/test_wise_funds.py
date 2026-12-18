@@ -6,10 +6,11 @@ from unittest import mock
 
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from funds import registry
 from funds.base import NotSupported, ProviderError
-from funds.models import AccountKind, EntryStatus, FundAccount, LedgerEntry
+from funds.models import AccountKind, BalanceEvent, EntryStatus, FundAccount, LedgerEntry
 from payments.gateways.wise_api import WiseApiError
 from payments.gateways.wise_funds import WiseFundsProvider, _idempotence_uuid
 from payments.test_webhook import PUBLIC_PEM, sign
@@ -382,3 +383,77 @@ class WiseBalanceCheckTests(TestCase):
         entry = LedgerEntry.objects.get(status=EntryStatus.DISAGREEMENT)
         self.assertIn('ledger 0.00, provider 40.00', entry.description)
         self.assertTrue(alert.called)
+
+
+class WiseBalanceChangeParseTests(SimpleTestCase):
+    DATA = {
+        'balance_id': 5, 'currency': 'EUR', 'amount': 50.5, 'transaction_type': 'debit',
+        'occurred_at': '2026-12-18T14:02:00Z', 'post_transaction_balance_amount': 120.25,
+        'channel_name': 'TRANSFER', 'transfer_reference': 'TR-77', 'step_id': 's-1',
+        'resource': {'type': 'balance-account', 'id': 9, 'profile_id': 1},
+    }
+
+    def parse(self, **over):
+        event = {'event_type': 'balances#update', 'data': {**self.DATA, **over}}
+        return WiseFundsProvider.notification_actions(event, 'delivery-1')
+
+    def test_the_payload_becomes_a_balance_change(self):
+        actions = self.parse()
+        self.assertEqual(actions['refresh'], ['5'])
+        change = actions['changes'][0]
+        self.assertEqual((change.external_id, change.direction, change.amount, change.currency),
+                         ('5', 'out', Decimal('50.5'), 'EUR'))
+        self.assertEqual((change.balance_after, change.channel, change.reference, change.step_id, change.delivery_id),
+                         (Decimal('120.25'), 'TRANSFER', 'TR-77', 's-1', 'delivery-1'))
+        self.assertEqual(WiseFundsProvider.notification_actions(
+            {'event_type': 'balances#update', 'data': {**self.DATA, 'transaction_type': 'credit'}})['changes'][0].direction, 'in')
+
+    def test_a_payload_missing_what_a_record_needs_gives_no_change_but_still_prompts_a_check(self):
+        for over in ({'transaction_type': 'other'}, {'amount': 'x'}, {'amount': 0}, {'currency': ''},
+                     {'occurred_at': 'soon'}):
+            with self.subTest(over=over):
+                actions = self.parse(**over)
+                self.assertEqual((actions['changes'], actions['refresh']), ([], ['5']))
+        self.assertIsNone(self.parse(post_transaction_balance_amount='n/a')['changes'][0].balance_after)
+
+    def test_other_events_carry_no_changes(self):
+        self.assertNotIn('changes', WiseFundsProvider.notification_actions(
+            {'event_type': 'account-details-payment#state-change', 'data': {'target_account_id': '6'}}))
+
+
+@override_settings(WISE_WEBHOOK_PUBLIC_KEY=PUBLIC_PEM, USE_WISE=True, FUNDS_RECONCILE_SETTLE_SECONDS=0,
+                   FUNDS_PROVIDERS=['payments.gateways.wise_funds.WiseFundsProvider'])
+class WiseAppMoveTests(TestCase):
+    """What happens when the accountant moves money in Wise's own app."""
+
+    def setUp(self):
+        registry.reset()
+        self.addCleanup(registry.reset)
+        self.jar = FundAccount.objects.create(label='DE-EUR:gala', kind=AccountKind.EVENT, currency='EUR',
+                                              provider='wise', external_id='5')
+        registry.register_provider(WiseFundsProvider(FakeClient({
+            ('GET', '/balances/5'): balance(5, value='0.00'), ('GET', '/statement.json'): {'transactions': []},
+        })))
+        registry._loaded = True
+
+    def hook(self, **over):
+        data = {'balance_id': 5, 'currency': 'EUR', 'amount': 30, 'transaction_type': 'credit',
+                'occurred_at': timezone.now().isoformat(), 'post_transaction_balance_amount': 30,
+                'channel_name': 'TRANSFER', 'transfer_reference': 'APP-1', 'step_id': 'a', **over}
+        body = json.dumps({'event_type': 'balances#update', 'data': data}).encode()
+        return self.client.post(reverse('payments:wise_webhook'), data=body, content_type='application/json',
+                                headers={'x-signature-sha256': sign(body), 'X-Delivery-Id': over.get('delivery', 'd-1')})
+
+    def test_a_move_in_the_app_alerts_and_is_listed_with_its_details(self):
+        with mock.patch('funds.alerts.alert') as alert:
+            self.assertEqual(self.hook().status_code, 200)
+        event = BalanceEvent.objects.get()
+        self.assertEqual((event.explained, event.delivery_id, event.reference), (False, 'd-1', 'APP-1'))
+        self.assertEqual(alert.call_args_list[0].args[0], 'Money moved outside Marvin')
+
+    def test_a_replayed_delivery_alerts_once(self):
+        with mock.patch('funds.alerts.alert') as alert:
+            self.hook()
+            self.hook()
+        self.assertEqual(BalanceEvent.objects.count(), 1)
+        self.assertEqual([c.args[0] for c in alert.call_args_list].count('Money moved outside Marvin'), 1)

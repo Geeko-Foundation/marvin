@@ -55,6 +55,23 @@ class IncomingPayment:
 
 
 @dataclass(frozen=True)
+class BalanceChange:
+    """A provider's notice that one account was credited or debited, by whatever means."""
+
+    provider: str
+    external_id: str            # the account that changed
+    direction: str              # 'in' (credit) or 'out' (debit)
+    amount: Decimal             # positive
+    currency: str
+    occurred_at: datetime
+    balance_after: Decimal | None = None
+    reference: str = ''
+    channel: str = ''           # the provider's own label for the kind of transaction
+    step_id: str = ''
+    delivery_id: str = ''
+
+
+@dataclass(frozen=True)
 class Conversion:
     """The result of moving money between two accounts of different currencies."""
 

@@ -37,7 +37,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.utils.dateparse import parse_datetime
 
-from funds.base import Conversion, FundsProvider, IncomingPayment, NotSupported, ProviderAccount, ProviderError
+from funds.base import BalanceChange, Conversion, FundsProvider, IncomingPayment, NotSupported, ProviderAccount, ProviderError
 from payments.gateways.wise_api import WiseApiError, get_wise_client
 
 logger = logging.getLogger('marvin.wise')
@@ -303,7 +303,29 @@ class WiseFundsProvider(FundsProvider):
     # ---- notifications -------------------------------------------------------------------
 
     @staticmethod
-    def notification_actions(event: dict) -> dict:
+    def _balance_change(data: dict, delivery_id: str):
+        """The details a ``balances#update`` carries, or None if it lacks what a record needs."""
+        direction = {'credit': 'in', 'debit': 'out'}.get(str(data.get('transaction_type') or '').lower())
+        occurred = parse_datetime(str(data.get('occurred_at') or ''))
+        try:
+            amount = Decimal(str(data['amount']))
+        except (KeyError, InvalidOperation, ValueError):
+            return None
+        if not (direction and occurred and data.get('balance_id') and data.get('currency')) or amount <= 0:
+            return None
+        try:
+            after = Decimal(str(data['post_transaction_balance_amount']))
+        except (KeyError, InvalidOperation, ValueError):
+            after = None
+        return BalanceChange(
+            provider='wise', external_id=str(data['balance_id']), direction=direction, amount=amount,
+            currency=str(data['currency']), occurred_at=occurred, balance_after=after,
+            reference=str(data.get('transfer_reference') or ''), channel=str(data.get('channel_name') or ''),
+            step_id=str(data.get('step_id') or ''), delivery_id=delivery_id,
+        )
+
+    @staticmethod
+    def notification_actions(event: dict, delivery_id: str = '') -> dict:
         """
         What to do about a notification: ``{'fetch': [incoming transfer ids], 'refresh': [balance ids]}``.
 
@@ -321,5 +343,9 @@ class WiseFundsProvider(FundsProvider):
             # balances#update names the balance in balance_id; an account-details payment names it
             # in target_account_id and in resource.id.
             balance = data.get('balance_id') or data.get('target_account_id') or resource.get('id')
-            return {'fetch': [], 'refresh': [str(balance)] if balance else ['*']}
+            actions = {'fetch': [], 'refresh': [str(balance)] if balance else ['*']}
+            if kind == 'balances#update':
+                change = WiseFundsProvider._balance_change(data, delivery_id)
+                actions['changes'] = [change] if change else []
+            return actions
         return {'fetch': [], 'refresh': []}

@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from funds.models import (
     AccountKind, Direction, EntryStatus, FundAccount, InboundAssignment, LedgerEntry,
-    PoolWaiting, ReconciliationLine, ReconciliationRun,
+    BalanceEvent, PoolWaiting, ReconciliationLine, ReconciliationRun,
 )
 from funds import lifecycle, matching, pool as pool_module, reconcile, registry, services, setup as setup_module
 from decimal import InvalidOperation
@@ -233,6 +233,8 @@ def reconciliation(request):
             line.state = reconcile.line_state(line)
     return render(request, 'funds/reconciliation.html', {
         'runs': runs, 'selected': selected, 'can_act': _is_finance(request.user),
+        'events': BalanceEvent.objects.select_related('account')[:25],
+        'events_total': BalanceEvent.objects.count(),
     })
 
 
