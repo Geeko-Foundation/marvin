@@ -264,6 +264,10 @@ FUNDS_INBOUND_EVENTS = 'tsp.funds_checks.inbound_events'
 # per currency, for the first live runs, for example {'EUR': 50}.
 FUNDS_INBOUND_ENABLED = env_bool('FUNDS_INBOUND_ENABLED', default=True)
 FUNDS_SWEEP_RUN_LIMIT = {}
+# Reconciliation: days between full checks, and how long a balance notification waits before a
+# difference is believed (the payment's own notification may still be on its way).
+FUNDS_RECONCILE_DAYS = 7
+FUNDS_RECONCILE_SETTLE_SECONDS = 8
 FUNDS_INBOUND_CURRENCIES = ('EUR', 'GBP', 'USD')
 FUNDS_POOL_SLOTS = 10
 FUNDS_WINDOW_DAYS = 45

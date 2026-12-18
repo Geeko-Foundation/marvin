@@ -21,7 +21,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.module_loading import import_string
 
-from funds import registry
+from funds import reconcile, registry
 from funds.base import FundsProvider, NotSupported, ProviderError
 from funds.models import (
     AccountKind, Direction, EntrySource, EntryStatus, FundAccount, LedgerEntry,
@@ -195,6 +195,9 @@ def close_account(account: FundAccount, *, moved_by_hand: bool = False, movement
             raise LifecycleError('Not closed: ' + '; '.join(reasons))
     if account.entries.filter(direction=Direction.IN, status=EntryStatus.HELD, reversals__isnull=True).exists():
         raise LifecycleError('Not closed: money in this account is still held and must be assigned first.')
+    if reconcile.open_disagreement(account) is not None:
+        raise LifecycleError(
+            'Not closed: the ledger disagrees with the provider. Correct it on the Reconciliation tab first.')
     left = account.balance
     if left < 0:
         raise LifecycleError(f'Not closed: the account is overdrawn by {-left} {account.currency}.')

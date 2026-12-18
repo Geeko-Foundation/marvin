@@ -82,6 +82,10 @@ class EntryStatus(models.TextChoices):
     MOVED = 'moved', 'Moved'
     RETURNED = 'returned', 'Returned'
     REVERSED = 'reversed', 'Reversed'
+    # Written by reconciliation. A disagreement carries no money; a correction brings the ledger
+    # into line with the provider and says why.
+    DISAGREEMENT = 'disagreement', 'Disagreement'
+    CORRECTED = 'corrected', 'Correction'
 
 
 class EntrySource(models.TextChoices):
@@ -89,6 +93,7 @@ class EntrySource(models.TextChoices):
     STATEMENT = 'statement', 'Statement'
     MANUAL = 'manual', 'Manual'
     PAYMENT = 'payment', 'Payment'
+    RECONCILIATION = 'reconciliation', 'Reconciliation'
 
 
 class _AppendOnlyQuerySet(models.QuerySet):

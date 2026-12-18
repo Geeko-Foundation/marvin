@@ -69,9 +69,11 @@
             <td>{{ e.description|default:"-" }}{% if e.reversal_of_id %} <span class="text-xs opacity-60">(reverses an earlier entry)</span>{% endif %}</td>
             <td>{{ e.get_source_display }}</td>
             <td>{{ e.matched_by|default:"-" }}</td>
-            <td class="text-right tabular-nums whitespace-nowrap {% if e.direction == 'in' %}text-success{% endif %}"{% if e.rate %} title="{{ e.original_amount }} {{ e.original_currency }} at {{ e.rate }}{% if e.fee %}, fee {{ e.fee }}{% endif %}"{% endif %}>{% if e.direction == 'in' %}+{% else %}−{% endif %} {{ e.amount|floatformat:"2g" }} {{ e.currency }}</td>
+            <td class="text-right tabular-nums whitespace-nowrap {% if e.direction == 'in' %}text-success{% endif %}"{% if e.rate %} title="{{ e.original_amount }} {{ e.original_currency }} at {{ e.rate }}{% if e.fee %}, fee {{ e.fee }}{% endif %}"{% endif %}>{% if e.status == 'disagreement' %}no money{% else %}{% if e.direction == 'in' %}+{% else %}−{% endif %} {{ e.amount|floatformat:"2g" }} {{ e.currency }}{% endif %}</td>
             <td>
-              {% if e.reversed %}<span class="badge badge-ghost">↺ Reversed</span>
+              {% if e.status == 'disagreement' %}<span class="badge badge-error">⚠ Disagreement</span>
+              {% elif e.status == 'corrected' %}<span class="badge badge-info">✎ Correction</span>
+              {% elif e.reversed %}<span class="badge badge-ghost">↺ Reversed</span>
               {% elif e.status == 'returned' %}<span class="badge badge-info">↩ Returned</span>
               {% elif e.status == 'held' %}<span class="badge badge-warning">Held</span>
               {% else %}<span class="badge badge-success">✓ {{ e.get_status_display }}</span>{% endif %}

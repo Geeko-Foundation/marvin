@@ -7,6 +7,10 @@
 <p class="text-sm opacity-60 mb-4">The ledger compared with what the provider reports. A difference stays visible until someone records an entry that explains it.</p>
 {% include "funds/_tabs.html" with current="reconciliation" %}
 
+{% if can_act %}
+<form method="post" action="{% url 'funds:reconcile_now' %}" class="mb-4">{% csrf_token %}<button class="btn btn-primary btn-sm">Check now</button> <span class="text-xs opacity-60 ml-2">A check runs weekly by itself, and when Wise reports a balance change.</span></form>
+{% endif %}
+
 {% if runs %}
 <div class="grid gap-4 lg:grid-cols-[16rem_1fr]">
   <ul class="menu bg-base-100 rounded-box shadow-sm self-start" aria-label="Runs">
@@ -30,8 +34,23 @@
               <td class="text-right tabular-nums">{{ line.ledger_balance|floatformat:"2g" }}</td>
               <td class="text-right tabular-nums">{{ line.provider_balance|floatformat:"2g" }}</td>
               <td class="text-right tabular-nums {% if line.difference %}text-error{% endif %}">{{ line.difference|floatformat:"2g" }}</td>
-              <td>{% if line.difference %}<span class="badge badge-error">✗ Difference</span>{% else %}<span class="badge badge-success">✓ Match</span>{% endif %}</td>
+              <td>
+                {% if line.state == 'match' %}<span class="badge badge-success">✓ Match</span>
+                {% elif line.state == 'corrected' %}<span class="badge badge-info">✎ Corrected</span>
+                {% elif line.state == 'superseded' %}<span class="badge badge-ghost">Superseded by a newer check</span>
+                {% else %}<span class="badge badge-error">✗ Difference</span>{% endif %}
+              </td>
             </tr>
+            {% if line.state == 'open' and can_act %}
+            <tr class="bg-error/5"><td colspan="6">
+              <form method="post" action="{% url 'funds:reconcile_correct' line.pk %}" class="flex flex-wrap items-end gap-2">
+                {% csrf_token %}
+                <label class="form-control grow"><span class="label-text text-xs">Why is the ledger being brought in line with the provider?</span>
+                  <input name="reason" class="input input-bordered input-sm w-full" placeholder="For example: moved in the Wise app on 12 Dec" required></label>
+                <button class="btn btn-outline btn-sm" onclick="return confirm('Add a correction entry so the ledger shows the provider\'s figure?')">Correct the ledger</button>
+              </form>
+            </td></tr>
+            {% endif %}
             {% endfor %}
           </tbody>
         </table>

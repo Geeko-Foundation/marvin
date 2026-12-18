@@ -235,7 +235,7 @@ class NotificationParsingTests(SimpleTestCase):
         self.assertEqual(self.parse({}), self.NOTHING)
 
 
-@override_settings(WISE_WEBHOOK_PUBLIC_KEY=PUBLIC_PEM, USE_WISE=True,
+@override_settings(WISE_WEBHOOK_PUBLIC_KEY=PUBLIC_PEM, USE_WISE=True, FUNDS_RECONCILE_SETTLE_SECONDS=0,
                    FUNDS_PROVIDERS=['payments.gateways.wise_funds.WiseFundsProvider'])
 class WiseFundsWebhookTests(TestCase):
     CREDITED = {'event_type': 'incoming-transfer#credited', 'data': {'incoming_transfer_id': 'abc', 'occurred_at': 'x'}}
@@ -274,7 +274,8 @@ class WiseFundsWebhookTests(TestCase):
         self.post(self.CREDITED)
         self.assertEqual(self.post(self.BALANCE).json()['recorded'], 0)
         self.assertEqual(self.post(self.CREDITED).json()['recorded'], 0)
-        self.assertEqual(LedgerEntry.objects.count(), 1)
+        # Money rows only: the fake balance (100) is not the payment (a reconciliation note is expected).
+        self.assertEqual(LedgerEntry.objects.exclude(status=EntryStatus.DISAGREEMENT).count(), 1)
 
     def test_a_balance_notification_alone_reads_the_statement(self):
         self.assertEqual(self.post(self.BALANCE).json()['recorded'], 1)
@@ -354,3 +355,30 @@ class WiseListAccountsTests(SimpleTestCase):
     def test_an_unexpected_reply_is_a_provider_error(self):
         with self.assertRaises(ProviderError):
             WiseFundsProvider(FakeClient({('GET', '/balances'): {'oops': 1}})).list_accounts()
+
+
+@override_settings(WISE_WEBHOOK_PUBLIC_KEY=PUBLIC_PEM, USE_WISE=True, FUNDS_RECONCILE_SETTLE_SECONDS=0,
+                   FUNDS_PROVIDERS=['payments.gateways.wise_funds.WiseFundsProvider'])
+class WiseBalanceCheckTests(TestCase):
+    """A balance notification makes Marvin compare that balance with its ledger."""
+
+    def setUp(self):
+        registry.reset()
+        self.addCleanup(registry.reset)
+        FundAccount.objects.create(label='Pool EUR 1', kind=AccountKind.POOL, currency='EUR',
+                                   provider='wise', external_id='5')
+        registry.register_provider(WiseFundsProvider(FakeClient({
+            ('GET', '/balances/5'): balance(5, value='40.00'),
+            ('GET', '/statement.json'): {'transactions': []},
+        })))
+        registry._loaded = True
+
+    def test_a_balance_notification_flags_money_moved_outside_marvin(self):
+        body = json.dumps({'event_type': 'balances#update', 'data': {'balance_id': 5}}).encode()
+        with mock.patch('funds.alerts.alert') as alert:
+            response = self.client.post(reverse('payments:wise_webhook'), data=body, content_type='application/json',
+                                        headers={'x-signature-sha256': sign(body)})
+        self.assertEqual(response.status_code, 200)
+        entry = LedgerEntry.objects.get(status=EntryStatus.DISAGREEMENT)
+        self.assertIn('ledger 0.00, provider 40.00', entry.description)
+        self.assertTrue(alert.called)

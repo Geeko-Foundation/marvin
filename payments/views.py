@@ -377,7 +377,19 @@ def _funds_notification(actions):
             except ProviderError:
                 logger.warning('Wise statement for balance %s could not be read', account.external_id, exc_info=True)
     _sweep_after_recording()
+    if refresh:
+        _check_balances(provider.provider_id, refresh)
     return JsonResponse({'status': 'ok', 'recorded': created})
+
+
+def _check_balances(provider_id, refresh):
+    """Compare the balances Wise just reported with the ledger. A failure here never fails the webhook."""
+    from funds import reconcile
+
+    try:
+        reconcile.check_accounts(provider_id, refresh)
+    except Exception:
+        logger.exception('Balance check after a Wise notification failed')
 
 
 def _sweep_after_recording():

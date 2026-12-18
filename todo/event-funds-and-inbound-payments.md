@@ -215,12 +215,28 @@ onboarding steps when ordering an IBAN.
   came from and when; assign it to an event as a recorded movement; alert on new items.
   - *Suggestion:* reuse the existing email and push alerts. Show age, so nothing sits unnoticed.
 
-- [ ] **T11: Weekly reconciliation.** For every jar, compare the ledger sum to the balance Wise
+- [x] ~~**T11: Weekly reconciliation.**~~ For every jar, compare the ledger sum to the balance Wise
   reports; pool jars should be zero; all jars plus the main balance should equal the account total.
   Report differences and alert; never correct them silently. Also warn if any jar is not
   `NOT_INVESTED`.
   - *Suggestion:* a management command run by the existing housekeeping timer, with the result stored
     as a record finance can read.
+  - *Done 2026-12-18:* `funds/reconcile.py`, `manage.py funds_reconcile [--if-due]` (added to
+    `marvin-housekeeping.service`, which runs hourly, so `--if-due` makes it weekly), and a
+    "Check now" button on the Reconciliation tab. It compares every account the provider can report
+    on (not the main balance, only part of whose movement is ours) with the ledger, reading both under
+    a lock on the account so a movement Marvin is making is not mistaken for a difference. A
+    difference is never corrected silently: it writes a **disagreement** ledger line (no money, shown
+    on the account's ledger), alerts finance and the committee, and stays open until finance
+    **corrects** it with a reason, which adds a **correction** ledger line moving the ledger to the
+    provider's figure; the two lines share a `recon-<id>` movement id. A ledger that catches up by
+    itself is closed with a zero correction that says so. Closing an event's account is refused while
+    a disagreement is open. Also reported: a pool account still holding money, and any account the
+    provider says is not `NOT_INVESTED`. **Also on each Wise `balances#update` notification:** that
+    balance is checked straight away (after `FUNDS_RECONCILE_SETTLE_SECONDS`, since the payment's own
+    notification can arrive later) and only a difference leaves a record. **Unverified:** whether Wise
+    sends `balances#update` for a move made between your own balances in its app; the weekly check is
+    the safety net either way. Not built: the "all jars plus main equal the account total" check.
 
 - [ ] **T12: Returns and reversals.** A payment that comes back is a new ledger row against the same
   allocation, linked by `reversal_of`.

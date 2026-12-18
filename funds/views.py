@@ -12,13 +12,14 @@ from django.db.models import Prefetch, Sum
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 
 from funds.models import (
     AccountKind, Direction, EntryStatus, FundAccount, InboundAssignment, LedgerEntry,
-    PoolWaiting, ReconciliationRun,
+    PoolWaiting, ReconciliationLine, ReconciliationRun,
 )
-from funds import lifecycle, matching, pool as pool_module, registry, services, setup as setup_module
+from funds import lifecycle, matching, pool as pool_module, reconcile, registry, services, setup as setup_module
 from decimal import InvalidOperation
 from django.views.decorators.http import require_POST
 from profile.audit_log import record as audit
@@ -227,7 +228,13 @@ def reconciliation(request):
     if wanted and wanted.isdigit():
         selected = next((r for r in runs if r.pk == int(wanted)), None)
     selected = selected or (runs[0] if runs else None)
-    return render(request, 'funds/reconciliation.html', {'runs': runs, 'selected': selected})
+    if selected:
+        for line in selected.lines.all():
+            line.state = reconcile.line_state(line)
+    return render(request, 'funds/reconciliation.html', {
+        'runs': runs, 'selected': selected, 'can_act': _is_finance(request.user),
+    })
+
 
 
 # ---- lifecycle actions: finance only, POST only --------------------------------------------
@@ -503,3 +510,29 @@ def setup(request, app_label, model, pk):
         else:
             context['name_preview'] = lifecycle.jar_name(owner, currency)
     return render(request, 'funds/setup.html', context)
+
+
+@finance_required
+@require_POST
+def reconcile_now(request):
+    run = reconcile.run_check()
+    audit('funds.reconciliation_run', user=request.user, target=f'run {run.pk}', detail=f'{run.difference_count} difference(s)')
+    if run.difference_count:
+        messages.warning(request, f'{run.difference_count} difference(s) found. Review and correct them below.')
+    else:
+        messages.success(request, 'Checked: the ledger matches the provider.')
+    return redirect(f"{reverse('funds:reconciliation')}?run={run.pk}")
+
+
+@finance_required
+@require_POST
+def reconcile_correct(request, pk):
+    line = get_object_or_404(ReconciliationLine.objects.select_related('account'), pk=pk)
+    try:
+        entry = reconcile.correct(line, reason=request.POST.get('reason', ''))
+    except reconcile.ReconcileError as exc:
+        messages.error(request, str(exc))
+    else:
+        audit('funds.ledger_corrected', user=request.user, target=line.account.label, detail=entry.description[:200])
+        messages.success(request, f'Ledger corrected for {line.account.label}.')
+    return redirect(f"{reverse('funds:reconciliation')}?run={line.run_id}")
