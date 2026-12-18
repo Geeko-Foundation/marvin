@@ -6,6 +6,15 @@ from profile.groups import GROUP_FINANCE, GROUP_TSP, user_in_any_group
 register = template.Library()
 
 
+@register.inclusion_tag('funds/_setup_warnings.html', takes_context=True)
+def funds_setup_warnings(context):
+    """Warning toasts for finance when the funds setup is incomplete (a missing main account)."""
+    request = context.get('request')
+    if not request or not user_in_any_group(request.user, GROUP_FINANCE):
+        return {'warnings': []}
+    return {'warnings': services.main_account_gaps()}
+
+
 @register.inclusion_tag('funds/_event_summary.html', takes_context=True)
 def event_funds(context, event):
     """

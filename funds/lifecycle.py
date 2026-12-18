@@ -207,3 +207,40 @@ def close_account(account: FundAccount, *, moved_by_hand: bool = False, movement
         account.is_active = False
         account.save(update_fields=['is_active'])
     return left
+
+
+def main_candidates(provider_id: str) -> list:
+    """The provider's own main balances that are not set up here yet and whose currency has no main account."""
+    provider = _provider(provider_id)
+    try:
+        listed = provider.list_accounts()
+    except NotSupported as exc:
+        raise LifecycleError(str(exc)) from exc
+    except ProviderError as exc:
+        raise LifecycleError(f'{provider.label} could not list its balances: {exc}') from exc
+    known = set(FundAccount.objects.filter(provider=provider_id).values_list('external_id', flat=True))
+    have = set(FundAccount.objects.filter(
+        kind=AccountKind.MAIN, provider=provider_id, is_active=True).values_list('currency', flat=True))
+    return [a for a in listed if a.standard and a.external_id not in known and a.currency not in have]
+
+
+def set_main_account(provider_id: str, external_id: str) -> FundAccount:
+    """
+    Record one of the provider's main balances as the main account for its currency.
+
+    The balance is read back from the provider, never taken from the request, so only a real main
+    balance can be chosen and its currency is the provider's word. One main account per currency.
+    """
+    existing = FundAccount.objects.filter(provider=provider_id, external_id=external_id).first()
+    if existing is not None:
+        if existing.kind == AccountKind.MAIN and existing.is_active:
+            return existing
+        raise LifecycleError(f'{existing.label} already uses that balance and is not a main account.')
+    chosen = next((a for a in main_candidates(provider_id) if a.external_id == external_id), None)
+    if chosen is None:
+        raise LifecycleError(
+            'That is not one of the provider\'s main balances, or its currency already has a main account.')
+    return FundAccount.objects.create(
+        label=f'Main {chosen.currency}', kind=AccountKind.MAIN, currency=chosen.currency,
+        provider=provider_id, external_id=chosen.external_id,
+    )

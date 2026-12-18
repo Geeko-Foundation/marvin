@@ -145,7 +145,9 @@ onboarding steps when ordering an IBAN.
     retry (`--movement-id`) never moves money twice. Close is refused while the host reports open
     payments (`FUNDS_CLOSE_CHECKS`; `tsp/funds_checks.py` counts approved or waiting requests and
     payments not yet finished), while money is held, or when overdrawn. Needs a `MAIN` account per
-    provider and currency, added in the admin. A provider that cannot move money (manual) needs
+    provider and currency: finance sets it on the Funding page's "Main accounts" tab (or
+    `funds_main <provider> --use <balance id>`), which reads the provider's own balances; finance is
+    warned by a toast on the Funding pages until one exists. A provider that cannot move money (manual) needs
     "moved by hand". Same-currency only until T9. Jars are named `DE-EUR:opensuse-conference`
     (country, currency, slug of the event name) by `tsp.funds_checks.account_name`, set in
     `FUNDS_ACCOUNT_NAME`; this needed a new optional `Event.country` (two letters, in the committee's

@@ -70,7 +70,7 @@ def _decimal(value, what: str) -> Decimal:
 class WiseFundsProvider(FundsProvider):
     provider_id = 'wise'
     label = 'Wise'
-    capabilities = frozenset({'create_accounts', 'receive_payments', 'move', 'statements', 'convert'})
+    capabilities = frozenset({'create_accounts', 'receive_payments', 'move', 'statements', 'convert', 'list_accounts'})
 
     def __init__(self, client=None):
         self._client = client
@@ -103,7 +103,7 @@ class WiseFundsProvider(FundsProvider):
         return ProviderAccount(
             external_id=str(data['id']), label=data.get('name') or '', currency=currency,
             balance=_decimal(amount.get('value', 0), 'balance'), usable=(state == USABLE_STATE),
-            receiving_details=receiving_details,
+            receiving_details=receiving_details, standard=(data.get('type') == 'STANDARD'),
         )
 
     def get_account(self, external_id):
@@ -111,6 +111,12 @@ class WiseFundsProvider(FundsProvider):
         if not isinstance(data, dict) or 'id' not in data:
             raise ProviderError(f'Wise returned no balance {external_id}.')
         return self._account(data)
+
+    def list_accounts(self):
+        data = self._call('GET', f'/v4/profiles/{self._profile()}/balances?types=STANDARD,SAVINGS')
+        if not isinstance(data, list):
+            raise ProviderError('Wise returned no list of balances.')
+        return [self._account(item) for item in data if isinstance(item, dict) and 'id' in item]
 
     def create_account(self, label, currency, *, receives_payments=False, idempotency_key=''):
         key = idempotency_key or f'create:{label}:{currency}'

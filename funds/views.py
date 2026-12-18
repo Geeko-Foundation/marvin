@@ -45,6 +45,7 @@ def funds_required(view_func):
         request.funds_held_count = _held_entries().count()
         # The pool tab only appears once there is a pool to look at.
         request.funds_has_pool = _has_pool()
+        request.funds_is_finance = _is_finance(request.user)
         return view_func(request, *args, **kwargs)
     return login_required(wrapper)
 
@@ -318,3 +319,36 @@ def close(request, pk):
         audit('funds.account_closed', user=request.user, target=account.label, detail=f'swept {swept} {account.currency}')
         messages.success(request, f'Closed {account.label}; swept back {swept} {account.currency}.')
     return redirect('funds:account', pk=pk)
+
+
+@funds_required
+def main_accounts(request):
+    """Where finance chooses which provider balance is the main account. Anyone with access may look."""
+    sections = []
+    for provider in registry.get_all_providers():
+        if not (provider.can('move') and provider.can('create_accounts')):
+            continue
+        section = {
+            'provider': provider, 'candidates': [], 'error': '',
+            'mains': FundAccount.objects.filter(kind=AccountKind.MAIN, provider=provider.provider_id, is_active=True),
+        }
+        if _is_finance(request.user):
+            try:
+                section['candidates'] = lifecycle.main_candidates(provider.provider_id)
+            except lifecycle.LifecycleError as exc:
+                section['error'] = str(exc)
+        sections.append(section)
+    return render(request, 'funds/main_accounts.html', {'sections': sections, 'can_act': _is_finance(request.user)})
+
+
+@finance_required
+@require_POST
+def set_main(request):
+    try:
+        account = lifecycle.set_main_account(request.POST.get('provider', ''), request.POST.get('external_id', ''))
+    except lifecycle.LifecycleError as exc:
+        messages.error(request, str(exc))
+    else:
+        audit('funds.main_account_set', user=request.user, target=account.label, detail=f'{account.provider} {account.external_id}')
+        messages.success(request, f'{account.label} is now the main account.')
+    return redirect('funds:main_accounts')

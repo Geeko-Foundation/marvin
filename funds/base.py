@@ -35,6 +35,8 @@ class ProviderAccount:
     usable: bool = True
     # Free text for the screens, for example the account details donors should pay to.
     receiving_details: str = ''
+    # True for the provider's own main balance (one per currency), as opposed to a jar we opened.
+    standard: bool = False
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,7 @@ class FundsProvider(ABC):
     #   move             move money between accounts, idempotently
     #   statements       list incoming payments since a time
     #   convert          move money between accounts of different currencies
+    #   list_accounts    list the provider's accounts, so a main balance can be chosen
     capabilities: frozenset[str] = frozenset()
 
     def can(self, capability: str) -> bool:
@@ -93,6 +96,10 @@ class FundsProvider(ABC):
     @abstractmethod
     def get_account(self, external_id: str) -> ProviderAccount:
         """Read one account, including its balance, from the provider."""
+
+    def list_accounts(self) -> list[ProviderAccount]:
+        """Every account the provider holds for us, main balances marked ``standard``."""
+        raise NotSupported(f'{self.label or self.provider_id} does not support list_accounts.')
 
     def create_account(
         self, label: str, currency: str, *, receives_payments: bool = False, idempotency_key: str = '',

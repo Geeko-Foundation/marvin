@@ -1,8 +1,10 @@
 {% extends "base.html" %}
+{% load funds_tags %}
 
 {% block title %}{{ account.label }} · Funding{% endblock %}
 
 {% block content %}
+{% funds_setup_warnings %}
 <div class="breadcrumbs text-sm mb-2"><ul><li><a href="{% url 'funds:overview' %}">Funding</a></li><li>{{ account.label }}</li></ul></div>
 <h1 class="text-2xl font-bold mb-1">{{ account.label }}</h1>
 <p class="text-sm opacity-60 mb-6">{{ account.get_kind_display }} · {{ account.currency }}{% if not account.is_active %} · closed{% endif %}{% if account.owner %} · for {{ account.owner }}{% endif %}</p>

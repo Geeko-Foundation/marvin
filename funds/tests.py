@@ -282,6 +282,14 @@ class FakeProvider(FundsProvider):
 
     def __init__(self):
         self.moves, self.created = {}, {}
+        self.listed = [
+            ProviderAccount('s-eur', 'EUR', 'EUR', Decimal('1200.00'), standard=True),
+            ProviderAccount('s-usd', 'USD', 'USD', Decimal('5.00'), standard=True),
+            ProviderAccount('jar-1', 'a jar', 'EUR', Decimal('0'), standard=False),
+        ]
+
+    def list_accounts(self):
+        return self.listed
 
     def get_account(self, external_id):
         return ProviderAccount(external_id, '', 'EUR', Decimal('0'))
@@ -486,3 +494,121 @@ class LiveEventNameTests(TestCase):
             page = self.client.get(url)
             self.assertContains(page, 'XX-EUR: oldname')
             self.assertContains(page, 'newname')
+
+
+class SetupWarningTests(TestCase):
+    """Finance is told, on the Funding pages, when event money cannot be funded for want of a main account."""
+
+    def setUp(self):
+        from funds import registry
+        from funds.tests import FakeProvider
+        registry.reset()
+        registry.register_provider(FakeProvider())
+        registry._loaded = True
+        self.addCleanup(registry.reset)
+        self.finance = make_user('fin', GROUP_FINANCE)
+        self.committee = make_user('com', GROUP_TSP)
+
+    def warned(self, user, name='funds:overview', args=()):
+        self.client.force_login(user)
+        return "marvinToast('warning'" in self.client.get(reverse(name, args=args)).content.decode()
+
+    def test_finance_is_warned_when_no_main_account_exists_at_all(self):
+        self.assertTrue(self.warned(self.finance))
+
+    def test_the_committee_is_not_warned(self):
+        self.assertFalse(self.warned(self.committee))
+
+    def test_no_warning_once_a_main_account_exists(self):
+        FundAccount.objects.create(label='Main', kind=AccountKind.MAIN, currency='EUR', provider='fake', external_id='m')
+        self.assertFalse(self.warned(self.finance))
+
+    def test_an_event_account_in_a_currency_with_no_main_account_is_named(self):
+        from funds import services
+        FundAccount.objects.create(label='Main', kind=AccountKind.MAIN, currency='EUR', provider='fake', external_id='m')
+        FundAccount.objects.create(label='Jar', kind=AccountKind.EVENT, currency='USD', provider='fake', external_id='j')
+        gaps = services.main_account_gaps()
+        self.assertEqual(len(gaps), 1)
+        self.assertIn('main USD account', gaps[0])
+
+    def test_a_provider_that_cannot_move_money_never_needs_one(self):
+        from funds import registry, services
+        from funds.providers.manual import ManualProvider
+        registry.reset()
+        registry.register_provider(ManualProvider())
+        registry._loaded = True
+        self.assertEqual(services.main_account_gaps(), [])
+
+    def test_the_event_account_page_warns_too(self):
+        account = FundAccount.objects.create(label='Jar', kind=AccountKind.EVENT, currency='EUR', provider='fake', external_id='j')
+        self.assertTrue(self.warned(self.finance, 'funds:account', (account.pk,)))
+
+
+class MainAccountSetupTests(TestCase):
+    def setUp(self):
+        from funds import registry
+        registry.reset()
+        self.bank = FakeProvider()
+        registry.register_provider(self.bank)
+        registry._loaded = True
+        self.addCleanup(registry.reset)
+        self.finance = make_user('fin', GROUP_FINANCE)
+        self.committee = make_user('com', GROUP_TSP)
+
+    def test_only_the_providers_main_balances_are_offered_and_not_jars(self):
+        self.assertEqual([c.external_id for c in lifecycle.main_candidates('fake')], ['s-eur', 's-usd'])
+
+    def test_choosing_one_records_it_with_the_providers_currency_and_clears_the_warning(self):
+        from funds import services
+        self.assertTrue(services.main_account_gaps())
+        account = lifecycle.set_main_account('fake', 's-eur')
+        self.assertEqual((account.kind, account.currency, account.label), (AccountKind.MAIN, 'EUR', 'Main EUR'))
+        self.assertEqual(services.main_account_gaps(), [])
+        self.assertEqual([c.external_id for c in lifecycle.main_candidates('fake')], ['s-usd'])
+        self.assertEqual(lifecycle.set_main_account('fake', 's-eur'), account)   # repeating is harmless
+        self.assertEqual(FundAccount.objects.filter(kind=AccountKind.MAIN).count(), 1)
+
+    def test_a_jar_or_unknown_id_or_second_main_in_a_currency_is_refused(self):
+        for bad in ('jar-1', 'nope'):
+            with self.assertRaises(lifecycle.LifecycleError):
+                lifecycle.set_main_account('fake', bad)
+        lifecycle.set_main_account('fake', 's-eur')
+        self.bank.listed.append(ProviderAccount('s-eur-2', 'EUR 2', 'EUR', Decimal('1'), standard=True))
+        with self.assertRaises(lifecycle.LifecycleError):
+            lifecycle.set_main_account('fake', 's-eur-2')
+
+    def test_an_existing_account_cannot_be_turned_into_a_main_account(self):
+        FundAccount.objects.create(label='J', kind=AccountKind.EVENT, currency='EUR', provider='fake', external_id='s-eur')
+        with self.assertRaises(lifecycle.LifecycleError):
+            lifecycle.set_main_account('fake', 's-eur')
+
+    def test_a_provider_that_cannot_list_is_reported_not_crashed(self):
+        with mock.patch.object(self.bank, 'list_accounts', side_effect=ProviderError('down')):
+            with self.assertRaises(lifecycle.LifecycleError):
+                lifecycle.main_candidates('fake')
+            self.client.force_login(self.finance)
+            self.assertContains(self.client.get(reverse('funds:main_accounts')), 'could not list its balances')
+
+    def test_the_page_and_button_are_for_finance(self):
+        self.client.force_login(self.finance)
+        page = self.client.get(reverse('funds:main_accounts'))
+        self.assertContains(page, 'Use as main EUR account')
+        self.assertContains(page, 'Main accounts</a>')
+        resp = self.client.post(reverse('funds:set_main'), {'provider': 'fake', 'external_id': 's-eur'})
+        self.assertRedirects(resp, reverse('funds:main_accounts'))
+        self.assertTrue(FundAccount.objects.filter(kind=AccountKind.MAIN, external_id='s-eur').exists())
+        self.client.force_login(self.committee)
+        self.assertEqual(self.client.post(reverse('funds:set_main'), {'provider': 'fake', 'external_id': 's-usd'}).status_code, 403)
+        page = self.client.get(reverse('funds:main_accounts'))
+        self.assertNotContains(page, 'Use as main')
+        self.assertEqual(page.status_code, 200)
+
+    def test_the_command_lists_and_sets(self):
+        from io import StringIO
+        out = StringIO()
+        call_command('funds_main', 'fake', stdout=out)
+        self.assertIn('s-eur', out.getvalue())
+        call_command('funds_main', 'fake', '--use', 's-eur', stdout=out)
+        self.assertTrue(FundAccount.objects.filter(kind=AccountKind.MAIN).exists())
+        with self.assertRaises(CommandError):
+            call_command('funds_main', 'fake', '--use', 'jar-1')

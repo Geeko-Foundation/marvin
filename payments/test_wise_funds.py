@@ -327,3 +327,20 @@ class WiseConvertTests(SimpleTestCase):
             WiseFundsProvider(client).convert('1', '2', Decimal('1'), 'USD', 'EUR', idempotency_key='k')
         with self.assertRaises(ProviderError):
             WiseFundsProvider(FakeClient(self.answers())).convert('1', '2', Decimal('1'), 'USD', 'EUR', idempotency_key='')
+
+
+class WiseListAccountsTests(SimpleTestCase):
+    def test_main_balances_are_marked_standard_and_jars_are_not(self):
+        client = FakeClient({('GET', '/balances'): [
+            {'id': 1, 'currency': 'EUR', 'type': 'STANDARD', 'name': None,
+             'amount': {'value': 10, 'currency': 'EUR'}, 'investmentState': 'NOT_INVESTED'},
+            {'id': 2, 'currency': 'EUR', 'type': 'SAVINGS', 'name': 'DE-EUR:x',
+             'amount': {'value': 0, 'currency': 'EUR'}, 'investmentState': 'NOT_INVESTED'},
+        ]})
+        accounts = WiseFundsProvider(client).list_accounts()
+        self.assertEqual([(a.external_id, a.standard) for a in accounts], [('1', True), ('2', False)])
+        self.assertIn('types=STANDARD,SAVINGS', client.calls[-1][1])
+
+    def test_an_unexpected_reply_is_a_provider_error(self):
+        with self.assertRaises(ProviderError):
+            WiseFundsProvider(FakeClient({('GET', '/balances'): {'oops': 1}})).list_accounts()

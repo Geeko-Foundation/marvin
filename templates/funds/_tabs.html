@@ -1,7 +1,9 @@
+{% load funds_tags %}{% funds_setup_warnings %}
 {# Sub-navigation for the Funding area. Pass `current`: overview, suspense, pool or reconciliation. #}
 <div role="tablist" class="tabs tabs-border mb-6" aria-label="Funding">
   <a role="tab" href="{% url 'funds:overview' %}" class="tab {% if current == 'overview' %}tab-active{% endif %}"{% if current == 'overview' %} aria-selected="true"{% endif %}>Overview</a>
   <a role="tab" href="{% url 'funds:suspense' %}" class="tab {% if current == 'suspense' %}tab-active{% endif %}"{% if current == 'suspense' %} aria-selected="true"{% endif %}>Suspense{% if request.funds_held_count %} <span class="badge badge-error badge-sm ml-2">{{ request.funds_held_count }}</span>{% endif %}</a>
+  {% if request.funds_is_finance or current == 'main' %}<a role="tab" href="{% url 'funds:main_accounts' %}" class="tab {% if current == 'main' %}tab-active{% endif %}"{% if current == 'main' %} aria-selected="true"{% endif %}>Main accounts</a>{% endif %}
   {% if request.funds_has_pool or current == 'pool' %}<a role="tab" href="{% url 'funds:pool' %}" class="tab {% if current == 'pool' %}tab-active{% endif %}"{% if current == 'pool' %} aria-selected="true"{% endif %}>Inbound pool</a>{% endif %}
   <a role="tab" href="{% url 'funds:reconciliation' %}" class="tab {% if current == 'reconciliation' %}tab-active{% endif %}"{% if current == 'reconciliation' %} aria-selected="true"{% endif %}>Reconciliation</a>
 </div>
