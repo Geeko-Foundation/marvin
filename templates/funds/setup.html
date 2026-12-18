@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load funds_tags %}
+
+{% block title %}Set up funding · {{ item.owner }}{% endblock %}
+
+{% block content %}
+{% funds_setup_warnings %}
+<div class="breadcrumbs text-sm mb-2"><ul><li><a href="{% url 'funds:overview' %}">Funding</a></li><li><a href="{% url 'funds:setup_pick' %}">Set up event funding</a></li><li>{{ item.owner }}</li></ul></div>
+<h1 class="text-2xl font-bold mb-1">{{ item.owner }}</h1>
+<p class="text-sm opacity-60 mb-6">{{ item.currency }}{% if item.end %} · ends {{ item.end|date:"j M Y" }}{% endif %}{% if item.budget %} · budget {{ item.budget|floatformat:"2g" }} {{ item.currency }}{% endif %}</p>
+
+{% if not provider %}
+<div class="alert alert-warning"><span>No configured provider can hold event money, so there is nothing to set up.</span></div>
+{% else %}
+
+<ul class="steps w-full mb-6">
+  {% for s in steps %}<li class="step {% if s.state == 'done' %}step-primary{% elif s.state == 'current' %}step-primary{% endif %}" {% if s.state == 'current' %}aria-current="step"{% endif %}>{{ s.title }}</li>{% endfor %}
+  <li class="step {% if complete %}step-primary{% endif %}">Done</li>
+</ul>
+
+{# Step 1: main account #}
+<div class="card bg-base-100 shadow-sm mb-4"><div class="card-body">
+  <h2 class="font-semibold">1. Main account {% if main %}<span class="badge badge-success ml-2">✓ done</span>{% endif %}</h2>
+  {% if main %}
+  <p class="text-sm">{{ main.label }} at {{ provider.label }} (balance id {{ main.external_id }}). Event accounts are funded from it and swept back to it.</p>
+  {% elif current == 'main' %}
+  <p class="text-sm">Event accounts are funded from the {{ item.currency }} main balance at {{ provider.label }}. Choose which balance that is.</p>
+  {% if candidates_error %}<p class="text-sm text-error">{{ candidates_error }}</p>
+  {% elif candidates %}
+  <ul class="divide-y">
+    {% for c in candidates %}
+    <li class="py-2 flex items-center gap-3">
+      <span class="grow">{{ c.currency }} balance <span class="opacity-60 text-xs">id {{ c.external_id }} · holds {{ c.balance|floatformat:"2g" }}</span></span>
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="main"><input type="hidden" name="external_id" value="{{ c.external_id }}"><button class="btn btn-primary btn-sm">Use as main {{ c.currency }} account</button></form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="text-sm text-warning">{{ provider.label }} lists no {{ item.currency }} main balance that is free to use.</p>{% endif %}
+  {% else %}<p class="text-sm opacity-60">Comes first.</p>{% endif %}
+</div></div>
+
+{# Step 2: the event's account #}
+<div class="card bg-base-100 shadow-sm mb-4"><div class="card-body">
+  <h2 class="font-semibold">2. Event account {% if account %}<span class="badge badge-success ml-2">✓ done</span>{% endif %}</h2>
+  {% if account %}
+  <p class="text-sm"><a href="{% url 'funds:account' account.pk %}" class="link">{{ account.label }}</a> · balance {{ balance|floatformat:"2g" }} {{ account.currency }}</p>
+  {% elif current == 'account' %}
+  <p class="text-sm">The account holds this event's money in {{ item.currency }}. It will be named <code class="font-semibold">{{ name_preview }}</code>. The name is set when it is opened and is not changed if the event is renamed.</p>
+  <form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="action" value="account"><button class="btn btn-primary btn-sm">Open the account</button></form>
+  {% else %}<p class="text-sm opacity-60">Needs the main account first.</p>{% endif %}
+</div></div>
+
+{# Step 3: fund it #}
+<div class="card bg-base-100 shadow-sm mb-4"><div class="card-body">
+  <h2 class="font-semibold">3. Fund it <span class="text-xs opacity-60 font-normal">optional</span> {% if funded %}<span class="badge badge-success ml-2">✓ done</span>{% endif %}</h2>
+  {% if account %}
+  <p class="text-sm">Moves money from the main account into this event's account. You can fund more later from the account page.{% if item.budget %} Event budget: {{ item.budget|floatformat:"2g" }} {{ item.currency }}.{% endif %}</p>
+  <form method="post" class="flex flex-wrap items-end gap-2 mt-2">
+    {% csrf_token %}<input type="hidden" name="action" value="fund">
+    <label class="form-control"><span class="label-text text-xs">Amount ({{ account.currency }})</span><input name="amount" inputmode="decimal" class="input input-bordered input-sm w-40" required></label>
+    {% if not can_move %}<label class="label cursor-pointer gap-2 text-xs"><input type="checkbox" name="moved_by_hand" class="checkbox checkbox-xs" required> I moved it at the bank</label>{% endif %}
+    <button class="btn btn-primary btn-sm">Fund</button>
+    {% if not funded %}<a href="?done=1" class="btn btn-ghost btn-sm">Skip for now</a>{% endif %}
+  </form>
+  {% else %}<p class="text-sm opacity-60">Needs the event account first.</p>{% endif %}
+</div></div>
+
+{# Summary #}
+{% if complete %}
+<div class="card bg-base-100 shadow-sm border border-success"><div class="card-body">
+  <h2 class="font-semibold">All set</h2>
+  <p class="text-sm">{{ account.label }} holds {{ balance|floatformat:"2g" }} {{ account.currency }}.{% if donor_reference %} Donors write the reference <code class="font-semibold">{{ donor_reference }}</code>.{% endif %}</p>
+  {% for a in donation_accounts %}<p class="text-sm">Donors pay ({{ a.account.currency }}): {{ a.account.receiving_details|default:"details not recorded" }}</p>{% endfor %}
+  <div class="flex flex-wrap gap-2 mt-2">
+    <a href="{% url 'funds:account' account.pk %}" class="btn btn-primary btn-sm">Open the account</a>
+    <a href="{% url 'funds:pool_create' %}?event={{ item.app_label }}.{{ item.model }}:{{ item.owner.pk }}" class="btn btn-outline btn-sm">Create an inbound funding pool for donations</a>
+    <a href="{% url 'funds:setup_pick' %}" class="btn btn-ghost btn-sm">Another event</a>
+  </div>
+</div></div>
+{% endif %}
+{% endif %}
+{% endblock %}

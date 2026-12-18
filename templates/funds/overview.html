@@ -7,6 +7,10 @@
 <p class="text-sm opacity-60 mb-4">Money held for each event. Amounts are never added across currencies.</p>
 {% include "funds/_tabs.html" with current="overview" %}
 
+{% if request.funds_is_finance %}
+<div class="mb-4"><a href="{% url 'funds:setup_pick' %}" class="btn btn-primary btn-sm">Set up event funding</a></div>
+{% endif %}
+
 {% if held_count %}
 <div role="alert" class="alert alert-error mb-4">
   <span><strong>{{ held_count }} payment{{ held_count|pluralize }} held in suspense</strong>, the oldest for {{ oldest_held_days }} day{{ oldest_held_days|pluralize }} (limit {{ suspense_limit_days }}). <a href="{% url 'funds:suspense' %}" class="link">Review {{ held_count|pluralize:"it,them" }}</a></span>

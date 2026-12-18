@@ -82,6 +82,7 @@ class RegistryTests(SimpleTestCase):
         self.assertEqual([p.provider_id for p in registry.get_all_providers()], ['manual'])
 
 
+@override_settings(FUNDS_INBOUND_ENABLED=False)   # these check the held-until-matching behaviour
 class IngestTests(TestCase):
     def setUp(self):
         self.jar = FundAccount.objects.create(

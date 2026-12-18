@@ -245,6 +245,15 @@ onboarding steps when ordering an IBAN.
 
 ### Interface
 
+- *Wizard added 2026-12-18:* **Set up event funding** (`/funds/setup/`, finance only; button on the
+  Funding overview and on an event with no account). One screen per event walks through the main
+  account, the event's account and funding (optional, amount left empty), then a summary with the
+  donor reference and a link to create an inbound funding pool (kept separate). Each step does its
+  real action when pressed; progress is read from real data so it can be resumed; steps are enforced
+  in order on the server. Closing stays on the account page. The event list and budget come from the
+  host through `FUNDS_EVENTS` (`tsp.funds_checks.fundable_events`). **Open:** nothing stops funding an
+  event above its budget (the budget is the host's; see a funding check like the close checks).
+
 - [ ] **T18: Funding screens and the "Funding" menu entry** (in progress). Add a "Funding" entry to the left
   navigation (`templates/includes/leftnav.html`) that opens the funds overview. Build the screens
   from the mockup in `docs/mockups/funds.html`: overview (stat tiles, alerts, event jar table), the

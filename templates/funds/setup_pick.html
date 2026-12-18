@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% load funds_tags %}
+
+{% block title %}Set up event funding · Funding{% endblock %}
+
+{% block content %}
+{% funds_setup_warnings %}
+<div class="breadcrumbs text-sm mb-2"><ul><li><a href="{% url 'funds:overview' %}">Funding</a></li><li>Set up event funding</li></ul></div>
+<h1 class="text-2xl font-bold mb-2">Set up event funding</h1>
+<p class="text-sm opacity-60 mb-4">Choose an event. The next screen walks through what it still needs: the main account, the event's own account, and funding it.</p>
+
+<div class="card bg-base-100 shadow-sm"><div class="card-body p-0">
+  {% if events %}
+  <ul class="divide-y">
+    {% for e in events %}
+    <li class="p-4 flex flex-wrap items-center gap-3">
+      <div class="grow">
+        <div class="font-medium">{{ e.owner }}</div>
+        <div class="text-xs opacity-60">{{ e.currency }}{% if e.end %} · ends {{ e.end|date:"j M Y" }}{% endif %}{% if e.budget %} · budget {{ e.budget|floatformat:"2g" }} {{ e.currency }}{% endif %}</div>
+      </div>
+      {% if e.account %}<span class="badge badge-success">Account open · {{ e.balance|floatformat:"2g" }} {{ e.account.currency }}</span>{% else %}<span class="badge badge-ghost">Not set up</span>{% endif %}
+      <a href="{% url 'funds:setup' e.app_label e.model e.owner.pk %}" class="btn btn-primary btn-sm">{% if e.account %}Continue{% else %}Set up{% endif %}</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="p-4 opacity-60">No events can be set up yet.</p>{% endif %}
+</div></div>
+{% endblock %}

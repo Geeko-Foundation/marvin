@@ -1196,6 +1196,16 @@ class FundsCloseCheckTests(TestCase):
         self.assertEqual(listed[0]['end'], self.event.end_date)
         self.assertNotIn(past, [i['owner'] for i in listed])
 
+    def test_fundable_events_include_recent_and_upcoming_but_not_old_ones(self):
+        from tsp.funds_checks import fundable_events
+        today = timezone.localdate()
+        Event.objects.create(name='Old', location='X', start_date=today - timedelta(days=200), end_date=today - timedelta(days=100))
+        recent = Event.objects.create(name='Recent', location='X', start_date=today - timedelta(days=20), end_date=today - timedelta(days=10))
+        upcoming = Event.objects.create(name='Soon', location='X', start_date=today + timedelta(days=5), end_date=today + timedelta(days=8), budget=Decimal('900'))
+        listed = fundable_events()
+        self.assertCountEqual([i['owner'] for i in listed if i['owner'].name != 'openSUSE Conference'], [recent, upcoming])
+        self.assertEqual(next(i for i in listed if i['owner'] == upcoming)['budget'], Decimal('900'))
+
     def test_nothing_open_means_no_blockers(self):
         self._request(RequestState.PAID)
         self._request(RequestState.REJECTED)

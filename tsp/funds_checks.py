@@ -2,6 +2,9 @@
 
 from django.utils.text import slugify
 
+from datetime import timedelta
+
+from django.conf import settings
 from django.utils import timezone
 
 from payments.models import PaymentRecord
@@ -43,3 +46,13 @@ def inbound_events() -> list[dict]:
     """Events that can still take donations (not yet over), with their last day and budget currency."""
     events = Event.objects.filter(end_date__gte=timezone.localdate()).order_by('start_date', 'name')
     return [{'owner': e, 'end': e.end_date, 'currency': e.budget_currency} for e in events]
+
+
+def fundable_events() -> list[dict]:
+    """Events finance may set up funding for: not finished more than the donation window ago."""
+    cutoff = timezone.localdate() - timedelta(days=getattr(settings, 'FUNDS_WINDOW_DAYS', 45))
+    events = Event.objects.filter(end_date__gte=cutoff).order_by('-start_date', 'name')
+    return [
+        {'owner': e, 'currency': e.budget_currency, 'end': e.end_date, 'budget': e.budget}
+        for e in events
+    ]

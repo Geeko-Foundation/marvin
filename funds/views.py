@@ -18,7 +18,7 @@ from funds.models import (
     AccountKind, Direction, EntryStatus, FundAccount, InboundAssignment, LedgerEntry,
     PoolWaiting, ReconciliationRun,
 )
-from funds import lifecycle, matching, pool as pool_module, registry, services
+from funds import lifecycle, matching, pool as pool_module, registry, services, setup as setup_module
 from decimal import InvalidOperation
 from django.views.decorators.http import require_POST
 from profile.audit_log import record as audit
@@ -133,8 +133,10 @@ def for_owner(request, app_label, model, pk):
     account = services.event_account(owner)
     if account:
         return redirect('funds:account', pk=account.pk)
+    can_setup = _is_finance(request.user) and any(
+        (i['app_label'], i['model'], i['owner'].pk) == (app_label, model, pk) for i in _setup_events())
     return render(request, 'funds/no_account.html', {
-        'owner': owner, 'app_label': app_label, 'model': model, 'can_act': _is_finance(request.user), 'providers': _creating_providers(),
+        'owner': owner, 'app_label': app_label, 'model': model, 'can_act': can_setup,
         'currency': getattr(owner, 'budget_currency', ''),
     })
 
@@ -403,5 +405,101 @@ def pool_create(request):
             return redirect('funds:pool')
     return render(request, 'funds/pool_create.html', {
         'choices': choices, 'currencies': allowed, 'enabled': getattr(settings, 'FUNDS_INBOUND_ENABLED', False),
-        'posted': request.POST,
+        'posted': request.POST or {'event': request.GET.get('event', '')},
     })
+
+
+# ---- the set-up wizard ----------------------------------------------------------------------
+
+def _setup_events():
+    """Events the host says funding can be set up for, each with a key that names it in the address."""
+    path = getattr(settings, 'FUNDS_EVENTS', '')
+    if not path:
+        return []
+    from django.utils.module_loading import import_string
+    items = []
+    for item in import_string(path)():
+        owner = item['owner']
+        meta = owner._meta
+        items.append({
+            'owner': owner, 'currency': (item.get('currency') or '').upper(), 'end': item.get('end'),
+            'budget': item.get('budget'), 'app_label': meta.app_label, 'model': meta.model_name,
+        })
+    return items
+
+
+@finance_required
+def setup_pick(request):
+    """Start of the wizard: choose the event."""
+    events = _setup_events()
+    for item in events:
+        account = lifecycle.open_account_for(item['owner'])
+        item['account'] = account
+        item['balance'] = account.balance if account else None
+    return render(request, 'funds/setup_pick.html', {'events': events})
+
+
+@finance_required
+def setup(request, app_label, model, pk):
+    """One event's funding set-up: main account, the event's account, funding. Each step does its real action."""
+    item = next((i for i in _setup_events()
+                 if (i['app_label'], i['model'], i['owner'].pk) == (app_label, model, pk)), None)
+    if item is None:
+        raise Http404
+    owner, currency = item['owner'], item['currency']
+    provider = setup_module.funding_provider()
+    here = redirect('funds:setup', app_label, model, pk)
+    if request.method == 'POST' and provider is not None:
+        action = request.POST.get('action')
+        try:
+            if action == 'main':
+                wanted = request.POST.get('external_id', '')
+                match = next((c for c in lifecycle.main_candidates(provider.provider_id) if c.external_id == wanted), None)
+                if match is not None and match.currency != currency:
+                    raise lifecycle.LifecycleError(f'This event is in {currency}, but that is a {match.currency} balance.')
+                account = lifecycle.set_main_account(provider.provider_id, wanted)
+                audit('funds.main_account_set', user=request.user, target=account.label, detail=f'{account.provider} {account.external_id}')
+                messages.success(request, f'{account.label} is now the main account.')
+            elif action == 'account':
+                if not setup_module.progress(owner, currency, provider.provider_id)['main']:
+                    raise lifecycle.LifecycleError(f'Set up the {currency} main account first.')
+                account = lifecycle.open_account(owner, provider_id=provider.provider_id, currency=currency)
+                audit('funds.account_opened', user=request.user, target=f'{app_label}.{model} {pk}', detail=account.label)
+                messages.success(request, f'Opened {account.label}.')
+            elif action == 'fund':
+                account = lifecycle.open_account_for(owner)
+                if account is None:
+                    raise lifecycle.LifecycleError('Open the event account first.')
+                try:
+                    amount = Decimal((request.POST.get('amount') or '').replace(',', ''))
+                except InvalidOperation:
+                    raise lifecycle.LifecycleError('Enter the amount as a number.') from None
+                lifecycle.fund_account(account, amount, moved_by_hand=bool(request.POST.get('moved_by_hand')),
+                                       movement_id=request.POST.get('movement_id', ''))
+                audit('funds.account_funded', user=request.user, target=account.label, detail=f'{amount} {account.currency}')
+                messages.success(request, f'Moved {amount} {account.currency} into {account.label}.')
+            else:
+                raise lifecycle.LifecycleError('Unknown step.')
+        except lifecycle.LifecycleError as exc:
+            messages.error(request, str(exc))
+        return here
+
+    context = {'item': item, 'provider': provider, 'can_move': False}
+    if provider is not None:
+        state = setup_module.progress(owner, currency, provider.provider_id,
+                                      skipped_funding=bool(request.GET.get('done')))
+        context.update(state)
+        context['can_move'] = provider.can('move')
+        if state['current'] == 'main':
+            try:
+                context['candidates'] = [
+                    c for c in lifecycle.main_candidates(provider.provider_id) if c.currency == currency]
+            except lifecycle.LifecycleError as exc:
+                context['candidates_error'] = str(exc)
+        if state['account']:
+            context['balance'] = state['account'].balance
+            context['donor_reference'] = _donor_reference(state['account'])
+            context['donation_accounts'] = _donation_accounts(state['account'])
+        else:
+            context['name_preview'] = lifecycle.jar_name(owner, currency)
+    return render(request, 'funds/setup.html', context)

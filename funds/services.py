@@ -46,7 +46,7 @@ def main_account_gaps():
         needed = set(FundAccount.objects.filter(
             kind=AccountKind.EVENT, provider=provider.provider_id, is_active=True,
         ).values_list('currency', flat=True))
-        how = 'Set it up on the Main accounts tab of the Funding page.'
+        how = 'Set it up with "Set up event funding" on the Funding page, or on the Main accounts tab.'
         for currency in sorted(needed - mains):
             gaps.append(
                 f'There is no main {currency} account for {provider.label}, so event accounts in {currency} '

@@ -11,15 +11,7 @@
   <p>This event has no jar yet, so nothing is held or recorded for it.</p>
   <p class="text-sm opacity-60">A jar is created when the event is funded. Until then payouts come from the main balance.</p>
   {% if can_act %}
-  <form method="post" action="{% url 'funds:open_account' app_label model owner.pk %}" class="flex flex-wrap items-end gap-2 mt-2">
-    {% csrf_token %}
-    <label class="form-control"><span class="label-text text-xs">Provider</span>
-      <select name="provider" class="select select-bordered select-sm">{% for p in providers %}<option value="{{ p.provider_id }}">{{ p.label }}</option>{% endfor %}</select></label>
-    <label class="form-control"><span class="label-text text-xs">Currency</span>
-      <input name="currency" value="{{ currency }}" maxlength="3" class="input input-bordered input-sm w-24" required></label>
-    <button class="btn btn-primary btn-sm" {% if not providers %}disabled{% endif %}>Create the jar</button>
-  </form>
-  {% if not providers %}<p class="text-xs opacity-60">No configured provider can open accounts.</p>{% endif %}
+  <div class="mt-2"><a href="{% url 'funds:setup' app_label model owner.pk %}" class="btn btn-primary btn-sm">Set up funding for this event</a></div>
   {% endif %}
 </div></div>
 {% endblock %}
