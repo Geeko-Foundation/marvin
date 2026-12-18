@@ -118,6 +118,10 @@ class FundsProvider(ABC):
         """Every account the provider holds for us, main balances marked ``standard``."""
         raise NotSupported(f'{self.label or self.provider_id} does not support list_accounts.')
 
+    def receiving_details_for(self, external_id: str, currency: str) -> str:
+        """The details donors pay to for an account that already exists. Used to adopt a pool jar."""
+        raise NotSupported(f'{self.label or self.provider_id} does not support receive_payments for an existing account.')
+
     def create_account(
         self, label: str, currency: str, *, receives_payments: bool = False, idempotency_key: str = '',
     ) -> ProviderAccount:

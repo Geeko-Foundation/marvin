@@ -249,3 +249,58 @@ class PoolFormTests(TestCase):
         self.post()
         page = self.client.get(reverse('funds:pool'))
         self.assertEqual([s['currency'] for s in page.context['sections']], ['EUR'])
+
+
+class ListingBank(Bank):
+    capabilities = frozenset({'create_accounts', 'receive_payments', 'move', 'list_accounts'})
+
+    def __init__(self):
+        super().__init__()
+        self.listed, self.fetch_fails = [], False
+
+    def list_accounts(self):
+        return self.listed + list(self.created.values())
+
+    def receiving_details_for(self, external_id, currency):
+        if self.fetch_fails:
+            raise ProviderError('not enabled')
+        return f'IBAN: EXISTING {external_id}'
+
+
+@override_settings(FUNDS_INBOUND_ENABLED=True, FUNDS_POOL_SLOTS=3, FUNDS_WINDOW_DAYS=45,
+                   FUNDS_CLOSE_CHECKS=[], FUNDS_ACCOUNT_NAME='')
+class ExistingPoolJarTests(TestCase):
+    """A pool slot whose name the provider already holds is adopted, not opened a second time."""
+
+    def setUp(self):
+        registry.reset()
+        self.bank = ListingBank()
+        self.bank.listed.append(ProviderAccount('old', 'Pool EUR 01', 'EUR', Decimal('0')))
+        registry.register_provider(self.bank)
+        registry._loaded = True
+        self.addCleanup(registry.reset)
+
+    def open(self):
+        return pool._open_slot('EUR', 'fake')
+
+    def test_the_existing_jar_is_recorded_with_its_fetched_payment_details(self):
+        slot = self.open()
+        self.assertEqual((slot.external_id, slot.kind, slot.receiving_details),
+                         ('old', AccountKind.POOL, 'IBAN: EXISTING old'))
+        self.assertEqual(self.bank.created, {})
+
+    def test_without_details_it_is_refused_and_nothing_is_recorded(self):
+        self.bank.fetch_fails = True
+        with self.assertRaisesMessage(pool.PoolError, 'Nothing was opened'):
+            self.open()
+        self.assertEqual(FundAccount.objects.count(), 0)
+        self.assertEqual(self.bank.created, {})
+
+    def test_a_jar_already_recorded_here_is_not_taken_twice(self):
+        FundAccount.objects.create(label='x', kind=AccountKind.EVENT, currency='EUR', provider='fake', external_id='old')
+        with self.assertRaisesMessage(pool.PoolError, 'already recorded'):
+            self.open()
+
+    def test_no_match_opens_a_new_jar_as_before(self):
+        self.bank.listed.clear()
+        self.assertEqual(self.open().external_id, 'p1')

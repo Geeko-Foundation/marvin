@@ -137,6 +137,9 @@ class WiseFundsProvider(FundsProvider):
             details = self.order_receiving_details(str(data['id']), currency)
         return self._account(data, receiving_details=details)
 
+    def receiving_details_for(self, external_id, currency):
+        return self.order_receiving_details(str(external_id), currency)
+
     def order_receiving_details(self, balance_id: str, currency: str) -> str:
         """
         Ask Wise for account details that pay into one jar, and return them as text.

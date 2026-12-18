@@ -28,7 +28,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from funds import alerts, lifecycle, registry
-from funds.base import ProviderError
+from funds.base import NotSupported, ProviderError
 from funds.models import AccountKind, FundAccount, InboundAssignment, PoolWaiting
 
 
@@ -77,11 +77,42 @@ def _pool_provider(provider_id: str = ''):
     raise PoolError('No configured provider can open accounts that receive payments.')
 
 
+def _existing_pool_jar(provider, label: str, currency: str):
+    """
+    Adopt the provider's own jar of this name instead of opening a second, or None if there is none.
+
+    The jar's payment details are fetched for it; without them it cannot be a pool slot, so it is
+    refused rather than recorded half-usable. One already recorded here is refused too.
+    """
+    try:
+        found = lifecycle._existing_jar(provider, label, currency)
+    except lifecycle.LifecycleError as exc:
+        raise PoolError(str(exc)) from exc
+    if found is None:
+        return None
+    if FundAccount.objects.filter(provider=provider.provider_id, external_id=found.external_id).exists():
+        raise PoolError(f'The account called {label} at {provider.label} is already recorded here for something else.')
+    details = found.receiving_details
+    if not details:
+        try:
+            details = provider.receiving_details_for(found.external_id, currency)
+        except (NotSupported, ProviderError) as exc:
+            raise PoolError(f'{provider.label} already has an account called {label}, but its payment details '
+                            f'could not be fetched ({exc}). Nothing was opened.') from exc
+    return FundAccount.objects.create(
+        label=label, kind=AccountKind.POOL, currency=currency, provider=provider.provider_id,
+        external_id=found.external_id, receiving_details=details,
+    )
+
+
 def _open_slot(currency: str, provider_id: str) -> FundAccount:
     provider = _pool_provider(provider_id)
     existing = FundAccount.objects.filter(kind=AccountKind.POOL, provider=provider.provider_id, currency=currency).count()
     number = existing + 1
     label = f'Pool {currency} {number:02d}'
+    present = _existing_pool_jar(provider, label, currency)
+    if present is not None:
+        return present
     try:
         # The same key always returns the same account, so a retry after a failure cannot open a second.
         made = provider.create_account(
