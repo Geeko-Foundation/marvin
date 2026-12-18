@@ -49,9 +49,9 @@ def pending() -> list[LedgerEntry]:
     return [
         e for e in (
             LedgerEntry.objects
-            .filter(direction=Direction.IN, status=EntryStatus.MATCHED, earmarked_to__isnull=False,
+            .filter(direction=Direction.IN, status=EntryStatus.MATCHED, allocated_to__isnull=False,
                     account__kind__in=SWEEPABLE_KINDS, reversals__isnull=True)
-            .select_related('account', 'earmarked_to').order_by('occurred_at', 'pk')
+            .select_related('account', 'allocated_to').order_by('occurred_at', 'pk')
         )
         if movement_id_for(e) not in done
     ]
@@ -93,7 +93,7 @@ def _record_conversion(entry, target, conversion, movement_id):
 
 def sweep_entry(entry: LedgerEntry) -> bool:
     """Sweep one matched credit. Returns False if it was already swept. Raises SweepError on failure."""
-    source, target = entry.account, entry.earmarked_to
+    source, target = entry.account, entry.allocated_to
     movement_id = movement_id_for(entry)
     if LedgerEntry.objects.filter(movement_id=movement_id).exists():
         return False
@@ -148,7 +148,7 @@ def sweep_pending(*, dry_run: bool = False) -> SweepReport:
             report.failed.append((entry, str(exc)))
             alerts.alert(
                 'Donation not swept',
-                f'{entry.amount} {entry.currency} for {entry.earmarked_to.label} is still in '
+                f'{entry.amount} {entry.currency} for {entry.allocated_to.label} is still in '
                 f'{entry.account.label}: {exc}.',
             )
     return report

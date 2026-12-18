@@ -78,7 +78,7 @@ onboarding steps when ordering an IBAN.
 - [x] ~~**T3: Models.**~~ `FundAccount` (provider, external id, currency, kind: event, pool, shared intake,
   suspense, main; status). `LedgerEntry`, append-only: direction, amount, currency, provider and
   external id (unique together, so repeats are harmless), `occurred_at`, source (webhook, statement,
-  manual), how it was matched, the event it is earmarked to, a paired-movement id, and `reversal_of`.
+  manual), how it was matched, the event it is allocated to, a paired-movement id, and `reversal_of`.
   `InboundAssignment` (pool jar, event, from, until, quarantine until). Payer fields with an expiry.
   - *Suggestion:* forbid updates and deletes in `save()` and in the admin; corrections are new rows.
     Money as `Decimal` with currency on every row. Keep payer name and reference apart from the
@@ -168,7 +168,7 @@ onboarding steps when ordering an IBAN.
     inside other text. A pool account matches only inside an `InboundAssignment` window and with a
     reference naming that same event; shared intake needs exactly one valid code naming an event
     with an open account; anything else is held with a reason. The matched rule is on the ledger row
-    (`matched_by`) and the event account in the new `LedgerEntry.earmarked_to` (migration 0003). The
+    (`matched_by`) and the event account in the new `LedgerEntry.allocated_to` (migrations 0003, renamed in 0004). The
     account page shows finance the reference to give donors. Limit: `funds` does not know when an
     event ended, so for shared intake the 45-day donation window is not enforced; closing the
     event's account (T6) is the cut-off. Only active when `FUNDS_INBOUND_ENABLED`.
@@ -203,7 +203,7 @@ onboarding steps when ordering an IBAN.
     as a record finance can read.
 
 - [ ] **T12: Returns and reversals.** A payment that comes back is a new ledger row against the same
-  earmark, linked by `reversal_of`.
+  allocation, linked by `reversal_of`.
   - *Suggestion:* mirror `PayableAdapter.on_payment_returned`; test inbound and outbound returns.
 
 ### Connecting to the rest of Marvin

@@ -61,7 +61,7 @@ def record(payments: list[IncomingPayment]) -> list[LedgerEntry]:
                     description=f'Received from {payment.payer_name}' if payment.payer_name else 'Received',
                     status=EntryStatus.MATCHED if matched else EntryStatus.HELD, source=payment.source,
                     matched_by=decision.rule if matched else (decision.reason if decision else UNMATCHED),
-                    earmarked_to=decision.event_account if matched else None,
+                    allocated_to=decision.event_account if matched else None,
                     provider=payment.provider, external_id=payment.external_id, occurred_at=payment.occurred_at,
                     payer_name=payment.payer_name, payer_reference=payment.payer_reference,
                 ))

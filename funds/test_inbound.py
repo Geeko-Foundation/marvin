@@ -153,11 +153,11 @@ class MatchingTests(Base):
 
 @override_settings(FUNDS_INBOUND_ENABLED=True, FUNDS_SWEEP_RUN_LIMIT={})
 class IngestMatchingTests(Base):
-    def test_a_matched_payment_is_earmarked_and_a_bad_one_is_held(self):
+    def test_a_matched_payment_is_allocated_and_a_bad_one_is_held(self):
         ingest.record([self.pay(self.shared, self.ref(self.event), ext='a'), self.pay(self.shared, '', ext='b')])
         a, b = LedgerEntry.objects.get(external_id='a'), LedgerEntry.objects.get(external_id='b')
-        self.assertEqual((a.status, a.earmarked_to, a.matched_by), (EntryStatus.MATCHED, self.jar, 'Reference on shared intake'))
-        self.assertEqual((b.status, b.earmarked_to), (EntryStatus.HELD, None))
+        self.assertEqual((a.status, a.allocated_to, a.matched_by), (EntryStatus.MATCHED, self.jar, 'Reference on shared intake'))
+        self.assertEqual((b.status, b.allocated_to), (EntryStatus.HELD, None))
         self.assertIn('No valid event reference', b.matched_by)
 
     def test_a_repeated_payment_is_recorded_once(self):
@@ -170,7 +170,7 @@ class IngestMatchingTests(Base):
     def test_nothing_is_matched_while_inbound_is_off(self):
         ingest.record([self.pay(self.shared, self.ref(self.event))])
         entry = LedgerEntry.objects.get()
-        self.assertEqual((entry.status, entry.earmarked_to), (EntryStatus.HELD, None))
+        self.assertEqual((entry.status, entry.allocated_to), (EntryStatus.HELD, None))
 
 
 @override_settings(FUNDS_INBOUND_ENABLED=True, FUNDS_SWEEP_RUN_LIMIT={})
