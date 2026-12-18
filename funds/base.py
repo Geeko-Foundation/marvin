@@ -24,7 +24,7 @@ class NotSupported(ProviderError):
 
 @dataclass(frozen=True)
 class ProviderAccount:
-    """What the provider says about one account (a jar, a balance, a sub-account)."""
+    """What the provider says about one account (a Wise jar, a balance, a sub-account)."""
 
     external_id: str
     label: str
@@ -35,7 +35,7 @@ class ProviderAccount:
     usable: bool = True
     # Free text for the screens, for example the account details donors should pay to.
     receiving_details: str = ''
-    # True for the provider's own main balance (one per currency), as opposed to a jar we opened.
+    # True for the provider's own main balance (one per currency), as opposed to an account we opened.
     standard: bool = False
 
 
@@ -95,7 +95,7 @@ class FundsProvider(ABC):
     provider_id: str = ''
     label: str = ''
     # What this provider can do. Anything not listed raises NotSupported.
-    #   create_accounts  open a new account or jar
+    #   create_accounts  open a new account
     #   receive_payments give an account details that donors can pay into
     #   move             move money between accounts, idempotently
     #   statements       list incoming payments since a time
@@ -119,7 +119,7 @@ class FundsProvider(ABC):
         raise NotSupported(f'{self.label or self.provider_id} does not support list_accounts.')
 
     def receiving_details_for(self, external_id: str, currency: str) -> str:
-        """The details donors pay to for an account that already exists. Used to adopt a pool jar."""
+        """The details donors pay to for an account that already exists. Used to adopt a pool account."""
         raise NotSupported(f'{self.label or self.provider_id} does not support receive_payments for an existing account.')
 
     def create_account(

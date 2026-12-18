@@ -238,9 +238,9 @@ class EventCardTests(TestCase):
         self.assertIn('250.00 EUR', html)
         self.assertIn(reverse('funds:owner', args=['tsp', 'event', self.event.pk]), html)
 
-    def test_card_says_no_jar_yet(self):
+    def test_card_says_no_event_account_yet(self):
         self.client.force_login(make_user('fin', GROUP_FINANCE))
-        self.assertContains(self.client.get(reverse('event_list')), 'no jar yet')
+        self.assertContains(self.client.get(reverse('event_list')), 'no event account yet')
 
     def test_requesters_see_nothing_about_funds(self):
         self.jar()
@@ -250,10 +250,10 @@ class EventCardTests(TestCase):
         if response.status_code == 200:  # an unfinished requester is sent to onboarding instead
             self.assertNotContains(response, 'In the jar')
 
-    def test_owner_link_goes_to_the_jar_or_explains_there_is_none(self):
+    def test_owner_link_goes_to_the_event_account_or_explains_there_is_none(self):
         self.client.force_login(make_user('fin', GROUP_FINANCE))
         url = reverse('funds:owner', args=['tsp', 'event', self.event.pk])
-        self.assertContains(self.client.get(url), 'no jar yet')
+        self.assertContains(self.client.get(url), 'no event account yet')
         jar = self.jar()
         self.assertRedirects(self.client.get(url), reverse('funds:account', args=[jar.pk]))
 

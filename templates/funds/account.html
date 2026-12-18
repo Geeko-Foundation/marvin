@@ -55,7 +55,7 @@
     {% if budget %}<label class="label cursor-pointer gap-2 text-xs"><input type="checkbox" name="over_budget_ok" class="checkbox checkbox-xs"> Fund even though it is over budget</label>{% endif %}
     <button class="btn btn-primary btn-sm">Fund</button>
   </form>
-  <form method="post" action="{% url 'funds:close' account.pk %}" class="mt-2" onsubmit="return confirm('Sweep what is left back to the main balance and close this jar?')">
+  <form method="post" action="{% url 'funds:close' account.pk %}" class="mt-2" onsubmit="return confirm('Sweep what is left back to the main balance and close this event account?')">
     {% csrf_token %}
     {% if not can_move %}<label class="label cursor-pointer justify-start gap-2 text-xs"><input type="checkbox" name="moved_by_hand" class="checkbox checkbox-xs"> I moved the rest back at the bank</label>{% endif %}
     <button class="btn btn-outline btn-sm">Close and sweep back</button>

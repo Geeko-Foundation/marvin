@@ -213,7 +213,7 @@ Settings (`marvin/settings.py`): `FUNDS_PROVIDERS`, `FUNDS_INBOUND_ENABLED` (mat
 
 Commands (all safe to repeat): `funds_event open|fund|close`, `funds_main <provider> [--use ID]`, `funds_pool assign|process`, `funds_sweep [--dry-run]`, `funds_reconcile [--if-due]`, `funds_sync` (manual statement file). `marvin-housekeeping.service` runs `funds_reconcile --if-due` and `funds_pool process` hourly.
 
-Wise-only behaviour lives in `payments/gateways/wise_funds.py`. Several Wise calls here (account details for a jar, converting between balances with a personal token, statements) are **not yet proven against Wise**; run `funds_sweep --dry-run` and a small supervised transfer first. `todo/event-funds-and-inbound-payments.md` has the detail.
+Wise-only behaviour lives in `payments/gateways/wise_funds.py`. Several Wise calls here (account details for an event account, converting between balances with a personal token, statements) are **not yet proven against Wise**; run `funds_sweep --dry-run` and a small supervised transfer first. `todo/event-funds-and-inbound-payments.md` has the detail.
 
 ## Push notifications
 

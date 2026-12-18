@@ -1,8 +1,8 @@
 """
-Wise as a funds provider: event jars, receiving account details, movements and incoming payments.
+Wise as a funds provider: event accounts (Wise calls them jars), receiving account details, movements and incoming payments.
 
-A jar is a Wise ``SAVINGS`` balance (a STANDARD balance is one per currency, so event jars cannot
-be standard ones). Money in a jar can be moved through the API only while its ``investmentState``
+An event account is a Wise ``SAVINGS`` balance (Wise calls it a jar) (a STANDARD balance is one per currency, so event accounts cannot
+be standard ones). Money in an event account can be moved through the API only while its ``investmentState``
 is ``NOT_INVESTED``, so this provider refuses anything else.
 
 Checked against https://docs.wise.com/api-reference and run against the Wise sandbox on 2026-12-15
@@ -131,7 +131,7 @@ class WiseFundsProvider(FundsProvider):
             extra_headers={'X-idempotence-uuid': _idempotence_uuid(key)},
         )
         if not isinstance(data, dict) or 'id' not in data:
-            raise ProviderError('Wise did not return the new jar.')
+            raise ProviderError('Wise did not return the new account.')
         details = ''
         if receives_payments:
             details = self.order_receiving_details(str(data['id']), currency)
@@ -142,7 +142,7 @@ class WiseFundsProvider(FundsProvider):
 
     def order_receiving_details(self, balance_id: str, currency: str) -> str:
         """
-        Ask Wise for account details that pay into one jar, and return them as text.
+        Ask Wise for account details that pay into one account, and return them as text.
 
         Uses ``bank-details`` with ``targetAccountId``, the only documented call that targets a
         specific balance. Wise support has to enable it, and it needs a user token, not a personal
@@ -153,7 +153,7 @@ class WiseFundsProvider(FundsProvider):
         except ProviderError as exc:
             raise ProviderError(
                 f'Wise would not issue account details for balance {balance_id} ({exc}). '
-                'This call must be enabled by Wise support and may not accept a savings jar.',
+                'This call must be enabled by Wise support and may not accept a savings balance.',
             ) from exc
         if not isinstance(data, dict):
             raise ProviderError('Wise returned no account details.')
@@ -198,7 +198,7 @@ class WiseFundsProvider(FundsProvider):
 
     def convert(self, source_id, target_id, amount, source_currency, target_currency, *, idempotency_key):
         """
-        Convert between two of our jars: a quote with ``payOut: BALANCE``, then a balance movement.
+        Convert between two of our accounts: a quote with ``payOut: BALANCE``, then a balance movement.
 
         Wise's docs list the quote call for a user token only, so a personal token may be refused;
         that is reported as a ProviderError and the sweep leaves the money where it is. Unproven
@@ -334,7 +334,7 @@ class WiseFundsProvider(FundsProvider):
 
         Empty when the event is not one we act on. A notification is only a prompt to look. The
         payment is read back from Wise, so a replayed or forged one cannot create money. A refresh
-        of ``'*'`` means every jar this provider holds.
+        of ``'*'`` means every account this provider holds.
         """
         kind = event.get('event_type')
         data = event.get('data') or {}

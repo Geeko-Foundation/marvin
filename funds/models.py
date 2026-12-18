@@ -28,7 +28,7 @@ class AccountKind(models.TextChoices):
 
 
 class FundAccount(models.Model):
-    """One place money is held: an event's jar, a pool slot, suspense, or the main balance."""
+    """One place money is held: an event's account, a pool slot, suspense, or the main balance."""
 
     label = models.CharField(max_length=200)
     kind = models.CharField(max_length=20, choices=AccountKind.choices)

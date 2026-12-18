@@ -18,7 +18,7 @@ def funds_setup_warnings(context):
 @register.inclusion_tag('funds/_event_summary.html', takes_context=True)
 def event_funds(context, event):
     """
-    A small funds block for an event card: what its jar holds, and a link to its funds page.
+    A small funds block for an event card: what its event account holds, and a link to its funds page.
 
     Shown only to finance and the committee, so a host template can include it without
     checking roles itself.

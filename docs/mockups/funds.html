@@ -66,14 +66,14 @@
 
     <div class="stats shadow mt" style="display:flex; flex-wrap:wrap; width:100%">
       <div class="stat"><div class="stat-title">Main balance</div><div class="stat-value">€ 41,260</div><div class="stat-desc">available to fund events</div></div>
-      <div class="stat"><div class="stat-title">Held in event jars</div><div class="stat-value">€ 18,904</div><div class="stat-desc">across 6 open events, in EUR value</div></div>
+      <div class="stat"><div class="stat-title">Held in event accounts</div><div class="stat-value">€ 18,904</div><div class="stat-desc">across 6 open events, in EUR value</div></div>
       <div class="stat"><div class="stat-title">In suspense</div><div class="stat-value text-error">€ 2,150</div><div class="stat-desc">3 payments, not yet assigned</div></div>
       <div class="stat"><div class="stat-title">Weekly check</div><div class="stat-value" style="font-size:1.5rem"><span class="badge badge-warning">1 difference</span></div><div class="stat-desc">ran Sun 13 Dec</div></div>
     </div>
 
     <div class="card bg-base-100 shadow mt">
       <div class="pad row">
-        <h2 class="text-lg font-semibold grow">Event jars</h2>
+        <h2 class="text-lg font-semibold grow">Event accounts</h2>
         <input class="input input-bordered input-sm" placeholder="Filter events">
         <select class="select select-bordered select-sm"><option>Open events</option><option>All</option><option>Closed (sweep pending)</option></select>
       </div>
@@ -103,12 +103,12 @@
       <div class="card bg-base-100 shadow"><div class="pad">
         <div class="row"><h2 class="text-lg font-semibold grow">Funded versus needed</h2>
           <button class="btn btn-primary btn-sm">Fund this event</button></div>
-        <p class="text-3xl font-bold mt">€ 7,420.00 <span class="text-base font-normal muted">in the event jar</span></p>
+        <p class="text-3xl font-bold mt">€ 7,420.00 <span class="text-base font-normal muted">in the event account</span></p>
         <div class="bar mt" role="img" aria-label="Paid out 3,200, approved but unpaid 5,900, shortfall 1,680 of 9,100 approved">
           <i class="b-paid" style="width:35%"></i><i class="b-appr" style="width:30%"></i><i class="b-free" style="width:20%"></i>
         </div>
         <div class="legend"><span class="l-paid">Paid out € 3,200</span><span class="l-appr">Approved, unpaid € 5,900</span><span class="l-free">Free € 320</span></div>
-        <div class="alert alert-warning mt"><span>Approved requests exceed the jar by <b>€ 1,680</b>. Fund it or reduce approvals.</span></div>
+        <div class="alert alert-warning mt"><span>Approved requests exceed the account by <b>€ 1,680</b>. Fund it or reduce approvals.</span></div>
       </div></div>
 
       <div class="card bg-base-100 shadow"><div class="pad">
@@ -172,7 +172,7 @@
           <select class="select select-bordered"><option>EVT0042 openSUSE Conference</option><option>EVT0041 Summit Lisbon</option></select></label>
         <label class="form-control mt"><span class="label-text">Note (required, kept in the ledger)</span>
           <textarea class="textarea textarea-bordered" rows="2">Donor confirmed by email 14 Dec</textarea></label>
-        <div class="alert mt text-sm"><span>This will record: <b>+ 1,200.00 EUR</b> to EVT0042 jar, matched by "manual assignment" by you, today.</span></div>
+        <div class="alert mt text-sm"><span>This will record: <b>+ 1,200.00 EUR</b> to EVT0042 event account, matched by "manual assignment" by you, today.</span></div>
         <div class="modal-action"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" data-close>Assign</button></div>
       </div>
       <form method="dialog" class="modal-backdrop"><button>close</button></form>
@@ -227,9 +227,9 @@
       <div class="card bg-base-100 shadow"><div class="pad">
         <h2 class="text-lg font-semibold">Checks in this run</h2>
         <ul class="text-sm" style="display:grid;gap:.4rem;margin-top:.5rem">
-          <li><span class="badge badge-success badge-sm">✓</span> Pool jars are at zero</li>
-          <li><span class="badge badge-success badge-sm">✓</span> No jar is invested</li>
-          <li><span class="badge badge-error badge-sm">✗</span> Jars + main balance equal the account total (differs by 12.40 EUR)</li>
+          <li><span class="badge badge-success badge-sm">✓</span> Pool accounts are at zero</li>
+          <li><span class="badge badge-success badge-sm">✓</span> No account is invested</li>
+          <li><span class="badge badge-error badge-sm">✗</span> Event accounts + main balance equal the account total (differs by 12.40 EUR)</li>
         </ul>
       </div></div>
     </div>

@@ -11,7 +11,7 @@ from funds.models import FundAccount
 
 class Command(BaseCommand):
     help = (
-        'funds_event open|fund|close <app.model> <pk>. open creates the jar; fund moves money in '
+        'funds_event open|fund|close <app.model> <pk>. open creates the event account; fund moves money in '
         'from the main balance; close refuses while payments are open, then sweeps back what is left.'
     )
 
@@ -21,7 +21,7 @@ class Command(BaseCommand):
         parser.add_argument('pk', type=int)
         parser.add_argument('--provider', help='Provider id (open only).')
         parser.add_argument('--currency', help='Three-letter currency (open only).')
-        parser.add_argument('--name', default='', help='Jar name (open only); default "EVT0042 <event>".')
+        parser.add_argument('--name', default='', help='Account name (open only); default "EVT0042 <event>".')
         parser.add_argument('--amount', help='Amount to move in (fund only).')
         parser.add_argument('--moved-by-hand', action='store_true',
                             help='The provider cannot move money; it was moved at the bank, record it.')

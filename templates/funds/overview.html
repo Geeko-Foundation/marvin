@@ -28,7 +28,7 @@
     {% for currency, amount in main_totals %}<div class="stat-value text-2xl">{{ amount|floatformat:"2g" }} {{ currency }}</div>{% empty %}<div class="stat-value text-2xl opacity-40">None set up</div>{% endfor %}
   </div>
   <div class="stat">
-    <div class="stat-title">Held in event jars</div>
+    <div class="stat-title">Held in event accounts</div>
     {% for currency, amount in jar_totals %}<div class="stat-value text-2xl">{{ amount|floatformat:"2g" }} {{ currency }}</div>{% empty %}<div class="stat-value text-2xl opacity-40">0</div>{% endfor %}
     <div class="stat-desc">{{ open_accounts|length }} open event{{ open_accounts|length|pluralize }}</div>
   </div>
@@ -50,7 +50,7 @@
 
 <div class="card bg-base-100 shadow-sm">
   <div class="card-body p-0">
-    <h2 class="text-lg font-semibold p-4 pb-0">Event jars</h2>
+    <h2 class="text-lg font-semibold p-4 pb-0">Event accounts</h2>
     {% if accounts %}
     <div class="overflow-x-auto">
       <table class="table table-zebra">
@@ -71,7 +71,7 @@
       </table>
     </div>
     {% else %}
-    <p class="p-4 opacity-60">No event has a jar yet. They appear here once an event is funded.</p>
+    <p class="p-4 opacity-60">No event has an event account yet. They appear here once an event is funded.</p>
     {% endif %}
   </div>
 </div>

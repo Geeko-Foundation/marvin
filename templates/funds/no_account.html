@@ -8,8 +8,8 @@
 <div class="breadcrumbs text-sm mb-2"><ul><li><a href="{% url 'funds:overview' %}">Funding</a></li><li>{{ owner }}</li></ul></div>
 <h1 class="text-2xl font-bold mb-4">{{ owner }}</h1>
 <div class="card bg-base-100 shadow-sm"><div class="card-body">
-  <p>This event has no jar yet, so nothing is held or recorded for it.</p>
-  <p class="text-sm opacity-60">A jar is created when the event is funded. Until then payouts come from the main balance.</p>
+  <p>This event has no event account yet, so nothing is held or recorded for it.</p>
+  <p class="text-sm opacity-60">An event account is created when the event is funded. Until then payouts come from the main balance.</p>
   {% if can_act %}
   <div class="mt-2"><a href="{% url 'funds:setup' app_label model owner.pk %}" class="btn btn-primary btn-sm">Set up funding for this event</a></div>
   {% endif %}

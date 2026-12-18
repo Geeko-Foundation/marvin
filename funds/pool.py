@@ -79,9 +79,9 @@ def _pool_provider(provider_id: str = ''):
 
 def _existing_pool_jar(provider, label: str, currency: str):
     """
-    Adopt the provider's own jar of this name instead of opening a second, or None if there is none.
+    Adopt the provider's own account of this name instead of opening a second, or None if there is none.
 
-    The jar's payment details are fetched for it; without them it cannot be a pool slot, so it is
+    The account's payment details are fetched for it; without them it cannot be a pool slot, so it is
     refused rather than recorded half-usable. One already recorded here is refused too.
     """
     try:
