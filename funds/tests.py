@@ -164,9 +164,27 @@ class ScreenTests(TestCase):
         self.assertEqual([s['state'] for s in eur['slots']], ['used', 'quarantine', 'free'])
         self.assertEqual(eur['counts'], {'used': 1, 'quarantine': 1, 'holding': 0, 'free': 8})
 
-    def test_pool_shows_only_inbound_currencies(self):
+    def test_pool_shows_only_currencies_that_have_a_pool_and_are_inbound(self):
+        page = self.client.get(reverse('funds:pool'))
+        self.assertEqual(page.context['sections'], [])
+        self.assertContains(page, 'There are no inbound accounts yet')
+        FundAccount.objects.create(label='Pool GBP 1', kind=AccountKind.POOL, currency='GBP')
+        FundAccount.objects.create(label='Pool CHF 1', kind=AccountKind.POOL, currency='CHF')
         currencies = [s['currency'] for s in self.client.get(reverse('funds:pool')).context['sections']]
-        self.assertEqual(currencies, ['EUR', 'GBP', 'USD'])
+        self.assertEqual(currencies, ['GBP'])
+
+    def test_the_pool_tab_appears_only_once_a_pool_exists(self):
+        tab = f'href="{reverse("funds:pool")}"'
+        self.assertNotContains(self.client.get(reverse('funds:overview')), tab)
+        FundAccount.objects.create(label='Pool EUR 1', kind=AccountKind.POOL, currency='EUR')
+        self.assertContains(self.client.get(reverse('funds:overview')), tab)
+
+    def test_the_pool_tab_appears_for_an_event_that_is_waiting(self):
+        from funds.models import PoolWaiting
+        now = timezone.now()
+        PoolWaiting.objects.create(owner_type=ContentType.objects.get_for_model(User), owner_id=1,
+                                   owner_label='X', currency='EUR', valid_from=now, valid_until=now + timedelta(days=5))
+        self.assertContains(self.client.get(reverse('funds:overview')), f'href="{reverse("funds:pool")}"')
 
     def test_reconciliation_flags_difference(self):
         run = ReconciliationRun.objects.create(ran_at=timezone.now())

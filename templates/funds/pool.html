@@ -7,6 +7,13 @@
 <p class="text-sm opacity-60 mb-4">Reusable account details for events that take donations. {{ pool_slots }} slots per currency. A slot is created only when events overlap and none is free.</p>
 {% include "funds/_tabs.html" with current="pool" %}
 
+{% if not sections and not waiting %}
+<div class="card bg-base-100 shadow-sm"><div class="card-body">
+  <p>There are no inbound accounts yet.</p>
+  <p class="text-sm opacity-60">One is opened the first time an event needs account details for donations, and only when none is free.</p>
+</div></div>
+{% endif %}
+
 {% for section in sections %}
 <div class="card bg-base-100 shadow-sm mb-4">
   <div class="card-body">

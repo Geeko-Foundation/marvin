@@ -43,8 +43,18 @@ def funds_required(view_func):
             raise PermissionDenied
         # Every tab shows how many payments are held, so count them once per visit.
         request.funds_held_count = _held_entries().count()
+        # The pool tab only appears once there is a pool to look at.
+        request.funds_has_pool = _has_pool()
         return view_func(request, *args, **kwargs)
     return login_required(wrapper)
+
+
+def _has_pool():
+    """Whether any inbound pool account exists, or an event is waiting for one."""
+    return (
+        FundAccount.objects.filter(kind=AccountKind.POOL, is_active=True).exists()
+        or PoolWaiting.objects.exists()
+    )
 
 
 def _held_entries():
@@ -196,6 +206,8 @@ def pool(request):
 
     sections = []
     for currency in INBOUND_CURRENCIES:
+        if not by_currency.get(currency):
+            continue   # no pool in this currency yet, so there is nothing to show
         slots = []
         for account in sorted(by_currency.get(currency, []), key=lambda a: a.label):
             state, assignment = _slot_state(account, now)
