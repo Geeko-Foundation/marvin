@@ -21,7 +21,7 @@ class AppendOnlyError(Exception):
 
 class AccountKind(models.TextChoices):
     EVENT = 'event', 'Event'
-    POOL = 'pool', 'Inbound pool'
+    POOL = 'pool', 'Funding pool'
     SHARED_INTAKE = 'shared_intake', 'Shared intake'
     SUSPENSE = 'suspense', 'Suspense'
     MAIN = 'main', 'Main'

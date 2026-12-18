@@ -15,5 +15,6 @@ urlpatterns = [
     path('main-accounts/set/', views.set_main, name='set_main'),
     path('suspense/', views.suspense, name='suspense'),
     path('pool/', views.pool, name='pool'),
+    path('pool/new/', views.pool_create, name='pool_create'),
     path('reconciliation/', views.reconciliation, name='reconciliation'),
 ]

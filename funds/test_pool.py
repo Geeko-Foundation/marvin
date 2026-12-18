@@ -177,3 +177,75 @@ class PoolTests(TestCase):
         self.assertContains(page, 'IBAN: XX00 TEST')
         self.assertContains(page, f'EVT{owner.pk:04d}-')
         self.assertEqual(self.client.get(reverse('funds:pool')).status_code, 200)
+
+
+def candidate_events():
+    from datetime import date
+    return [{'owner': User.objects.get(username='gala'), 'end': date(2030, 6, 30), 'currency': 'EUR'},
+            {'owner': User.objects.get(username='noacct'), 'end': date(2030, 6, 30), 'currency': 'EUR'}]
+
+
+@override_settings(FUNDS_INBOUND_ENABLED=True, FUNDS_POOL_SLOTS=2, FUNDS_CLOSE_CHECKS=[], FUNDS_ACCOUNT_NAME='',
+                   FUNDS_INBOUND_EVENTS=f'{__name__}.candidate_events')
+class PoolFormTests(TestCase):
+    def setUp(self):
+        registry.reset()
+        registry.register_provider(Bank())
+        registry._loaded = True
+        self.addCleanup(registry.reset)
+        self.ct = ContentType.objects.get_for_model(User)
+        self.gala = User.objects.create_user('gala', 'g@example.org', 'pw')
+        User.objects.create_user('noacct', 'n@example.org', 'pw')
+        FundAccount.objects.create(label='Gala', kind=AccountKind.EVENT, currency='EUR', provider='fake',
+                                   external_id='jg', owner_type=self.ct, owner_id=self.gala.pk)
+        self.finance = make_user('fin', GROUP_FINANCE)
+        self.key = f'auth.user:{self.gala.pk}'
+        self.url = reverse('funds:pool_create')
+
+    def post(self, **over):
+        data = {'event': self.key, 'currency': 'EUR', 'end': '2030-06-30', 'start': '2030-06-01', **over}
+        return self.client.post(self.url, data, follow=True)
+
+    def test_the_form_lists_only_events_with_an_open_account_and_prefills_their_dates(self):
+        self.client.force_login(self.finance)
+        page = self.client.get(self.url)
+        self.assertContains(page, 'gala')
+        self.assertNotContains(page, 'noacct')
+        self.assertContains(page, 'data-end="2030-06-30"')
+
+    def test_creating_a_pool_assigns_an_account_for_the_chosen_dates(self):
+        self.client.force_login(self.finance)
+        page = self.post()
+        a = InboundAssignment.objects.get()
+        self.assertEqual((a.owner_id, a.account.currency, a.account.kind), (self.gala.pk, 'EUR', AccountKind.POOL))
+        self.assertEqual(a.valid_until.date().isoformat(), '2030-06-30')
+        self.assertEqual(a.valid_from.date().isoformat(), '2030-06-01')
+        self.assertContains(page, 'now has Pool EUR 01')
+
+    def test_an_event_not_offered_cannot_be_chosen_by_hand(self):
+        self.client.force_login(self.finance)
+        other = User.objects.get(username='noacct')
+        page = self.post(event=f'auth.user:{other.pk}')
+        self.assertContains(page, 'Choose an event from the list')
+        self.assertFalse(InboundAssignment.objects.exists())
+
+    def test_bad_input_is_reported_and_creates_nothing(self):
+        self.client.force_login(self.finance)
+        for over, text in (({'currency': 'CHF'}, 'Choose one of'), ({'end': 'soon'}, 'year-month-day'),
+                           ({'end': '2030-05-01'}, 'end after')):
+            with self.subTest(over=over):
+                self.assertContains(self.post(**over), text)
+        self.assertFalse(InboundAssignment.objects.exists())
+
+    def test_switched_off_the_form_says_so_and_refuses(self):
+        self.client.force_login(self.finance)
+        with override_settings(FUNDS_INBOUND_ENABLED=False):
+            self.assertContains(self.client.get(self.url), 'switched off')
+            self.assertContains(self.post(), 'switched off')
+        self.assertFalse(InboundAssignment.objects.exists())
+
+    def test_the_pool_tab_then_lists_it(self):
+        self.client.force_login(self.finance)
+        self.post()
+        page = self.client.get(reverse('funds:pool'))
+        self.assertEqual([s['currency'] for s in page.context['sections']], ['EUR'])

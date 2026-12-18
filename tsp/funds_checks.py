@@ -2,8 +2,10 @@
 
 from django.utils.text import slugify
 
+from django.utils import timezone
+
 from payments.models import PaymentRecord
-from tsp.models import RequestState, SETTLED_PAYMENT_STATUSES, TravelRequest
+from tsp.models import Event, RequestState, SETTLED_PAYMENT_STATUSES, TravelRequest
 
 def account_name(event, currency: str) -> str:
     """``DE-EUR:opensuse-conference``: country, currency, then the event's name as a slug.
@@ -35,3 +37,9 @@ def open_payments(event) -> list[str]:
         if in_flight:
             reasons.append(f'{in_flight} payment(s) are still being sent')
     return reasons
+
+
+def inbound_events() -> list[dict]:
+    """Events that can still take donations (not yet over), with their last day and budget currency."""
+    events = Event.objects.filter(end_date__gte=timezone.localdate()).order_by('start_date', 'name')
+    return [{'owner': e, 'end': e.end_date, 'currency': e.budget_currency} for e in events]

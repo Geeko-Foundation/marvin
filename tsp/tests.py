@@ -1185,6 +1185,17 @@ class FundsCloseCheckTests(TestCase):
         self.assertEqual(form.cleaned_data.get('country'), 'DE')
         self.assertIn('country', EventForm({**base, 'country': 'DEU'}).errors)
 
+    def test_inbound_events_lists_events_that_are_not_over(self):
+        from tsp.funds_checks import inbound_events
+        past = Event.objects.create(name='Old', location='X', start_date=date(2020, 1, 1), end_date=date(2020, 1, 2))
+        self.event.end_date = timezone.localdate() + timedelta(days=30)
+        self.event.start_date = timezone.localdate()
+        self.event.save()
+        listed = inbound_events()
+        self.assertEqual([i['owner'] for i in listed], [self.event])
+        self.assertEqual(listed[0]['end'], self.event.end_date)
+        self.assertNotIn(past, [i['owner'] for i in listed])
+
     def test_nothing_open_means_no_blockers(self):
         self._request(RequestState.PAID)
         self._request(RequestState.REJECTED)

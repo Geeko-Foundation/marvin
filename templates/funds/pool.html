@@ -1,11 +1,15 @@
 {% extends "base.html" %}
 
-{% block title %}Inbound pool · Funding{% endblock %}
+{% block title %}Funding Pools · Funding{% endblock %}
 
 {% block content %}
 <h1 class="text-2xl font-bold mb-2">Funding</h1>
 <p class="text-sm opacity-60 mb-4">Reusable account details for events that take donations. {{ pool_slots }} slots per currency. A slot is created only when events overlap and none is free.</p>
 {% include "funds/_tabs.html" with current="pool" %}
+
+{% if can_act %}
+<div class="mb-4"><a href="{% url 'funds:pool_create' %}" class="btn btn-primary btn-sm">Create Inbound Funding Pool</a></div>
+{% endif %}
 
 {% if not sections and not waiting %}
 <div class="card bg-base-100 shadow-sm"><div class="card-body">

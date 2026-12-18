@@ -171,8 +171,12 @@ onboarding steps when ordering an IBAN.
     Wise issuing account details for a jar (`bank-details` with `targetAccountId`, which Wise
     support must enable and which needs a user token). You have been told a jar can have details;
     the sandbox could not show it. A refusal is reported and leaves nothing behind. Not built: ending
-    an assignment early, and a finance button for assigning (the host's events cannot be picked
-    from `funds`; use the command).
+    an assignment early.
+  - *Form added 2026-12-18:* the Funding Pools tab is always shown; finance gets a "Create Inbound
+    Funding Pool" button (`/funds/pool/new/`) with a form: event, currency, and the first and last
+    day of donations (prefilled from the event). The list of events comes from the host through
+    `FUNDS_INBOUND_EVENTS` (`tsp.funds_checks.inbound_events`: events not yet over), limited to
+    those with an open account; a submitted event is checked against that list, never trusted.
 
 - [x] ~~**T8: Matching.**~~ First the IBAN and the time window; then the reference must agree. For shared
   intake the reference is an event code such as `EVT0042-7`, with a check digit, matched ignoring

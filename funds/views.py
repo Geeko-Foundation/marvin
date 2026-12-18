@@ -43,19 +43,9 @@ def funds_required(view_func):
             raise PermissionDenied
         # Every tab shows how many payments are held, so count them once per visit.
         request.funds_held_count = _held_entries().count()
-        # The pool tab only appears once there is a pool to look at.
-        request.funds_has_pool = _has_pool()
         request.funds_is_finance = _is_finance(request.user)
         return view_func(request, *args, **kwargs)
     return login_required(wrapper)
-
-
-def _has_pool():
-    """Whether any inbound pool account exists, or an event is waiting for one."""
-    return (
-        FundAccount.objects.filter(kind=AccountKind.POOL, is_active=True).exists()
-        or PoolWaiting.objects.exists()
-    )
 
 
 def _held_entries():
@@ -223,6 +213,7 @@ def pool(request):
         })
     return render(request, 'funds/pool.html', {
         'sections': sections, 'pool_slots': POOL_SLOTS, 'waiting': PoolWaiting.objects.all(),
+        'can_act': _is_finance(request.user),
     })
 
 
@@ -352,3 +343,65 @@ def set_main(request):
         audit('funds.main_account_set', user=request.user, target=account.label, detail=f'{account.provider} {account.external_id}')
         messages.success(request, f'{account.label} is now the main account.')
     return redirect('funds:main_accounts')
+
+
+def _inbound_events():
+    """Events the host says may take donations, that already have an open account to sweep into."""
+    path = getattr(settings, 'FUNDS_INBOUND_EVENTS', '')
+    if not path:
+        return []
+    from django.utils.module_loading import import_string
+    choices = []
+    for item in import_string(path)():
+        owner = item['owner']
+        if lifecycle.open_account_for(owner) is None:
+            continue
+        meta = owner._meta
+        choices.append({
+            'key': f'{meta.app_label}.{meta.model_name}:{owner.pk}', 'owner': owner,
+            'end': item.get('end'), 'currency': (item.get('currency') or '').upper(),
+        })
+    return choices
+
+
+def _day_end(day):
+    from datetime import datetime, time, timezone as dt_timezone
+    return datetime.combine(day, time(23, 59, 59), tzinfo=dt_timezone.utc)
+
+
+@finance_required
+def pool_create(request):
+    """Create an inbound funding pool for an event: pick the event and its dates, then assign an account."""
+    from datetime import date
+    choices = _inbound_events()
+    allowed = pool_module.currencies()
+    if request.method == 'POST':
+        chosen = next((c for c in choices if c['key'] == request.POST.get('event')), None)
+        currency = (request.POST.get('currency') or '').upper()
+        try:
+            if chosen is None:
+                raise pool_module.PoolError('Choose an event from the list.')
+            if currency not in allowed:
+                raise pool_module.PoolError(f'Choose one of {", ".join(allowed)}.')
+            try:
+                end = date.fromisoformat(request.POST.get('end') or '')
+                start = date.fromisoformat(request.POST['start']) if request.POST.get('start') else None
+            except ValueError:
+                raise pool_module.PoolError('Enter the dates as year-month-day.') from None
+            result = pool_module.assign(
+                chosen['owner'], currency, valid_until=_day_end(end),
+                valid_from=_day_end(start).replace(hour=0, minute=0, second=0) if start else None,
+            )
+        except pool_module.PoolError as exc:
+            messages.error(request, str(exc))
+        else:
+            audit('funds.pool_created', user=request.user, target=str(chosen['owner']), detail=currency)
+            if isinstance(result, InboundAssignment):
+                messages.success(request, f'{result.owner_label} now has {result.account.label} until {end:%-d %b %Y}.')
+            else:
+                messages.warning(request, f'Every {currency} account is taken, so {result.owner_label} is waiting for one.')
+            return redirect('funds:pool')
+    return render(request, 'funds/pool_create.html', {
+        'choices': choices, 'currencies': allowed, 'enabled': getattr(settings, 'FUNDS_INBOUND_ENABLED', False),
+        'posted': request.POST,
+    })
