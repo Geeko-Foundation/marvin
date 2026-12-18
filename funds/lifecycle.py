@@ -232,6 +232,26 @@ def fund_account(account: FundAccount, amount: Decimal, *, moved_by_hand: bool =
                 movement_id=movement_id)
 
 
+def return_excess(account: FundAccount, *, moved_by_hand: bool = False, movement_id: str = '') -> Decimal:
+    """
+    Send back to the main account the money finance funded beyond the event's budget. Returns the
+    amount. Donations are never returned: only the excess funding caused, and never more than is held.
+    """
+    from funds import budget
+
+    if account.kind != AccountKind.EVENT or not account.is_active:
+        raise LifecycleError('Only an open event account can have excess returned.')
+    here = budget.position(account)
+    if here is None:
+        raise LifecycleError('This account has no budget to compare with.')
+    if here.funding_excess <= 0:
+        raise LifecycleError('Nothing to return: the account is not over its budget because of funding.')
+    main = main_account(account.provider, account.currency)
+    move(account, main, here.funding_excess, description='Excess over budget returned',
+         moved_by_hand=moved_by_hand, movement_id=movement_id)
+    return here.funding_excess
+
+
 def close_blockers(owner) -> list[str]:
     """Reasons the host gives for not closing yet. Empty when it can be closed."""
     reasons: list[str] = []

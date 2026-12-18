@@ -1176,6 +1176,14 @@ class FundsCloseCheckTests(TestCase):
         self.event.country = ''
         self.assertEqual(account_name(self.event, 'CHF'), 'XX-CHF:opensuse-conference-2027')
 
+    def test_event_budget_is_the_events_amount_and_currency_or_none(self):
+        from decimal import Decimal
+        from tsp.funds_checks import event_budget
+        self.event.budget, self.event.budget_currency = Decimal('2500.00'), 'GBP'
+        self.assertEqual(event_budget(self.event), (Decimal('2500.00'), 'GBP'))
+        self.event.budget = None
+        self.assertIsNone(event_budget(self.event))
+
     def test_event_form_uppercases_and_checks_the_country(self):
         from tsp.forms import EventForm
         base = {'name': 'E', 'location': 'X', 'start_date': '2027-01-01', 'end_date': '2027-01-02',

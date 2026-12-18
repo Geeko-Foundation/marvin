@@ -11,6 +11,7 @@ urlpatterns = [
     path('for/<str:app_label>/<str:model>/<int:pk>/open/', views.open_account, name='open_account'),
     path('accounts/<int:pk>/fund/', views.fund, name='fund'),
     path('accounts/<int:pk>/close/', views.close, name='close'),
+    path('accounts/<int:pk>/return-excess/', views.return_excess, name='return_excess'),
     path('main-accounts/', views.main_accounts, name='main_accounts'),
     path('main-accounts/set/', views.set_main, name='set_main'),
     path('setup/', views.setup_pick, name='setup_pick'),

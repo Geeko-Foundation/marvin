@@ -242,6 +242,13 @@ onboarding steps when ordering an IBAN.
     event is reopened; one recorded for something else is refused; two at the provider, or a listing
     that fails, stops it with nothing opened. Pool slots (`Pool EUR 01`) do the same, fetching the existing jar's payment details
     first (`receiving_details_for`; refused if they cannot be fetched).
+    *Budget:* `funds/budget.py` compares an event account with the budget the host names in
+    `FUNDS_EVENT_BUDGET` (`tsp.funds_checks.event_budget`, i.e. `Event.budget`; same currency only).
+    Money held is split into funded (net moved from the main account) and other (donations). Funding
+    that would take the balance past the budget (donations count) warns and needs the "Fund even
+    though it is over budget" tick, which is audited; the account page and overview show the budget;
+    over budget through donations is shown as good news; "Return excess" sends only the excess
+    funding back to the main account. Not blocked: it is a warning by decision.
     *Subscriptions:* `manage.py wise_subscribe` (dry run unless `--apply`) creates the four Wise
     webhook subscriptions. Run against the Wise sandbox on 2026-12-18: list and create work with the
     personal token (four subscriptions, address on Railway). Delete untested. Still to do: set

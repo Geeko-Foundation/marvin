@@ -254,6 +254,8 @@ FUNDS_PROVIDERS = [
 # taking the event and returning a list of reasons it cannot be closed yet.
 # Names an event's money account: a function taking the event and the currency.
 FUNDS_ACCOUNT_NAME = 'tsp.funds_checks.account_name'
+# What an event's account is compared with: a function taking the event, returning (amount, currency) or None.
+FUNDS_EVENT_BUDGET = 'tsp.funds_checks.event_budget'
 FUNDS_CLOSE_CHECKS = ['tsp.funds_checks.open_payments']
 # Events finance can set up funding for: a function returning dicts with the event, its currency, last day and budget.
 FUNDS_EVENTS = 'tsp.funds_checks.fundable_events'

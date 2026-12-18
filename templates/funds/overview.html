@@ -54,7 +54,7 @@
     {% if accounts %}
     <div class="overflow-x-auto">
       <table class="table table-zebra">
-        <thead><tr><th>Event</th><th>Currency</th><th class="text-right">Money in</th><th class="text-right">Money out</th><th class="text-right">Balance</th><th>Status</th></tr></thead>
+        <thead><tr><th>Event</th><th>Currency</th><th class="text-right">Money in</th><th class="text-right">Money out</th><th class="text-right">Balance</th><th class="text-right">Budget</th><th>Status</th></tr></thead>
         <tbody>
           {% for account in accounts %}
           <tr>
@@ -63,7 +63,8 @@
             <td class="text-right tabular-nums">{{ account.money_in|floatformat:"2g" }}</td>
             <td class="text-right tabular-nums">{{ account.money_out|floatformat:"2g" }}</td>
             <td class="text-right tabular-nums font-medium {% if account.current < 0 %}text-error{% endif %}">{{ account.current|floatformat:"2g" }}</td>
-            <td>{% if not account.is_active %}<span class="badge badge-ghost">Closed</span>{% elif account.current < 0 %}<span class="badge badge-error">Overdrawn</span>{% else %}<span class="badge badge-success">Open</span>{% endif %}</td>
+            <td class="text-right tabular-nums">{% if account.budget %}{{ account.budget.budget|floatformat:"2g" }}{% else %}-{% endif %}</td>
+            <td>{% if not account.is_active %}<span class="badge badge-ghost">Closed</span>{% elif account.current < 0 %}<span class="badge badge-error">Overdrawn</span>{% else %}<span class="badge badge-success">Open</span>{% endif %}{% if account.budget.funding_excess %} <span class="badge badge-warning" title="Funded {{ account.budget.funding_excess|floatformat:2 }} more than the budget of {{ account.budget.budget|floatformat:2 }}">Over budget</span>{% elif account.budget.over %} <span class="badge badge-success badge-outline" title="Over the budget of {{ account.budget.budget|floatformat:2 }} because of donations">Donations over budget</span>{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>

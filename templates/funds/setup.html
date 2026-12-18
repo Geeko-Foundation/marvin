@@ -59,6 +59,7 @@
     {% csrf_token %}<input type="hidden" name="action" value="fund">
     <label class="form-control"><span class="label-text text-xs">Amount ({{ account.currency }})</span><input name="amount" inputmode="decimal" class="input input-bordered input-sm w-40" required></label>
     {% if not can_move %}<label class="label cursor-pointer gap-2 text-xs"><input type="checkbox" name="moved_by_hand" class="checkbox checkbox-xs" required> I moved it at the bank</label>{% endif %}
+    {% if item.budget %}<label class="label cursor-pointer gap-2 text-xs"><input type="checkbox" name="over_budget_ok" class="checkbox checkbox-xs"> Fund even though it is over budget</label>{% endif %}
     <button class="btn btn-primary btn-sm">Fund</button>
     {% if not funded %}<a href="?done=1" class="btn btn-ghost btn-sm">Skip for now</a>{% endif %}
   </form>

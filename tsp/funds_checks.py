@@ -42,6 +42,13 @@ def open_payments(event) -> list[str]:
     return reasons
 
 
+def event_budget(event):
+    """The event's budget as ``(amount, currency)``, or None when the committee has not set one."""
+    if event.budget is None:
+        return None
+    return event.budget, event.budget_currency
+
+
 def inbound_events() -> list[dict]:
     """Events that can still take donations (not yet over), with their last day and budget currency."""
     events = Event.objects.filter(end_date__gte=timezone.localdate()).order_by('start_date', 'name')

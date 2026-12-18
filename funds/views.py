@@ -19,7 +19,7 @@ from funds.models import (
     AccountKind, Direction, EntryStatus, FundAccount, InboundAssignment, LedgerEntry,
     BalanceEvent, PoolWaiting, ReconciliationLine, ReconciliationRun,
 )
-from funds import lifecycle, matching, pool as pool_module, reconcile, registry, services, setup as setup_module
+from funds import budget, lifecycle, matching, pool as pool_module, reconcile, registry, services, setup as setup_module
 from decimal import InvalidOperation
 from django.views.decorators.http import require_POST
 from profile.audit_log import record as audit
@@ -82,6 +82,7 @@ def overview(request):
         account.money_in = rows[Direction.IN]
         account.money_out = rows[Direction.OUT]
         account.current = account.money_in - account.money_out
+        account.budget = _position(account)
 
     held = list(_held_entries())
     main = [a for a in FundAccount.objects.filter(kind=AccountKind.MAIN) if a.is_active]
@@ -121,6 +122,7 @@ def account_detail(request, pk):
         'donation_accounts': _donation_accounts(account),
         'can_act': _is_finance(request.user) and account.kind == AccountKind.EVENT and account.is_active,
         'can_move': _can_move(account),
+        'budget': _position(account),
     })
 
 
@@ -271,6 +273,27 @@ def _owner(app_label, model, pk):
         raise Http404
 
 
+def _position(account):
+    try:
+        return budget.position(account)
+    except Exception:
+        return None   # a budget we cannot read is simply not shown
+
+
+def _over_budget_warning(request, account, amount) -> str:
+    """Words to show finance instead of funding, unless they ticked that they mean it. '' to go ahead."""
+    try:
+        text = budget.fund_warning(account, amount) if amount > 0 else ''
+    except Exception:
+        return ''     # a budget we cannot read must never stop finance funding
+    if not text:
+        return ''
+    if request.POST.get('over_budget_ok'):
+        audit('funds.funded_over_budget', user=request.user, target=account.label, detail=text)
+        return ''
+    return text + ' Tick "Fund even though it is over budget" and send it again if you mean to.'
+
+
 def _opened_text(account) -> str:
     if getattr(account, 'reused', False):
         return f'{account.label} already existed at the provider, so it is being used. No second one was made.'
@@ -302,6 +325,10 @@ def fund(request, pk):
         amount = Decimal((request.POST.get('amount') or '').replace(',', ''))
     except InvalidOperation:
         messages.error(request, 'Enter the amount as a number.')
+        return redirect('funds:account', pk=pk)
+    warning = _over_budget_warning(request, account, amount)
+    if warning:
+        messages.warning(request, warning)
         return redirect('funds:account', pk=pk)
     try:
         lifecycle.fund_account(account, amount, moved_by_hand=bool(request.POST.get('moved_by_hand')),
@@ -489,6 +516,9 @@ def setup(request, app_label, model, pk):
                     amount = Decimal((request.POST.get('amount') or '').replace(',', ''))
                 except InvalidOperation:
                     raise lifecycle.LifecycleError('Enter the amount as a number.') from None
+                warning = _over_budget_warning(request, account, amount)
+                if warning:
+                    raise lifecycle.LifecycleError(warning)
                 lifecycle.fund_account(account, amount, moved_by_hand=bool(request.POST.get('moved_by_hand')),
                                        movement_id=request.POST.get('movement_id', ''))
                 audit('funds.account_funded', user=request.user, target=account.label, detail=f'{amount} {account.currency}')
@@ -544,3 +574,18 @@ def reconcile_correct(request, pk):
         audit('funds.ledger_corrected', user=request.user, target=line.account.label, detail=entry.description[:200])
         messages.success(request, f'Ledger corrected for {line.account.label}.')
     return redirect(f"{reverse('funds:reconciliation')}?run={line.run_id}")
+
+
+@finance_required
+@require_POST
+def return_excess(request, pk):
+    account = get_object_or_404(FundAccount, pk=pk, kind=AccountKind.EVENT)
+    try:
+        amount = lifecycle.return_excess(account, moved_by_hand=bool(request.POST.get('moved_by_hand')),
+                                         movement_id=request.POST.get('movement_id', ''))
+    except lifecycle.LifecycleError as exc:
+        messages.error(request, str(exc))
+    else:
+        audit('funds.excess_returned', user=request.user, target=account.label, detail=f'{amount} {account.currency}')
+        messages.success(request, f'Returned {amount:.2f} {account.currency} to the main account.')
+    return redirect('funds:account', pk=pk)

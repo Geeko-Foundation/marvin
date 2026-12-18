@@ -17,6 +17,33 @@
   <div class="stat"><div class="stat-title">Money out</div><div class="stat-value text-2xl">{{ money_out|floatformat:"2g" }}</div></div>
 </div>
 
+{% if budget %}
+<div class="card bg-base-100 shadow-sm mb-6"><div class="card-body">
+  <h2 class="font-semibold">Against the event budget</h2>
+  <div class="stats stats-vertical sm:stats-horizontal w-full">
+    <div class="stat"><div class="stat-title">Budget</div><div class="stat-value text-2xl">{{ budget.budget|floatformat:"2g" }}</div></div>
+    <div class="stat"><div class="stat-title">Funded by Marvin</div><div class="stat-value text-2xl">{{ budget.funded|floatformat:"2g" }}</div><div class="stat-desc">moved from the main account</div></div>
+    <div class="stat"><div class="stat-title">Other money in</div><div class="stat-value text-2xl">{{ budget.other|floatformat:"2g" }}</div><div class="stat-desc">donations and the like</div></div>
+    <div class="stat">
+      {% if budget.over %}
+      <div class="stat-title">Over budget by</div><div class="stat-value text-2xl {% if budget.funding_excess %}text-warning{% else %}text-success{% endif %}">{{ budget.over|floatformat:"2g" }}</div>
+      <div class="stat-desc">{% if budget.funding_excess %}{{ budget.funding_excess|floatformat:"2g" }} from funding{% if budget.donation_excess %}, {{ budget.donation_excess|floatformat:"2g" }} from donations{% endif %}{% else %}all from donations: good news{% endif %}</div>
+      {% else %}
+      <div class="stat-title">Still to cover</div><div class="stat-value text-2xl">{{ budget.room|floatformat:"2g" }}</div>
+      {% endif %}
+    </div>
+  </div>
+  {% if can_act and budget.funding_excess %}
+  <form method="post" action="{% url 'funds:return_excess' account.pk %}" class="flex flex-wrap items-center gap-2 mt-2" onsubmit="return confirm('Return {{ budget.funding_excess|floatformat:2 }} {{ account.currency }} to the main balance?')">
+    {% csrf_token %}
+    {% if not can_move %}<label class="label cursor-pointer gap-2 text-xs"><input type="checkbox" name="moved_by_hand" class="checkbox checkbox-xs" required> I moved it back at the bank</label>{% endif %}
+    <button class="btn btn-warning btn-sm">Return {{ budget.funding_excess|floatformat:"2g" }} {{ account.currency }} to the main account</button>
+    <span class="text-xs opacity-60">Only the excess funding. Donations stay.</span>
+  </form>
+  {% endif %}
+</div></div>
+{% endif %}
+
 {% if can_act %}
 <div class="card bg-base-100 shadow-sm mb-6"><div class="card-body">
   <h2 class="font-semibold">Move money</h2>
@@ -25,6 +52,7 @@
     <label class="form-control"><span class="label-text text-xs">Fund from the main balance ({{ account.currency }})</span>
       <input name="amount" inputmode="decimal" class="input input-bordered input-sm w-40" required></label>
     {% if not can_move %}<label class="label cursor-pointer gap-2 text-xs"><input type="checkbox" name="moved_by_hand" class="checkbox checkbox-xs" required> I moved it at the bank</label>{% endif %}
+    {% if budget %}<label class="label cursor-pointer gap-2 text-xs"><input type="checkbox" name="over_budget_ok" class="checkbox checkbox-xs"> Fund even though it is over budget</label>{% endif %}
     <button class="btn btn-primary btn-sm">Fund</button>
   </form>
   <form method="post" action="{% url 'funds:close' account.pk %}" class="mt-2" onsubmit="return confirm('Sweep what is left back to the main balance and close this jar?')">
