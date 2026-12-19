@@ -357,7 +357,7 @@ class WiseApiClient:
         payload: dict[str, Any] = {'details': details}
         if bank_details_type:
             payload['type'] = bank_details_type
-        return self._request('PUT', f'/v1/accounts/{account_id}', payload)  # not in Wise's versioned reference, so unchanged
+        return self._request('PUT', f'/v1/accounts/{account_id}', payload)  # shortcut: not in Wise's versioned reference, move it if Wise adds it
 
     def get_payee(self, account_id: int) -> dict:
         """GET /2026Q4/accounts/{accountId}"""

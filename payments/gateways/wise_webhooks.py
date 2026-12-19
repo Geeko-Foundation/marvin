@@ -4,7 +4,7 @@ Subscribing Marvin to Wise's webhooks.
 Wise only sends a notification to a subscription, one event type each, so Marvin's four events are
 four subscriptions. Everything here is Wise-only; the ``wise_subscribe`` command is a thin wrapper.
 
-The paths below (``/2026Q4/profiles/{id}/subscriptions``) are Wise's long-standing profile-level ones.
+The paths below (``/2026Q4/profiles/{id}/subscriptions``) are Wise's versioned profile-level ones (they replace the older ``/v3`` paths).
 Wise's current docs describe creating them but I could not confirm the list and delete paths from
 them, so a refusal is reported as Wise said it and nothing is retried.
 """
