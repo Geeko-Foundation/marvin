@@ -57,7 +57,7 @@ class WiseJarTests(SimpleTestCase):
         provider = WiseFundsProvider(client)
         account = provider.create_account('EVT0042 Conf', 'EUR', idempotency_key='evt42')
         method, path, body, headers = client.calls[0]
-        self.assertEqual((method, path), ('POST', '/v4/profiles/77/balances'))
+        self.assertEqual((method, path), ('POST', '/2026Q4/profiles/77/balances'))
         self.assertEqual(body, {'currency': 'EUR', 'type': 'SAVINGS', 'name': 'EVT0042 Conf'})
         self.assertEqual(headers['X-idempotence-uuid'], _idempotence_uuid('evt42'))
         self.assertEqual(_idempotence_uuid('evt42'), _idempotence_uuid('evt42'))
@@ -75,7 +75,7 @@ class WiseJarTests(SimpleTestCase):
         })
         account = WiseFundsProvider(client).create_account('Pool EUR 1', 'EUR', receives_payments=True)
         self.assertEqual(account.receiving_details, 'IBAN: BE00 0000 0000 0000; SWIFT/BIC: TRWIBEB1')
-        self.assertEqual(client.calls[1][:3], ('POST', '/v1/profiles/77/bank-details', {'targetAccountId': 12}))
+        self.assertEqual(client.calls[1][:3], ('POST', '/2026Q4/profiles/77/bank-details', {'targetAccountId': 12}))
 
     def test_local_details_are_read_too(self):
         client = FakeClient({('POST', '/bank-details'): {
@@ -118,7 +118,7 @@ class WiseMoveTests(SimpleTestCase):
         movement = provider.move('1', '2', Decimal('25.00'), 'EUR', idempotency_key='sweep-T1')
         self.assertEqual(movement, '9001')
         method, path, body, headers = client.calls[-1]
-        self.assertEqual(path, '/v2/profiles/77/balance-movements')
+        self.assertEqual(path, '/2026Q4/profiles/77/balance-movements')
         self.assertEqual(body, {'amount': {'value': '25.00', 'currency': 'EUR'}, 'sourceBalanceId': 1, 'targetBalanceId': 2})
         provider.move('1', '2', Decimal('25.00'), 'EUR', idempotency_key='sweep-T1')
         self.assertEqual(client.calls[-1][3], headers)  # a retry sends the same key to Wise
@@ -171,7 +171,7 @@ class WiseStatementTests(SimpleTestCase):
         provider = self.provider()
         provider.list_incoming('5', datetime(2026, 11, 1, tzinfo=dt_timezone.utc))
         path = provider.client.calls[-1][1]
-        self.assertIn('/v1/profiles/77/balance-statements/5/statement.json', path)
+        self.assertIn('/2026Q4/profiles/77/balance-statements/5/statement.json', path)
         self.assertIn('currency=EUR', path)
         self.assertIn('intervalStart=2026-11-01T00:00:00.000Z', path)
 

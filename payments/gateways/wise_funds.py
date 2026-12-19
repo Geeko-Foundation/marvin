@@ -38,7 +38,7 @@ from decimal import Decimal, InvalidOperation
 from django.utils.dateparse import parse_datetime
 
 from funds.base import BalanceChange, Conversion, FundsProvider, IncomingPayment, NotSupported, ProviderAccount, ProviderError
-from payments.gateways.wise_api import WiseApiError, get_wise_client
+from payments.gateways.wise_api import API_PATH, WiseApiError, get_wise_client
 
 logger = logging.getLogger('marvin.wise')
 
@@ -47,7 +47,6 @@ logger = logging.getLogger('marvin.wise')
 CREDITED_EVENT = 'incoming-transfer#credited'
 REFRESH_EVENTS = frozenset({'account-details-payment#state-change', 'balances#update'})
 NOTIFICATION_EVENTS = REFRESH_EVENTS | {CREDITED_EVENT}
-API_VERSION = '2026Q4'
 # Statement credits that count as money from outside. Widen after T16 if routes show other types.
 INCOMING_TYPES = frozenset({'DEPOSIT'})
 JAR_TYPE = 'SAVINGS'
@@ -112,13 +111,13 @@ class WiseFundsProvider(FundsProvider):
         )
 
     def get_account(self, external_id):
-        data = self._call('GET', f'/v4/profiles/{self._profile()}/balances/{external_id}')
+        data = self._call('GET', f'{API_PATH}/profiles/{self._profile()}/balances/{external_id}')
         if not isinstance(data, dict) or 'id' not in data:
             raise ProviderError(f'Wise returned no balance {external_id}.')
         return self._account(data)
 
     def list_accounts(self):
-        data = self._call('GET', f'/v4/profiles/{self._profile()}/balances?types=STANDARD,SAVINGS')
+        data = self._call('GET', f'{API_PATH}/profiles/{self._profile()}/balances?types=STANDARD,SAVINGS')
         if not isinstance(data, list):
             raise ProviderError('Wise returned no list of balances.')
         return [self._account(item) for item in data if isinstance(item, dict) and 'id' in item]
@@ -126,7 +125,7 @@ class WiseFundsProvider(FundsProvider):
     def create_account(self, label, currency, *, receives_payments=False, idempotency_key=''):
         key = idempotency_key or f'create:{label}:{currency}'
         data = self._call(
-            'POST', f'/v4/profiles/{self._profile()}/balances',
+            'POST', f'{API_PATH}/profiles/{self._profile()}/balances',
             {'currency': currency, 'type': JAR_TYPE, 'name': label},
             extra_headers={'X-idempotence-uuid': _idempotence_uuid(key)},
         )
@@ -149,7 +148,7 @@ class WiseFundsProvider(FundsProvider):
         one. The docs do not say a SAVINGS balance is accepted (T16), so a refusal is reported plainly.
         """
         try:
-            data = self._call('POST', f'/v1/profiles/{self._profile()}/bank-details', {'targetAccountId': int(balance_id)})
+            data = self._call('POST', f'{API_PATH}/profiles/{self._profile()}/bank-details', {'targetAccountId': int(balance_id)})
         except ProviderError as exc:
             raise ProviderError(
                 f'Wise would not issue account details for balance {balance_id} ({exc}). '
@@ -185,7 +184,7 @@ class WiseFundsProvider(FundsProvider):
             # A conversion needs a quote; that arrives with the sweep (T9) once confirmed (T16).
             raise NotSupported('Moving between currencies is not supported yet.')
         data = self._call(
-            'POST', f'/v2/profiles/{self._profile()}/balance-movements',
+            'POST', f'{API_PATH}/profiles/{self._profile()}/balance-movements',
             {
                 'amount': {'value': str(amount), 'currency': currency},
                 'sourceBalanceId': int(source_id), 'targetBalanceId': int(target_id),
@@ -213,14 +212,14 @@ class WiseFundsProvider(FundsProvider):
                 )
         profile = self._profile()
         quote = self._call(
-            'POST', f'/v3/profiles/{profile}/quotes',
+            'POST', f'{API_PATH}/profiles/{profile}/quotes',
             {'sourceCurrency': source_currency, 'targetCurrency': target_currency,
              'sourceAmount': float(amount), 'payOut': 'BALANCE'},
         )
         if not isinstance(quote, dict) or not quote.get('id'):
             raise ProviderError('Wise did not return a quote for the conversion.')
         data = self._call(
-            'POST', f'/v2/profiles/{profile}/balance-movements',
+            'POST', f'{API_PATH}/profiles/{profile}/balance-movements',
             {'quoteId': quote['id'], 'sourceBalanceId': int(source_id), 'targetBalanceId': int(target_id)},
             extra_headers={'X-idempotence-uuid': _idempotence_uuid(f'convert:{idempotency_key}')},
         )
@@ -249,7 +248,7 @@ class WiseFundsProvider(FundsProvider):
         start = since or datetime(2000, 1, 1, tzinfo=dt_timezone.utc)
         data = self._call(
             'GET',
-            f'/v1/profiles/{self._profile()}/balance-statements/{account_external_id}/statement.json'
+            f'{API_PATH}/profiles/{self._profile()}/balance-statements/{account_external_id}/statement.json'
             f'?currency={account.currency}'
             f'&intervalStart={start.strftime("%Y-%m-%dT%H:%M:%S.000Z")}'
             f'&intervalEnd={end.strftime("%Y-%m-%dT%H:%M:%S.999Z")}&type=COMPACT',
@@ -285,7 +284,7 @@ class WiseFundsProvider(FundsProvider):
         ``referenceNumber``, so a payment seen both ways is recorded once. Falls back to the
         transfer's own id if Wise omits it.
         """
-        data = self._call('GET', f'/{API_VERSION}/incoming-transfers/{incoming_transfer_id}')
+        data = self._call('GET', f'{API_PATH}/incoming-transfers/{incoming_transfer_id}')
         if not isinstance(data, dict) or not data.get('id') or not data.get('balanceId'):
             raise ProviderError(f'Wise returned no incoming transfer {incoming_transfer_id}.')
         credited = (data.get('amounts') or {}).get('credited') or {}

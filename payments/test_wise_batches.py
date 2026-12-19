@@ -154,7 +154,7 @@ class WiseLogTests(TestCase):
             wise.get_transfer(42)
         entry = WiseLogEntry.objects.get()
         self.assertEqual((entry.method, entry.path, entry.status_code, entry.transfer_id),
-                         ('GET', '/v1/transfers/42', 200, '42'))
+                         ('GET', '/2026Q4/transfers/42', 200, '42'))
         self.assertNotIn('secret-token', str(entry.request_body) + str(entry.response_body))
 
     def test_an_unreachable_wise_is_recorded_too(self):

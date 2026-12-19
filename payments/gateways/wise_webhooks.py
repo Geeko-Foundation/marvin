@@ -4,14 +4,14 @@ Subscribing Marvin to Wise's webhooks.
 Wise only sends a notification to a subscription, one event type each, so Marvin's four events are
 four subscriptions. Everything here is Wise-only; the ``wise_subscribe`` command is a thin wrapper.
 
-The paths below (``/v3/profiles/{id}/subscriptions``) are Wise's long-standing profile-level ones.
+The paths below (``/2026Q4/profiles/{id}/subscriptions``) are Wise's long-standing profile-level ones.
 Wise's current docs describe creating them but I could not confirm the list and delete paths from
 them, so a refusal is reported as Wise said it and nothing is retried.
 """
 
 from urllib.parse import urlsplit
 
-from payments.gateways.wise_api import WiseApiError
+from payments.gateways.wise_api import API_PATH, WiseApiError
 
 # What Marvin acts on (payments/views.py wise_webhook and funds notifications).
 EVENTS = (
@@ -52,7 +52,7 @@ class Subscriptions:
 
     @property
     def _base(self) -> str:
-        return f'/v3/profiles/{self.client.resolve_profile_id()}/subscriptions'
+        return f'{API_PATH}/profiles/{self.client.resolve_profile_id()}/subscriptions'
 
     def existing(self) -> list:
         data = self.client._request('GET', self._base)

@@ -61,7 +61,7 @@ class CommandTests(SimpleTestCase):
         self.run_cmd(client, '--url', URL, '--apply')
         posts = [c for c in client.calls if c[0] == 'POST']
         self.assertEqual([p[2]['trigger_on'] for p in posts], list(EVENTS))
-        self.assertTrue(all(p[1] == '/v3/profiles/77/subscriptions' for p in posts))
+        self.assertTrue(all(p[1] == '/2026Q4/profiles/77/subscriptions' for p in posts))
         self.assertEqual(posts[0][2]['delivery'], {'version': '4.0.0', 'url': URL})
 
     def test_repeating_skips_what_exists_and_creates_only_what_is_missing(self):
@@ -91,4 +91,4 @@ class CommandTests(SimpleTestCase):
             self.run_cmd(client, '--delete', 'a')
         self.assertIn('not made by Marvin', self.run_cmd(client, '--list'))
         self.run_cmd(client, '--delete', 'a', '--apply')
-        self.assertEqual(client.calls[-1][:2], ('DELETE', '/v3/profiles/77/subscriptions/a'))
+        self.assertEqual(client.calls[-1][:2], ('DELETE', '/2026Q4/profiles/77/subscriptions/a'))
