@@ -13,7 +13,7 @@ from django.utils import timezone
 from funds import lifecycle, reconcile, registry
 from funds.base import FundsProvider, NotSupported, ProviderAccount, ProviderError
 from funds.models import (
-    AccountKind, Direction, EntryStatus, FundAccount, LedgerEntry, ReconciliationRun,
+    AccountKind, Direction, EntryStatus, FundAccount, ReconciliationRun,
 )
 from funds.tests import entry, make_user
 from profile.groups import GROUP_FINANCE, GROUP_TSP
@@ -78,7 +78,7 @@ class ReconcileTests(TestCase):
         self.give('100.00')
         self.bank.balances['j1'] = '80.00'
         first = reconcile.run_check().lines.get()
-        again = reconcile.run_check().lines.get()
+        reconcile.run_check().lines.get()
         self.assertEqual(self.jar.entries.filter(status=EntryStatus.DISAGREEMENT).count(), 1)
         self.bank.balances['j1'] = '70.00'
         newest = reconcile.run_check().lines.get()
@@ -176,7 +176,7 @@ class ReconcileTests(TestCase):
         with self.assertRaisesMessage(lifecycle.LifecycleError, 'disagrees with the provider'):
             lifecycle.close_account(self.jar)
         reconcile.correct(line, reason='fixed')
-        main = FundAccount.objects.create(label='Main', kind=AccountKind.MAIN, currency='EUR', provider='fake', external_id='m')
+        FundAccount.objects.create(label='Main', kind=AccountKind.MAIN, currency='EUR', provider='fake', external_id='m')
         lifecycle.close_account(self.jar, moved_by_hand=True)
 
 
@@ -277,7 +277,7 @@ class ReconcileScreenTests(TestCase):
         self.assertEqual(ReconciliationRun.objects.count(), 2)
 
 
-from datetime import datetime, timedelta, timezone as dt_timezone
+from datetime import timedelta
 
 from funds.base import BalanceChange
 from funds.models import BalanceEvent

@@ -20,6 +20,7 @@ Off unless ``settings.FUNDS_INBOUND_ENABLED`` is true.
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timedelta
 
 from django.conf import settings
@@ -114,9 +115,11 @@ def _open_slot(currency: str, provider_id: str) -> FundAccount:
     if present is not None:
         return present
     try:
-        # The same key always returns the same account, so a retry after a failure cannot open a second.
+        # A fresh key each time: pool:<currency>:<number> repeats on every Marvin using this provider
+        # profile, and Wise replays the old reply (403 non.existing.balance once that jar is gone).
+        # The name check above is what stops a second jar after a lost reply.
         made = provider.create_account(
-            label, currency, receives_payments=True, idempotency_key=f'pool:{provider.provider_id}:{currency}:{number}',
+            label, currency, receives_payments=True, idempotency_key=f'pool:{uuid.uuid4()}',
         )
     except ProviderError as exc:
         raise PoolError(f'{provider.label} could not open an account that receives payments: {exc}') from exc
