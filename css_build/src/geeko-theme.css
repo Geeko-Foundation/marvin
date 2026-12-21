@@ -1,0 +1,108 @@
+/*
+ * geeko-theme.css - Geeko light and dark themes as daisyUI 5 theme plugins.
+ *
+ * Use in your Tailwind 4 entry CSS:
+ *
+ *   @import "tailwindcss";
+ *   @plugin "daisyui" { themes: false; }   // or keep the built-in themes you want
+ *   @import "./geeko-theme.css";           // or paste the blocks below directly
+ *
+ * geeko-light is the default; geeko-dark is used when the OS prefers dark.
+ * Force one with <html data-theme="geeko-light|geeko-dark"> or a
+ * theme-controller input with value="geeko-dark".
+ */
+
+@plugin "daisyui/theme" {
+  name: "geeko-light";
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+
+  --color-base-100: #eef0f4;        /* page background */
+  --color-base-200: #e5e8ed;        /* cards, header, footer */
+  --color-base-300: #d3d8e0;        /* borders, dividers */
+  --color-base-content: #1c222b;    /* body text */
+  --color-primary: #26720a;         /* buttons */
+  --color-primary-content: #ffffff;
+  --color-secondary: #4b5872;
+  --color-secondary-content: #ffffff;
+  --color-accent: #2d760b;          /* links, icons, eyebrows */
+  --color-accent-content: #ffffff;
+  --color-neutral: #2a313c;
+  --color-neutral-content: #e8ecf1;
+  --color-info: #09649a;
+  --color-info-content: #ffffff;
+  --color-success: #26720a;
+  --color-success-content: #ffffff;
+  --color-warning: #ffd08a;
+  --color-warning-content: #2a1c00;
+  --color-error: #b3261e;
+  --color-error-content: #ffffff;
+
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+
+  /* Extra Geeko variables (not used by daisyUI itself) */
+  --geeko-brand: #73ba25;           /* logos/decoration only, not text */
+  --geeko-muted: #566070;           /* secondary text */
+  --geeko-warning-text: #8a5200;    /* amber used AS text */
+}
+
+@plugin "daisyui/theme" {
+  name: "geeko-dark";
+  default: false;
+  prefersdark: true;
+  color-scheme: dark;
+
+  --color-base-100: #13171f;
+  --color-base-200: #181c25;
+  --color-base-300: #202632;
+  --color-base-content: #c2c7d0;
+  --color-primary: #398712;
+  --color-primary-content: #ffffff;
+  --color-secondary: #525f7a;
+  --color-secondary-content: #ffffff;
+  --color-accent: #4eb31b;
+  --color-accent-content: #0b1a05;
+  --color-neutral: #1c212b;
+  --color-neutral-content: #c2c7d0;
+  --color-info: #4aa3df;
+  --color-info-content: #06131c;
+  --color-success: #4eb31b;
+  --color-success-content: #0b1a05;
+  --color-warning: #ffd08a;
+  --color-warning-content: #2a1c00;
+  --color-error: #cd7e7b;
+  --color-error-content: #2a0b0a;
+
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+
+  --geeko-brand: #73ba25;
+  --geeko-muted: #8b94a5;
+  --geeko-warning-text: #ffd08a;
+}
+
+/* Warning used as text: the pale amber needs a darker shade on light.
+ * --geeko-warning-text is amber in dark and dark amber in light. */
+@layer utilities {
+  .text-warning,
+  .badge-soft.badge-warning,
+  .alert-soft.alert-warning,
+  .btn-soft.btn-warning,
+  .btn-outline.btn-warning:not(:hover):not(:active):not(.btn-active) {
+    color: var(--geeko-warning-text);
+  }
+}

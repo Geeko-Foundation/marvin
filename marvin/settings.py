@@ -386,8 +386,8 @@ REQUEST_GRACE_DAYS = int(env('REQUEST_GRACE_DAYS', '7'))
 
 BRAND_APP_NAME = env('BRAND_APP_NAME', 'Marvin')
 BRAND_ORG_NAME = env('BRAND_ORG_NAME', 'Geeko Foundation')
-BRAND_TAGLINE = env('BRAND_TAGLINE', 'Travel Support Program')
-# The line under the name on the sign-in page. A fork sets this empty to drop it.
+BRAND_TAGLINE = env('BRAND_TAGLINE', 'Travel Support Partner')
+# Marvin's own joke. A fork sets this empty to drop the line.
 BRAND_STRAPLINE = env('BRAND_STRAPLINE', 'Your Travel Assistant')
 # The travel support policy people agree to. Linked from the menu once set.
 BRAND_POLICY_URL = env('BRAND_POLICY_URL', 'https://geekos.org/travel-policy/')
