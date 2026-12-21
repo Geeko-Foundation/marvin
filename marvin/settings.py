@@ -252,7 +252,7 @@ REIMBURSEMENT_WINDOW_DAYS = int(env('REIMBURSEMENT_WINDOW_DAYS', '30'))
 
 BRAND_APP_NAME = env('BRAND_APP_NAME', 'Marvin')
 BRAND_ORG_NAME = env('BRAND_ORG_NAME', 'Geeko Foundation')
-BRAND_TAGLINE = env('BRAND_TAGLINE', 'Travel Support Program')
+BRAND_TAGLINE = env('BRAND_TAGLINE', 'Travel Support Partner')
 # Marvin's own joke. A fork sets this empty to drop the line.
 BRAND_STRAPLINE = env('BRAND_STRAPLINE', 'Your Travel Assistant')
 

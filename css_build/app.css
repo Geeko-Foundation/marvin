@@ -1,9 +1,10 @@
 @import "tailwindcss";
 @import "./src/themes.css";
+@import "./src/geeko-theme.css";
 @import "./src/custom.css";
 @source "../templates/**/*.html";
 @source "../**/templates/**/*.html";
 @source "./*sample.html";
 @plugin "daisyui" {
-  themes: i-layer-light, i-layer-dark;
+  themes: i-layer-light, i-layer-dark, geeko-light, geeko-dark;
 }
