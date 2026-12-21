@@ -138,9 +138,16 @@
     const circle = document.createElement("div");
     const hue = d.user_id === null ? "bg-neutral text-neutral-content" : HUES[d.user_id % HUES.length];
     circle.className = "w-9 rounded-full " + hue;
-    const letter = document.createElement("span");
-    letter.textContent = d.initial;               // textContent = no XSS
-    circle.appendChild(letter);
+    if (d.avatar) {
+      const img = document.createElement("img");
+      img.src = d.avatar;                         // built by the server from the user id
+      img.alt = "";
+      circle.appendChild(img);
+    } else {
+      const letter = document.createElement("span");
+      letter.textContent = d.initial;             // textContent = no XSS
+      circle.appendChild(letter);
+    }
     wrap.appendChild(circle);
     wrap.setAttribute("aria-hidden", "true");     // the name is read in the header
     return wrap;

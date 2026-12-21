@@ -20,9 +20,9 @@
         <div class="flex-none gap-2">
           {% include "partials/theme_toggle.html" %}
           {# A popover opens on click in every browser, including Safari, which does not focus a clicked button. #}
-          <button type="button" class="btn btn-circle btn-primary text-sm account-trigger" aria-label="Account menu"
+          <button type="button" class="btn btn-circle btn-primary text-sm account-trigger{% if profile.avatar_at %} p-0 overflow-hidden{% endif %}" aria-label="Account menu"
                   popovertarget="account-menu">
-            {{ user.first_name|slice:":1"|default:user.username|slice:":1"|upper }}
+            {% if profile.avatar_at %}<img src="{% url 'avatar' user.pk %}?v={{ profile.avatar_at|date:'U' }}" alt="" class="w-full h-full object-cover">{% else %}{{ user.first_name|slice:":1"|default:user.username|slice:":1"|upper }}{% endif %}
           </button>
           <ul id="account-menu" popover class="menu menu-sm p-2 shadow bg-base-100 rounded-box w-52 account-menu">
               <li class="menu-title flex flex-col gap-0.5"><span>{{ user.get_full_name|default:user.username }}</span><span class="font-normal normal-case opacity-70">{{ profile.role_label|default:"User" }}</span></li>

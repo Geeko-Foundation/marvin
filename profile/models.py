@@ -45,6 +45,8 @@ class UserProfile(AuditModel):
         related_name='profile',
     )
     phone = models.CharField(max_length=50, blank=True)
+    # When the picture in Avatar was last set; empty means no picture. Also busts browser caches.
+    avatar_at = models.DateTimeField(null=True, blank=True, editable=False)
     address_line = models.CharField(max_length=200, blank=True)
     city = models.CharField(max_length=100, blank=True)
     state = models.CharField(max_length=100, blank=True)
@@ -178,3 +180,13 @@ class UserProfile(AuditModel):
 
 # Kept in its own module; imported here so Django picks up the model.
 from profile.audit_log import AuditLogEntry, record  # noqa: E402,F401
+
+
+class Avatar(models.Model):
+    """A person's picture: a square JPEG made from what they uploaded, never the upload itself."""
+
+    SIZE = (128, 128)
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='avatar')
+    data = models.BinaryField()
+    updated_at = models.DateTimeField(auto_now=True)

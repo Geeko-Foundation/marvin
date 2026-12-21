@@ -7,7 +7,7 @@ from django.contrib import messages
 from django.contrib.auth.models import User
 from django.db.models import Q
 
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -20,13 +20,43 @@ from django_otp.plugins.otp_totp.models import TOTPDevice
 from profile.audit_log import record as audit
 from profile.decorators import get_profile
 from profile.forms import ProfileForm, StaffBankingForm
-from profile.models import NOTIFICATION_KINDS
+from chat.thumbnails import Refused, from_upload, jpeg_response
+from profile.models import NOTIFICATION_KINDS, Avatar
 from profile.two_factor import has_authenticator, two_factor_required
 from marvin.mail import send_email
 from tsp.accounts import read_email_change_link, send_email_change_link
 from tsp.forms import PasswordResetRequestForm
 from tsp.decorators import login_required
 
+
+
+@login_required
+@require_POST
+def avatar_update(request):
+    """Set or remove the signed-in person's picture, shown in chat and the menu instead of their initial."""
+    profile = get_profile(request.user)
+    if 'remove' in request.POST:
+        Avatar.objects.filter(user=request.user).delete()
+        profile.avatar_at = None
+        message = 'Picture removed.'
+    else:
+        try:
+            data = from_upload(request.FILES.get('picture'), Avatar.SIZE)
+        except Refused as exc:
+            messages.error(request, str(exc))
+            return redirect('profile')
+        Avatar.objects.update_or_create(user=request.user, defaults={'data': data})
+        profile.avatar_at = timezone.now()
+        message = 'Picture updated.'
+    profile.save(update_fields=['avatar_at'])
+    messages.success(request, message)
+    return redirect('profile')
+
+
+@login_required
+def avatar(request, user_id):
+    """Anyone signed in may see a person's picture: it is shown next to their name in chat."""
+    return jpeg_response(get_object_or_404(Avatar, user_id=user_id).data)
 
 @login_required
 def profile_view(request):

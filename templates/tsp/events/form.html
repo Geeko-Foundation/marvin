@@ -169,4 +169,7 @@
     </div>
   </div>
 </form>
+{% if event %}{% url 'event_picture_update' event.pk as action %}{% if event.picture_at %}{% url 'event_picture' event.pk as pic %}{% endif %}
+{% include "partials/picture_form.html" with label="Picture" hint="Shown at the top of the event's card, cropped to a wide strip." preview_class="w-full max-w-md aspect-[8/3] object-cover" current=pic %}{% endif %}
+
 {% endblock %}

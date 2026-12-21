@@ -83,7 +83,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
     def recent_messages(self, limit=50):
         qs = (
             Message.objects.filter(room_id=self.room_id)
-            .select_related("sender")
+            .select_related("sender__profile")
             .order_by("-created_at")[:limit]
         )
         return [self.serialize(m) for m in reversed(list(qs))]
