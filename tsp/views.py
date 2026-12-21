@@ -1158,7 +1158,9 @@ def _review_lines(travel_request):
     """
     exchange_rates.ensure_recent()
     end = exchange_rates.window_end_for(travel_request.event)
-    payout = list(settings.PAYOUT_CURRENCIES)
+    # The requester's bank currency first, so lines start in what they will be paid in.
+    payout = list(dict.fromkeys([travel_request.payout_currency() or settings.PAYOUT_CURRENCIES[0],
+                                 *settings.PAYOUT_CURRENCIES]))
     lines = []
     for expense in travel_request.expenses.all():
         source = expense.estimated_currency
@@ -1384,7 +1386,7 @@ def request_approve(request, pk):
 
 def _apply_approved_amounts(travel_request, data):
     """Save the approved amount and currency for each line. Returns an error or None."""
-    allowed = set(settings.PAYOUT_CURRENCIES)
+    allowed = {*settings.PAYOUT_CURRENCIES, travel_request.payout_currency()}
     expenses = {str(e.pk): e for e in travel_request.expenses.all()}
     rate_end = exchange_rates.window_end_for(travel_request.event)
     for eid in data.getlist('expense_id'):

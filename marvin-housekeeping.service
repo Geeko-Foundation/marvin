@@ -14,6 +14,12 @@ Environment=DJANGO_SETTINGS_MODULE=marvin.prod_settings
 # never tried. Safe to run again at any time.
 ExecStart=/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py lodging_housekeeping
 
+# Funding: the weekly check of the ledger against the provider (skipped unless one is due), and
+# giving waiting events a pool account as slots free up. The leading dash lets the unit succeed
+# if one of these fails, so it cannot stop the housekeeping above.
+ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py funds_reconcile --if-due
+ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py funds_pool process
+
 # Pictures are fetched with short timeouts, so a run is normally seconds. This only stops
 # one that hangs from lasting until the next run starts.
 TimeoutStartSec=300

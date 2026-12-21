@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     'django_otp.plugins.otp_totp',
     'django_otp.plugins.otp_static',
     'payments',
+    'funds',
     'profile',
     'tsp',
     'chat',
@@ -242,6 +243,38 @@ PAYMENTS_ADAPTERS = [
 PAYMENTS_DEFAULT_ADAPTER = 'tsp.travelrequest'
 PAYMENTS_PERMISSION_CHECK = 'profile.permissions.finance_can_process_payments'
 
+# Event funds (the ``funds`` app). Inbound payments are supported in these currencies only,
+# with this many reusable account slots per currency. Days are used for the window after an
+# event in which donations are accepted and for the quarantine before a slot is reused.
+FUNDS_PROVIDERS = [
+    'funds.providers.manual.ManualProvider',
+    *(['payments.gateways.wise_funds.WiseFundsProvider'] if USE_WISE else []),
+]
+# Host checks that must pass before an event's account can be closed: dotted paths to functions
+# taking the event and returning a list of reasons it cannot be closed yet.
+# Names an event's money account: a function taking the event and the currency.
+FUNDS_ACCOUNT_NAME = 'tsp.funds_checks.account_name'
+# What an event's account is compared with: a function taking the event, returning (amount, currency) or None.
+FUNDS_EVENT_BUDGET = 'tsp.funds_checks.event_budget'
+FUNDS_CLOSE_CHECKS = ['tsp.funds_checks.open_payments']
+# Events finance can set up funding for: a function returning dicts with the event, its currency, last day and budget.
+FUNDS_EVENTS = 'tsp.funds_checks.fundable_events'
+# Events that may take donations: a function returning dicts with the event, its last day and currency.
+FUNDS_INBOUND_EVENTS = 'tsp.funds_checks.inbound_events'
+# Inbound money: matching donations to events and sweeping them into event accounts. Check it
+# against the live provider before relying on it. The limit below caps what one sweep run may move,
+# per currency, for the first live runs, for example {'EUR': 50}.
+FUNDS_INBOUND_ENABLED = env_bool('FUNDS_INBOUND_ENABLED', default=True)
+FUNDS_SWEEP_RUN_LIMIT = {}
+# Reconciliation: days between full checks, and how long a balance notification waits before a
+# difference is believed (the payment's own notification may still be on its way).
+FUNDS_RECONCILE_DAYS = 7
+FUNDS_RECONCILE_SETTLE_SECONDS = 8
+FUNDS_INBOUND_CURRENCIES = ('EUR', 'GBP', 'USD')
+FUNDS_POOL_SLOTS = 10
+FUNDS_WINDOW_DAYS = 45
+FUNDS_SUSPENSE_WARN_DAYS = 21
+
 # Development sandbox token. Set WISE_API_TOKEN in .env for production.
 WISE_API_TOKEN = env(
     'WISE_API_TOKEN',
@@ -353,8 +386,8 @@ REQUEST_GRACE_DAYS = int(env('REQUEST_GRACE_DAYS', '7'))
 
 BRAND_APP_NAME = env('BRAND_APP_NAME', 'Marvin')
 BRAND_ORG_NAME = env('BRAND_ORG_NAME', 'Geeko Foundation')
-BRAND_TAGLINE = env('BRAND_TAGLINE', 'Travel Support Program')
-# The line under the name on the sign-in page. A fork sets this empty to drop it.
+BRAND_TAGLINE = env('BRAND_TAGLINE', 'Travel Support Partner')
+# Marvin's own joke. A fork sets this empty to drop the line.
 BRAND_STRAPLINE = env('BRAND_STRAPLINE', 'Your Travel Assistant')
 # The travel support policy people agree to. Linked from the menu once set.
 BRAND_POLICY_URL = env('BRAND_POLICY_URL', 'https://geekos.org/travel-policy/')

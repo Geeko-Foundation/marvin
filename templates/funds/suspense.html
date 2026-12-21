@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}Suspense · Funding{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-bold mb-2">Funding</h1>
+<p class="text-sm opacity-60 mb-4">Money received that could not be matched safely. Nothing is guessed. Oldest first.</p>
+{% include "funds/_tabs.html" with current="suspense" %}
+
+<div class="card bg-base-100 shadow-sm">
+  <div class="card-body p-0">
+    {% if rows %}
+    <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th>Age</th><th>Received</th><th>From</th><th>Reference given</th><th>Why held</th><th class="text-right">Amount</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td><span class="badge badge-{{ row.level }}">{{ row.age }} day{{ row.age|pluralize }}</span></td>
+            <td class="whitespace-nowrap">{{ row.entry.occurred_at|date:"j M Y" }}</td>
+            <td>{{ row.entry.payer_name|default:"-" }}</td>
+            <td>{% if row.entry.payer_reference %}<code>{{ row.entry.payer_reference }}</code>{% else %}<span class="opacity-60">none</span>{% endif %}</td>
+            <td>{{ row.entry.matched_by|default:row.entry.description|default:"-" }}</td>
+            <td class="text-right tabular-nums whitespace-nowrap">{{ row.entry.amount|floatformat:"2g" }} {{ row.entry.currency }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="text-xs opacity-60 p-4">Badge colour: grey under {{ warn_days }} days, amber from {{ warn_days }}, red from {{ alert_days }}.</p>
+    {% else %}
+    <p class="p-4 opacity-60">Nothing is held. Every payment received has been matched to an event.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

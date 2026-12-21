@@ -1154,3 +1154,87 @@ class DisplayFilterTests(TestCase):
         self.assertEqual(state_label('submitted_for_payment'), 'Submitted for Payment')
         self.assertEqual(state_label('approved'), 'Approved')
         self.assertEqual(state_label('something_new'), 'Something new')
+
+
+class FundsCloseCheckTests(TestCase):
+    """The host side of closing an event's account: open payments block it."""
+
+    def setUp(self):
+        from tsp.funds_checks import open_payments
+        self.check = open_payments
+        self.event = make_event()
+        self.user = make_requester('payee')
+
+    def _request(self, state):
+        return TravelRequest.objects.create(user=self.user, event=self.event, state=state, description='T')
+
+    def test_account_name_is_country_currency_and_slug(self):
+        from tsp.funds_checks import account_name
+        self.event.name = 'openSUSE Conference 2027!'
+        self.event.country = 'de'
+        self.assertEqual(account_name(self.event, 'eur'), 'DE-EUR:opensuse-conference-2027')
+        self.event.country = ''
+        self.assertEqual(account_name(self.event, 'CHF'), 'XX-CHF:opensuse-conference-2027')
+
+    def test_event_budget_is_the_events_amount_and_currency_or_none(self):
+        from decimal import Decimal
+        from tsp.funds_checks import event_budget
+        self.event.budget, self.event.budget_currency = Decimal('2500.00'), 'GBP'
+        self.assertEqual(event_budget(self.event), (Decimal('2500.00'), 'GBP'))
+        self.event.budget = None
+        self.assertIsNone(event_budget(self.event))
+
+    def test_event_form_uppercases_and_checks_the_country(self):
+        from tsp.forms import EventForm
+        base = {'name': 'E', 'location': 'X', 'start_date': '2027-01-01', 'end_date': '2027-01-02',
+                'budget_currency': 'EUR', 'approval_percent': 100}
+        form = EventForm({**base, 'country': 'de'})
+        form.is_valid()
+        self.assertEqual(form.cleaned_data.get('country'), 'DE')
+        self.assertIn('country', EventForm({**base, 'country': 'DEU'}).errors)
+
+    def test_inbound_events_lists_events_that_are_not_over(self):
+        from tsp.funds_checks import inbound_events
+        past = Event.objects.create(name='Old', location='X', start_date=date(2020, 1, 1), end_date=date(2020, 1, 2))
+        self.event.end_date = timezone.localdate() + timedelta(days=30)
+        self.event.start_date = timezone.localdate()
+        self.event.save()
+        listed = inbound_events()
+        self.assertEqual([i['owner'] for i in listed], [self.event])
+        self.assertEqual(listed[0]['end'], self.event.end_date)
+        self.assertNotIn(past, [i['owner'] for i in listed])
+
+    def test_fundable_events_include_recent_and_upcoming_but_not_old_ones(self):
+        from tsp.funds_checks import fundable_events
+        today = timezone.localdate()
+        Event.objects.create(name='Old', location='X', start_date=today - timedelta(days=200), end_date=today - timedelta(days=100))
+        recent = Event.objects.create(name='Recent', location='X', start_date=today - timedelta(days=20), end_date=today - timedelta(days=10))
+        upcoming = Event.objects.create(name='Soon', location='X', start_date=today + timedelta(days=5), end_date=today + timedelta(days=8), budget=Decimal('900'))
+        listed = fundable_events()
+        self.assertCountEqual([i['owner'] for i in listed if i['owner'].name != 'openSUSE Conference'], [recent, upcoming])
+        self.assertEqual(next(i for i in listed if i['owner'] == upcoming)['budget'], Decimal('900'))
+
+    def test_nothing_open_means_no_blockers(self):
+        self._request(RequestState.PAID)
+        self._request(RequestState.REJECTED)
+        self.assertEqual(self.check(self.event), [])
+
+    def test_approved_and_waiting_requests_block(self):
+        self._request(RequestState.APPROVED)
+        self._request(RequestState.SUBMITTED_FOR_PAYMENT)
+        self.assertIn('2 request(s)', self.check(self.event)[0])
+
+    def test_a_payment_still_being_sent_blocks_but_a_finished_one_does_not(self):
+        from django.contrib.contenttypes.models import ContentType
+        from payments.models import PaymentRecord
+        req = self._request(RequestState.PAID)
+        ct = ContentType.objects.get_for_model(TravelRequest)
+        for status in ('completed', 'failed'):
+            PaymentRecord.objects.create(content_type=ct, object_id=req.pk, gateway_id='g', amount=1,
+                                         currency='EUR', recipient_name='x', recipient_email='x@example.org',
+                                         reference='r', status=status)
+        self.assertEqual(self.check(self.event), [])
+        PaymentRecord.objects.create(content_type=ct, object_id=req.pk, gateway_id='g', amount=1, currency='EUR',
+                                     recipient_name='x', recipient_email='x@example.org', reference='r2',
+                                     status='processing')
+        self.assertIn('still being sent', self.check(self.event)[0])

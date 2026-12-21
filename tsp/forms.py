@@ -15,6 +15,7 @@ from django.core.validators import MinValueValidator
 from django.db.models import Q
 
 from marvin.validators import NAME, line, restrict, single_line, text
+from profile.forms import CURRENCY_CHOICES  # one list for bank accounts, expenses and budgets
 from profile.models import UserProfile
 from tsp.models import (
     OPTIONAL_EXPENSE_CATEGORIES,
@@ -26,12 +27,6 @@ from tsp.models import (
     RequestState,
     TravelRequest,
 )
-
-CURRENCY_CHOICES = [
-    ('EUR', 'EUR'), ('USD', 'USD'), ('GBP', 'GBP'), ('BRL', 'BRL'),
-    ('CZK', 'CZK'), ('PLN', 'PLN'), ('AUD', 'AUD'), ('INR', 'INR'),
-    ('IDR', 'IDR'), ('JPY', 'JPY'), ('CHF', 'CHF'),
-]
 
 INPUT_CLASS = 'input input-bordered w-full'
 
@@ -150,13 +145,16 @@ class EventForm(forms.ModelForm):
 
     class Meta:
         model = Event
-        fields = ['name', 'location', 'start_date', 'end_date', 'accepting_requests',
+        fields = ['name', 'location', 'country', 'start_date', 'end_date', 'accepting_requests',
                   'budget', 'budget_currency', 'approval_percent', 'url', 'description',
                   'requests_open_until', 'reimbursements_open_until',
                   'visa_letters_offered', 'organizers']
         widgets = {
             'name': forms.TextInput(attrs={'class': 'input input-bordered w-full'}),
             'location': forms.TextInput(attrs={'class': 'input input-bordered w-full'}),
+            'country': forms.TextInput(attrs={
+                'class': 'input input-bordered w-24 uppercase', 'maxlength': '2', 'placeholder': 'DE',
+            }),
             'start_date': forms.DateInput(attrs={'class': 'input input-bordered w-full', 'type': 'date'}),
             'end_date': forms.DateInput(attrs={'class': 'input input-bordered w-full', 'type': 'date'}),
             'accepting_requests': forms.CheckboxInput(attrs={'class': 'checkbox'}),
@@ -247,6 +245,9 @@ class EventForm(forms.ModelForm):
             list(cleaned.get('offered_categories') or []) + list(cleaned.get('custom_categories') or [])
         )
         return cleaned
+
+    def clean_country(self):
+        return self.cleaned_data['country'].upper()
 
 
 class EventBudgetForm(forms.ModelForm):

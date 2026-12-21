@@ -36,4 +36,9 @@
     arm(toast);
     return toast;
   };
+
+  // A server response can ask for one through htmx's HX-Trigger header.
+  document.body.addEventListener('marvin-toast', function (event) {
+    window.marvinToast(event.detail.level, event.detail.text);
+  });
 })();
