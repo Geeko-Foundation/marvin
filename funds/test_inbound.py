@@ -189,6 +189,21 @@ class SweepTests(Base):
         self.assertEqual(self.jar.balance, Decimal('100.00'))
         self.assertEqual(len(self.bank.moves), 1)
 
+    def test_the_key_sent_to_the_bank_is_the_banks_own_id_for_the_credit(self):
+        # Not the row id: those restart when the database is rebuilt, and the bank would replay an old sweep.
+        self.receive(ext='t1')
+        sweep.sweep_pending()
+        self.assertEqual(list(self.bank.moves), ['sweep-fake-t1'])
+        # A credit the bank gave no id for falls back to the row id.
+        self.assertEqual(sweep.movement_id_for(LedgerEntry(pk=7)), 'sweep-7')
+
+    def test_a_credit_swept_under_the_old_row_id_key_is_not_moved_again(self):
+        entry = self.receive(ext='t1')
+        sweep.lifecycle.move(self.shared, self.jar, entry.amount, description='Donation swept',
+                             movement_id=f'sweep-{entry.pk}')
+        self.assertEqual(sweep.sweep_pending().swept, [])
+        self.assertEqual(self.jar.balance, Decimal('100.00'))
+
     def test_running_again_never_moves_money_twice(self):
         self.receive()
         sweep.sweep_pending()

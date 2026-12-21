@@ -1,7 +1,7 @@
 """
 Move matched inbound money out of the pool or shared-intake account into the event's own account.
 
-Each credit is one movement, keyed on the credit itself (``sweep-<entry id>``), so a retry, a
+Each credit is one movement, keyed on the credit itself (``sweep-<provider>-<its id at the provider>``), so a retry, a
 repeated webhook or two runs at once cannot move it twice: the provider is given the same
 idempotency key and the ledger pair is only written once. A sweep that fails leaves the money
 where it is, visible on the pool account, and raises an alert. Pool accounts are empty after a
@@ -38,7 +38,14 @@ def enabled() -> bool:
 
 
 def movement_id_for(entry: LedgerEntry) -> str:
-    return f'sweep-{entry.pk}'
+    # The provider's own id for the credit, not the row id: row ids restart when the database is
+    # rebuilt, and a provider would then replay an earlier sweep instead of moving this one.
+    key = f'sweep-{entry.provider}-{entry.external_id}'
+    by_row = f'sweep-{entry.pk}'
+    if not entry.external_id or len(key) > 64:
+        return by_row
+    # Sweeps recorded before this change used the row id: keep that key so they are not moved again.
+    return by_row if LedgerEntry.objects.filter(movement_id=by_row).exists() else key
 
 
 def pending() -> list[LedgerEntry]:
