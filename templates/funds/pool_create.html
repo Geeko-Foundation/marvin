@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}Create inbound funding pool · Funding{% endblock %}
+
+{% block content %}
+<div class="breadcrumbs text-sm mb-2"><ul><li><a href="{% url 'funds:overview' %}">Funding</a></li><li><a href="{% url 'funds:pool' %}">Funding Pools</a></li><li>Create</li></ul></div>
+<h1 class="text-2xl font-bold mb-2">Create Inbound Funding Pool</h1>
+<p class="text-sm opacity-60 mb-4">Gives an event account details donors can pay into. An unused pool account is reused; a new one is opened only when none is free. Donations are matched to the event by its reference, then moved into the event's own account.</p>
+
+{% if not enabled %}
+<div class="alert alert-warning mb-4"><span>Inbound money is switched off, so no pool can be created yet.</span></div>
+{% endif %}
+
+<div class="card bg-base-100 shadow-sm"><div class="card-body">
+  {% if choices %}
+  <form method="post" class="grid gap-4 max-w-xl">
+    {% csrf_token %}
+    <label class="form-control">
+      <span class="label-text">Event</span>
+      <select name="event" id="pool-event" class="select select-bordered w-full" required>
+        <option value="">Choose an event</option>
+        {% for c in choices %}<option value="{{ c.key }}" data-end="{{ c.end|date:'Y-m-d' }}" data-currency="{{ c.currency }}" {% if posted.event == c.key %}selected{% endif %}>{{ c.owner }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="form-control">
+      <span class="label-text">Currency donors pay in</span>
+      <select name="currency" id="pool-currency" class="select select-bordered w-full">
+        {% for cur in currencies %}<option value="{{ cur }}" {% if posted.currency == cur %}selected{% endif %}>{{ cur }}</option>{% endfor %}
+      </select>
+      <span class="label-text-alt opacity-60 mt-1">Other currencies cannot take donations. Money is converted when it is moved into the event's account.</span>
+    </label>
+    <div class="grid grid-cols-2 gap-4">
+      <label class="form-control">
+        <span class="label-text">Donations accepted from</span>
+        <input type="date" name="start" value="{{ posted.start }}" class="input input-bordered w-full">
+        <span class="label-text-alt opacity-60 mt-1">Leave empty to start now.</span>
+      </label>
+      <label class="form-control">
+        <span class="label-text">Last day donations are expected</span>
+        <input type="date" name="end" id="pool-end" value="{{ posted.end }}" class="input input-bordered w-full" required>
+        <span class="label-text-alt opacity-60 mt-1">The account then stays reserved for 45 more days.</span>
+      </label>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-primary" {% if not enabled %}disabled{% endif %}>Create pool</button>
+      <a href="{% url 'funds:pool' %}" class="btn btn-ghost">Cancel</a>
+    </div>
+  </form>
+  <script>
+    (function () {
+      var event = document.getElementById('pool-event');
+      event.addEventListener('change', function () {
+        var option = event.options[event.selectedIndex];
+        var end = document.getElementById('pool-end');
+        var currency = document.getElementById('pool-currency');
+        if (option.dataset.end && !end.value) end.value = option.dataset.end;
+        if (option.dataset.currency) {
+          for (var i = 0; i < currency.options.length; i++) {
+            if (currency.options[i].value === option.dataset.currency) currency.selectedIndex = i;
+          }
+        }
+      });
+    })();
+  </script>
+  {% else %}
+  <p>No event can take donations yet.</p>
+  <p class="text-sm opacity-60">An event appears here once it has not finished and its own account has been opened under Funding.</p>
+  {% endif %}
+</div></div>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% if warnings %}
+{# Warnings stay on screen until dismissed. toast.js loads after the page content, so wait for it. #}
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    {% for text in warnings %}marvinToast('warning', '{{ text|escapejs }}');
+    {% endfor %}
+  });
+</script>
+{% endif %}

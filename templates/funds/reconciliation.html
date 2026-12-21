@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+
+{% block title %}Reconciliation · Funding{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-bold mb-2">Funding</h1>
+<p class="text-sm opacity-60 mb-4">The ledger compared with what the provider reports. A difference stays visible until someone records an entry that explains it.</p>
+{% include "funds/_tabs.html" with current="reconciliation" %}
+
+{% if can_act %}
+<form method="post" action="{% url 'funds:reconcile_now' %}" class="mb-4">{% csrf_token %}<button class="btn btn-primary btn-sm">Check now</button> <span class="text-xs opacity-60 ml-2">A check runs weekly by itself, and when Wise reports a balance change.</span></form>
+{% endif %}
+
+{% if runs %}
+<div class="grid gap-4 lg:grid-cols-[16rem_1fr]">
+  <ul class="menu bg-base-100 rounded-box shadow-sm self-start" aria-label="Runs">
+    {% for run in runs %}
+    <li><a href="?run={{ run.pk }}" class="{% if run.pk == selected.pk %}active{% endif %}"{% if run.pk == selected.pk %} aria-current="true"{% endif %}>
+      {{ run.ran_at|date:"j M Y" }}
+      {% if run.difference_count %}<span class="badge badge-warning badge-sm">{{ run.difference_count }} difference{{ run.difference_count|pluralize }}</span>{% else %}<span class="badge badge-success badge-sm">All match</span>{% endif %}
+    </a></li>
+    {% endfor %}
+  </ul>
+
+  <div class="card bg-base-100 shadow-sm">
+    <div class="card-body p-0">
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead><tr><th>Account</th><th>Currency</th><th class="text-right">Ledger</th><th class="text-right">Provider balance</th><th class="text-right">Difference</th><th></th></tr></thead>
+          <tbody>
+            {% for line in selected.lines.all %}
+            <tr {% if line.difference %}class="bg-error/10"{% endif %}>
+              <td>{{ line.account.label }}</td><td>{{ line.account.currency }}</td>
+              <td class="text-right tabular-nums">{{ line.ledger_balance|floatformat:"2g" }}</td>
+              <td class="text-right tabular-nums">{{ line.provider_balance|floatformat:"2g" }}</td>
+              <td class="text-right tabular-nums {% if line.difference %}text-error{% endif %}">{{ line.difference|floatformat:"2g" }}</td>
+              <td>
+                {% if line.state == 'match' %}<span class="badge badge-success">✓ Match</span>
+                {% elif line.state == 'corrected' %}<span class="badge badge-info">✎ Corrected</span>
+                {% elif line.state == 'superseded' %}<span class="badge badge-ghost">Superseded by a newer check</span>
+                {% else %}<span class="badge badge-error">✗ Difference</span>{% endif %}
+              </td>
+            </tr>
+            {% if line.state == 'open' and can_act %}
+            <tr class="bg-error/5"><td colspan="6">
+              <form method="post" action="{% url 'funds:reconcile_correct' line.pk %}" class="flex flex-wrap items-end gap-2">
+                {% csrf_token %}
+                <label class="form-control grow"><span class="label-text text-xs">Why is the ledger being brought in line with the provider?</span>
+                  <input name="reason" class="input input-bordered input-sm w-full" placeholder="For example: moved in the Wise app on 12 Dec" required></label>
+                <button class="btn btn-outline btn-sm" onclick="return confirm('Add a correction entry so the ledger shows the provider\'s figure?')">Correct the ledger</button>
+              </form>
+            </td></tr>
+            {% endif %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if selected.notes %}<p class="text-sm p-4">{{ selected.notes }}</p>{% endif %}
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="card bg-base-100 shadow-sm"><div class="card-body"><p class="opacity-60">No weekly check has run yet.</p></div></div>
+{% endif %}
+
+<h2 class="text-lg font-semibold mt-8 mb-1">What the provider has reported</h2>
+<p class="text-sm opacity-60 mb-3">Every credit or debit the provider tells us about on an account we track. "Not made by Marvin" means no ledger entry accounts for it, for example money moved in the provider's own app: finance and the committee are alerted, and the ledger is brought into line on this page.{% if events_total %} Showing the latest {{ events|length }} of {{ events_total }}.{% endif %}</p>
+<div class="card bg-base-100 shadow-sm"><div class="card-body p-0">
+  {% if events %}
+  <div class="overflow-x-auto"><table class="table table-sm">
+    <thead><tr><th>When (UTC)</th><th>Account</th><th>What</th><th class="text-right">Amount</th><th class="text-right">Balance after</th><th>Provider's label</th><th>Reference</th><th></th></tr></thead>
+    <tbody>
+      {% for e in events %}
+      <tr {% if not e.explained %}class="bg-error/10"{% endif %}>
+        <td class="whitespace-nowrap">{{ e.occurred_at|date:"j M H:i" }}</td>
+        <td>{{ e.account.label }}</td>
+        <td>{% if e.direction == 'in' %}Credit{% else %}Debit{% endif %}</td>
+        <td class="text-right tabular-nums {% if e.direction == 'in' %}text-success{% endif %}">{% if e.direction == 'in' %}+{% else %}−{% endif %} {{ e.amount|floatformat:"2g" }} {{ e.currency }}</td>
+        <td class="text-right tabular-nums">{% if e.balance_after is not None %}{{ e.balance_after|floatformat:"2g" }}{% else %}-{% endif %}</td>
+        <td>{{ e.channel|default:"-" }}</td>
+        <td>{{ e.reference|default:"-" }}</td>
+        <td>{% if e.explained %}<span class="badge badge-success badge-sm" title="{{ e.explanation }}">✓ Marvin</span>{% elif e.acknowledged %}<span class="badge badge-info badge-sm">✎ Corrected</span>{% else %}<span class="badge badge-error badge-sm">Not made by Marvin</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="p-4 opacity-60">Nothing reported yet. Once Wise notifications are switched on (see the README), every credit and debit on a tracked account appears here.</p>{% endif %}
+</div></div>
+{% endblock %}

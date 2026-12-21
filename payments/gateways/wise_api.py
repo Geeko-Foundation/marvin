@@ -3,14 +3,14 @@ Wise REST API client (live and sandbox).
 
 All HTTP traffic uses
 ``requests`` against ``https://api.wise-sandbox.com`` (sandbox) or
-``https://api.transferwise.com`` (production).
+``https://api.wise.com`` (production).
 
 Recipient verification flow
 ---------------------------
-1. :meth:`WiseApiClient.create_payee` - POST /v1/accounts
+1. :meth:`WiseApiClient.create_payee` - POST /2026Q4/accounts
 2. :meth:`WiseApiClient.add_bank_details` - PUT /v1/accounts/{id}
 3. Quote → transfer → fund (or sandbox simulation advance)
-4. :meth:`WiseApiClient.reverse_transfer` - PUT /v1/transfers/{id}/cancel
+4. :meth:`WiseApiClient.reverse_transfer` - PUT /2026Q4/transfers/{id}/cancel
 
 In the Wise sandbox, transfer progression after creation uses the official
 simulation endpoints (see Wise Simulation API docs).
@@ -31,7 +31,13 @@ from payments.gateways.wise_logging import record_wise_call
 # call holds a server worker until it is killed, part way through a payment.
 TIMEOUT = (5, 30)
 
-WISE_LIVE_BASE_URL = 'https://api.transferwise.com'
+# Wise's versioned API: https://docs.wise.com/api-reference (``/2026Q4`` is its latest stable release).
+# Calls are made under this prefix, apart from account-requirements, which has no versioned
+# equivalent that works without a quote (it stays on the unversioned ``/v1`` path).
+API_VERSION = '2026Q4'
+API_PATH = f'/{API_VERSION}'
+
+WISE_LIVE_BASE_URL = 'https://api.wise.com'
 
 APPROVE_IN_WISE = 'Approval sent to Wise. Approve it in Wise and it shows as paid here.'
 
@@ -78,7 +84,7 @@ class WiseApiClient:
         Bearer token from Wise.
     profile_id:
         Wise business/personal profile ID. When omitted, the first available
-        profile is resolved via GET /v2/profiles (business preferred).
+        profile is resolved via GET /2026Q4/profiles (business preferred).
     sandbox:
         When ``True`` (default), use the Wise sandbox host.
     """
@@ -171,14 +177,14 @@ class WiseApiClient:
         return data if data is not None else {}
 
     def get_profiles(self) -> list[dict]:
-        """GET /v2/profiles - list profiles available to the token."""
-        data = self._request('GET', '/v2/profiles')
+        """GET /2026Q4/profiles - list profiles available to the token."""
+        data = self._request('GET', f'{API_PATH}/profiles')
         if not isinstance(data, list):
             raise WiseApiError('Unexpected profiles response', payload={'response': data})
         return data
 
     def resolve_profile_id(self) -> str:
-        """Return the configured profile ID, or the business profile from GET /v2/profiles."""
+        """Return the configured profile ID, or the business profile from GET /2026Q4/profiles."""
         if self._resolved_profile_id:
             return self._resolved_profile_id
 
@@ -202,12 +208,12 @@ class WiseApiClient:
 
     def list_balances(self, types: str = 'STANDARD') -> list[dict]:
         """
-        GET /v4/profiles/{profileId}/balances - list balance accounts for the profile.
+        GET /2026Q4/profiles/{profileId}/balances - list balance accounts for the profile.
 
         ``types`` filters balance kinds (default ``STANDARD``).
         """
         profile_id = self.resolve_profile_id()
-        response = self._send('GET', f'/v4/profiles/{profile_id}/balances', params={'types': types})
+        response = self._send('GET', f'{API_PATH}/profiles/{profile_id}/balances', params={'types': types})
         try:
             data = response.json()
         except ValueError:
@@ -247,7 +253,7 @@ class WiseApiClient:
         """
         Create a recipient (payee) account with bank and address details.
 
-        POST /v1/accounts
+        POST /2026Q4/accounts
         """
         profile_id = self.resolve_profile_id()
         resolved_country = (country or self._country_from_iban(iban) or '').upper()
@@ -306,7 +312,7 @@ class WiseApiClient:
             payload['email'] = email
 
         headers = {'X-idempotence-uuid': str(uuid.uuid4())}
-        return self._request('POST', '/v1/accounts', payload, extra_headers=headers)
+        return self._request('POST', f'{API_PATH}/accounts', payload, extra_headers=headers)
 
     @staticmethod
     def _country_from_iban(iban: str | None) -> str | None:
@@ -351,11 +357,11 @@ class WiseApiClient:
         payload: dict[str, Any] = {'details': details}
         if bank_details_type:
             payload['type'] = bank_details_type
-        return self._request('PUT', f'/v1/accounts/{account_id}', payload)
+        return self._request('PUT', f'/v1/accounts/{account_id}', payload)  # shortcut: not in Wise's versioned reference, move it if Wise adds it
 
     def get_payee(self, account_id: int) -> dict:
-        """GET /v1/accounts/{accountId}"""
-        return self._request('GET', f'/v1/accounts/{account_id}')
+        """GET /2026Q4/accounts/{accountId}"""
+        return self._request('GET', f'{API_PATH}/accounts/{account_id}')
 
     def account_requirements(
         self,
@@ -380,7 +386,7 @@ class WiseApiClient:
 
     def get_rate(self, source_currency: str, target_currency: str) -> Decimal:
         """Wise's current rate for one unit of ``source_currency`` in ``target_currency``."""
-        rates = self._request('GET', f'/v1/rates?source={source_currency}&target={target_currency}')
+        rates = self._request('GET', f'{API_PATH}/rates?source={source_currency}&target={target_currency}')
         try:
             return Decimal(str(rates[0]['rate']))
         except (IndexError, KeyError, TypeError) as exc:
@@ -396,7 +402,7 @@ class WiseApiClient:
         target_account: int | None = None,
         preferred_pay_in: str = 'BALANCE',
     ) -> dict:
-        """POST /v3/profiles/{profileId}/quotes"""
+        """POST /2026Q4/profiles/{profileId}/quotes"""
         profile_id = self.resolve_profile_id()
         payload: dict[str, Any] = {
             'sourceCurrency': source_currency,
@@ -410,7 +416,7 @@ class WiseApiClient:
             payload['sourceAmount'] = float(source_amount)
         if target_account is not None:
             payload['targetAccount'] = target_account
-        return self._request('POST', f'/v3/profiles/{profile_id}/quotes', payload)
+        return self._request('POST', f'{API_PATH}/profiles/{profile_id}/quotes', payload)
 
     def create_transfer(
         self,
@@ -420,7 +426,7 @@ class WiseApiClient:
         reference: str,
         customer_transaction_id: str | None = None,
     ) -> dict:
-        """POST /v1/transfers"""
+        """POST /2026Q4/transfers"""
         payload = {
             'targetAccount': target_account,
             'quoteUuid': str(quote_id),
@@ -429,19 +435,19 @@ class WiseApiClient:
                 'reference': reference,
             },
         }
-        return self._request('POST', '/v1/transfers', payload)
+        return self._request('POST', f'{API_PATH}/transfers', payload)
 
     def create_batch_group(self, name: str, source_currency: str) -> dict:
-        """POST /v3/profiles/{profileId}/batch-groups: an empty batch, funded later in Wise."""
+        """POST /2026Q4/profiles/{profileId}/batch-groups: an empty batch, funded later in Wise."""
         profile_id = self.resolve_profile_id()
-        return self._request('POST', f'/v3/profiles/{profile_id}/batch-groups',
+        return self._request('POST', f'{API_PATH}/profiles/{profile_id}/batch-groups',
                              {'name': name, 'sourceCurrency': source_currency})
 
     def add_batch_transfer(self, group_id: str, *, quote_id, target_account: int, reference: str,
                            customer_transaction_id: str) -> dict:
-        """POST /v3/profiles/{profileId}/batch-groups/{id}/transfers"""
+        """POST /2026Q4/profiles/{profileId}/batch-groups/{id}/transfers"""
         profile_id = self.resolve_profile_id()
-        return self._request('POST', f'/v3/profiles/{profile_id}/batch-groups/{group_id}/transfers', {
+        return self._request('POST', f'{API_PATH}/profiles/{profile_id}/batch-groups/{group_id}/transfers', {
             'targetAccount': target_account,
             'quoteUuid': str(quote_id),
             'customerTransactionId': customer_transaction_id,
@@ -451,18 +457,18 @@ class WiseApiClient:
     def complete_batch_group(self, group_id: str) -> dict:
         """Close a batch so it can be funded in Wise. Wise asks for its current version."""
         profile_id = self.resolve_profile_id()
-        path = f'/v3/profiles/{profile_id}/batch-groups/{group_id}'
+        path = f'{API_PATH}/profiles/{profile_id}/batch-groups/{group_id}'
         version = self._request('GET', path)['version']
         return self._request('PATCH', path, {'version': version, 'status': 'COMPLETED'})
 
     def fund_transfer(self, transfer_id: int, funding_type: str = 'BALANCE') -> dict:
         """
-        POST /v3/profiles/{profileId}/transfers/{transferId}/payments
+        POST /2026Q4/profiles/{profileId}/transfers/{transferId}/payments
 
         Wise refuses with 403 when the payment has to be approved in Wise.
         """
         profile_id = self.resolve_profile_id()
-        path = f'/v3/profiles/{profile_id}/transfers/{transfer_id}/payments'
+        path = f'{API_PATH}/profiles/{profile_id}/transfers/{transfer_id}/payments'
         body = {'type': funding_type}
 
         response = self._send('POST', path, json=body)
@@ -486,11 +492,11 @@ class WiseApiClient:
         """
         Advance a sandbox transfer via Wise Simulation API.
 
-        GET /v1/simulation/transfers/{transferId}/{step}
+        GET /2026Q4/simulation/transfers/{transferId}/{step}
         """
         if not self.sandbox:
             raise WiseApiError('Sandbox simulation is only available in sandbox mode.')
-        path = f'/v1/simulation/transfers/{transfer_id}/{step}'
+        path = f'{API_PATH}/simulation/transfers/{transfer_id}/{step}'
         return self._request('GET', path, allow_error=True)
 
     def advance_sandbox_transfer(
@@ -572,16 +578,16 @@ class WiseApiClient:
             return self.get_transfer(transfer_id)
 
     def get_transfer(self, transfer_id: int) -> dict:
-        """GET /v1/transfers/{transferId}"""
-        return self._request('GET', f'/v1/transfers/{transfer_id}')
+        """GET /2026Q4/transfers/{transferId}"""
+        return self._request('GET', f'{API_PATH}/transfers/{transfer_id}')
 
     def reverse_transfer(self, transfer_id: int) -> dict:
         """
         Cancel / reverse a transfer.
 
-        PUT /v1/transfers/{transferId}/cancel
+        PUT /2026Q4/transfers/{transferId}/cancel
         """
-        return self._request('PUT', f'/v1/transfers/{transfer_id}/cancel')
+        return self._request('PUT', f'{API_PATH}/transfers/{transfer_id}/cancel')
 
     def test_recipient(
         self,
@@ -673,9 +679,9 @@ class WiseApiClient:
         }
 
     def get_currencies(self) -> list[str]:
-        """GET /v1/currencies - returns supported currency codes."""
+        """GET /2026Q4/currencies - returns supported currency codes."""
         try:
-            data = self._request('GET', '/v1/currencies')
+            data = self._request('GET', f'{API_PATH}/currencies')
             if isinstance(data, list):
                 return [item['code'] for item in data]
         except WiseApiError:
