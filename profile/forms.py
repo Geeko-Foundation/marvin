@@ -10,10 +10,11 @@ from profile.services.wise_recipient import (
     currency_for_method,
 )
 
+# The one list of currencies: bank accounts, expenses and event budgets all use it.
 CURRENCY_CHOICES = [
     ('EUR', 'EUR'), ('USD', 'USD'), ('GBP', 'GBP'), ('BRL', 'BRL'),
     ('CZK', 'CZK'), ('PLN', 'PLN'), ('AUD', 'AUD'), ('INR', 'INR'),
-    ('IDR', 'IDR'), ('JPY', 'JPY'),
+    ('IDR', 'IDR'), ('JPY', 'JPY'), ('CHF', 'CHF'),
 ]
 
 INPUT_CLASS = 'input input-bordered w-full'
