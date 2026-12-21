@@ -15,6 +15,7 @@ from django.core.validators import MinValueValidator
 from django.db.models import Q
 
 from marvin.validators import NAME, line, restrict, single_line, text
+from profile.forms import CURRENCY_CHOICES  # one list for bank accounts, expenses and budgets
 from profile.models import UserProfile
 from tsp.models import (
     OPTIONAL_EXPENSE_CATEGORIES,
@@ -26,12 +27,6 @@ from tsp.models import (
     RequestState,
     TravelRequest,
 )
-
-CURRENCY_CHOICES = [
-    ('EUR', 'EUR'), ('USD', 'USD'), ('GBP', 'GBP'), ('BRL', 'BRL'),
-    ('CZK', 'CZK'), ('PLN', 'PLN'), ('AUD', 'AUD'), ('INR', 'INR'),
-    ('IDR', 'IDR'), ('JPY', 'JPY'), ('CHF', 'CHF'),
-]
 
 INPUT_CLASS = 'input input-bordered w-full'
 
