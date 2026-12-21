@@ -1,6 +1,7 @@
 {% load tsp_tags %}
 <h2 class="text-2xl font-bold mb-6">Committee</h2>
 
+<div id="committee-live" hx-get="{{ request.get_full_path }}" hx-trigger="every 15s [quiet(this)]" hx-select="#committee-live" hx-swap="outerHTML">
 <div class="stats stats-vertical lg:stats-horizontal shadow w-full mb-6 bg-base-100">
   <a class="stat hover:bg-base-200" href="{% url 'reports' %}?status=submitted">
     <div class="stat-title">Pending Review</div>
@@ -14,7 +15,7 @@
   </a>
 </div>
 
-<div class="grid gap-6 lg:grid-cols-3 mb-6">
+<div class="grid grid-cols-1 gap-6 lg:grid-cols-3 mb-6">
   {% for item in state_counts %}
   <a class="stat bg-base-100 rounded-box shadow-sm hover:bg-base-200"
      href="{% url 'reports' %}?status={{ item.state }}">
@@ -47,7 +48,7 @@
           {% for req in pending %}
           <tr>
             <td><input type="checkbox" class="checkbox checkbox-sm select-pending" name="request_ids" value="{{ req.pk }}" aria-label="Select {{ req.reference }}"></td>
-            <td>{{ req.reference }}</td>
+            <td><a href="{% url 'request_detail' req.pk %}" class="link link-primary font-medium">{{ req.reference }}</a></td>
             <td>{{ req.user.get_full_name|default:req.user.username }}</td>
             <td>{{ req.event.name }}</td>
             <td>{{ req.created_at|date }}</td>
@@ -61,11 +62,11 @@
     <div class="flex flex-wrap items-center gap-2 mt-3">
       <input type="text" name="notes" class="input input-bordered input-sm grow"
              placeholder="Note for the requester (required to reject)" aria-label="Note for the requester">
-      <button type="submit" name="action" value="approve" class="btn btn-sm">Approve as requested</button>
-      <button type="submit" name="action" value="reject" class="btn btn-sm btn-outline btn-error">Reject selected</button>
+      <button type="submit" name="action" value="approve" class="btn btn-sm" id="approve-selected" disabled>Approve selected</button>
+      <button type="submit" name="action" value="reject" class="btn btn-sm btn-outline btn-error" id="reject-selected" disabled>Reject selected</button>
     </div>
     <p class="text-xs opacity-60 mt-1">
-      Approving here approves the full amount requested. Open a request to approve a different amount.
+      Approving here approves the event's usual share of what each person asked for. Open a request to approve a different amount.
     </p>
     </form>
     {% include 'partials/pagination.html' with page_obj=pending param='pending_page' %}
@@ -75,24 +76,40 @@
   </div>
 </div>
 
-{% if event_summaries %}
-<div class="card bg-base-100 shadow-sm">
+</div>
+
+{% if proposed_events %}
+<div class="card bg-base-100 shadow-sm mb-6 border border-info">
   <div class="card-body">
-    <h2 class="card-title">Event Summary (Last 90 Days)</h2>
-    <div class="grid gap-4 md:grid-cols-2">
-      {% for summary in event_summaries %}
-      <div class="border border-base-300 rounded-box p-4">
-        <h3 class="font-semibold">{{ summary.event.name }}</h3>
-        <p class="text-sm opacity-60">{{ summary.total }} request{{ summary.total|pluralize }}</p>
-      </div>
+    <h2 class="card-title">Proposed events</h2>
+    <ul class="divide-y divide-base-300">
+      {% for event in proposed_events %}
+      <li class="flex flex-wrap items-center justify-between gap-2 py-2">
+        <span>{{ event.name }} <span class="text-sm opacity-60">· {{ event.location }} · {{ event.start_date|date:"j M Y" }} · by {{ event.proposed_by.get_full_name|default:event.proposed_by.username }}{% if event.suggested_budget %} · suggested {{ event.suggested_budget|floatformat:"0g" }} {{ event.budget_currency }}{% endif %}</span></span>
+        <span class="flex flex-wrap gap-2">
+          <a href="{% url 'event_edit' event.pk %}" class="btn btn-sm btn-outline">Review</a>
+          {% include "tsp/events/_proposal_actions.html" %}
+        </span>
+      </li>
       {% endfor %}
-    </div>
+    </ul>
   </div>
 </div>
 {% endif %}
 
+{% include "tsp/dashboard/_event_money.html" %}
+
 <script>
-  document.getElementById('select-all-pending')?.addEventListener('change', function () {
-    document.querySelectorAll('.select-pending').forEach(box => { box.checked = this.checked; });
+  // Listens on the page, not the boxes, so it keeps working after the queue refreshes itself.
+  document.addEventListener('change', function (event) {
+    if (event.target.id === 'select-all-pending') {
+      document.querySelectorAll('.select-pending').forEach(function (box) { box.checked = event.target.checked; });
+    } else if (!event.target.classList.contains('select-pending')) {
+      return;
+    }
+    var any = [...document.querySelectorAll('.select-pending')].some(function (box) { return box.checked; });
+    var approve = document.getElementById('approve-selected');
+    approve.disabled = document.getElementById('reject-selected').disabled = !any;
+    approve.classList.toggle('btn-success', any);
   });
 </script>

@@ -1,0 +1,19 @@
+{% if show %}
+<div class="card bg-base-100 shadow-sm mb-6"><div class="card-body">
+  <h2 class="card-title text-base">Where will you stay?</h2>
+  <p class="text-sm">
+    {% if offer_count %}{{ offer_count }} hotel{{ offer_count|pluralize }} {{ offer_count|pluralize:"is,are" }} offering rooms for the group{% if hold_hours is not None %}; the earliest hold ends in {{ hold_hours }}h{% endif %}.
+    {% else %}Hotels are being asked about rooms for your group.{% endif %}
+    {% if suggested %}Suggested: <strong>{{ suggested.0|floatformat:"0" }}–{{ suggested.1|floatformat:"0" }} {{ suggested.2 }} per night</strong>.{% endif %}
+    {{ member_count }} {{ member_count|pluralize:"person is,people are" }} in the chat.
+  </p>
+  <div class="card-actions items-center">
+    {% if is_member %}
+    <a href="{% url 'chat-room' room.pk %}" class="btn btn-primary btn-sm">Join the discussion</a>
+    {% else %}
+    <form method="post" action="{% url 'chat-join' event.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm">Join the group</button></form>
+    {% endif %}
+  </div>
+  <p class="text-xs opacity-60">Booking is up to you. Marvin only asks hotels to hold rooms; a hold can lapse.</p>
+</div></div>
+{% endif %}

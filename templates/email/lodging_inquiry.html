@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<body style="margin:0;padding:0;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:24px 0;">
+<tr><td align="center">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:8px;padding:28px;">
+<tr><td style="font-size:15px;line-height:1.55;">
+{% if reminder %}<p style="margin:0 0 16px;padding:10px 12px;background:#fef3c7;border-radius:6px;">A gentle reminder: we have not yet heard back about the request below.</p>{% endif %}
+<p style="margin:0 0 14px;">Hello,</p>
+<p style="margin:0 0 14px;">{{ organiser_name }} is organising travel for a group going to <strong>{{ event.name }}</strong> in {{ event.location }}, and would like to know whether {{ inquiry.hotel_name }} has rooms for them.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 14px;font-size:15px;">
+<tr><td style="padding:2px 16px 2px 0;color:#6b7280;">Check-in</td><td><strong>{{ inquiry.asked_check_in|date:"l j F Y" }}</strong></td></tr>
+<tr><td style="padding:2px 16px 2px 0;color:#6b7280;">Check-out</td><td><strong>{{ inquiry.asked_check_out|date:"l j F Y" }}</strong> ({{ nights }} night{{ nights|pluralize }})</td></tr>
+<tr><td style="padding:2px 16px 2px 0;color:#6b7280;">Guests</td><td><strong>{{ inquiry.asked_guests }}</strong></td></tr>
+{% if inquiry.asked_rate %}<tr><td style="padding:2px 16px 2px 0;color:#6b7280;">Rate we have checked</td><td><strong>{{ inquiry.asked_rate|floatformat:"0" }} {{ inquiry.asked_currency }}</strong> per night</td></tr>{% endif %}
+</table>
+<p style="margin:0 0 14px;">Could you tell us whether you have availability, and confirm the rate above for the group? If you can, please also hold the rooms for about <strong>72 hours</strong> while the group decides. No payment or deposit is being asked for now.</p>
+<p style="margin:0 0 20px;">The group members book and pay for their own rooms directly with you. We do not make bookings on their behalf, and we are not asking you to take one from us.</p>
+
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 10px;"><tr>
+<td style="background:#15803d;border-radius:6px;"><a href="{{ urls.available }}" style="display:inline-block;padding:12px 20px;color:#ffffff;text-decoration:none;font-weight:bold;">Rooms available</a></td>
+</tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 10px;"><tr>
+<td style="background:#1d4ed8;border-radius:6px;"><a href="{{ urls.changes }}" style="display:inline-block;padding:12px 20px;color:#ffffff;text-decoration:none;font-weight:bold;">Available with changes</a></td>
+</tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 20px;"><tr>
+<td style="background:#e5e7eb;border-radius:6px;"><a href="{{ urls.declined }}" style="display:inline-block;padding:12px 20px;color:#1f2937;text-decoration:none;font-weight:bold;">No availability</a></td>
+</tr></table>
+
+<p style="margin:0 0 14px;font-size:13px;color:#6b7280;">You do not need an account. If a button does not work, copy the address into your browser:<br>
+{{ urls.available }}</p>
+<p style="margin:0 0 14px;">You can also simply reply to this email and {{ organiser_name }} will receive it.</p>
+<p style="margin:0;">Thank you,<br>{{ app_name|default:"Marvin" }}, on behalf of {{ organiser_name }}</p>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>

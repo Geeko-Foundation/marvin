@@ -6,7 +6,7 @@ production security, performance optimizations, and strict environment validatio
 """
 
 from .settings import *
-from .utils import env, env_bool, env_list
+from .utils import env, env_bool
 from django.core.exceptions import ImproperlyConfigured
 
 # ==============================================================================
@@ -50,21 +50,30 @@ X_FRAME_OPTIONS = 'DENY'
 # PERFORMANCE & DATABASE
 # ==============================================================================
 
-# Database persistent connections (reduces connection overhead under load)
-DATABASES['default']['CONN_MAX_AGE'] = int(env('DATABASE_CONN_MAX_AGE', '60'))
+# PostgreSQL. Only the credentials belong in .env; the rest are the usual
+# defaults, which a host such as Railway can still override.
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': env('DATABASE_NAME', 'marvin'),
+        'USER': env('DATABASE_USER'),
+        'PASSWORD': env('DATABASE_PASSWORD'),
+        'HOST': env('DATABASE_HOST', 'localhost'),
+        'PORT': env('DATABASE_PORT', '5432'),
+        # Reuse a connection for a minute rather than opening one per request.
+        'CONN_MAX_AGE': 60,
+    }
+}
 
-# PostgreSQL configuration template (uncomment when enabling PostgreSQL database backend)
-# DATABASES = {
-#     'default': {
-#         'ENGINE': 'django.db.backends.postgresql',
-#         'NAME': env('DATABASE_NAME', 'marvin'),
-#         'USER': env('DATABASE_USER', 'marvin'),
-#         'PASSWORD': env('DATABASE_PASSWORD', ''),
-#         'HOST': env('DATABASE_HOST', 'localhost'),
-#         'PORT': env('DATABASE_PORT', '5432'),
-#         'CONN_MAX_AGE': int(env('DATABASE_CONN_MAX_AGE', '60')),
-#     }
-# }
+# Sign-in and other limits in the database, so every worker shares the counts
+# and a deploy does not reset them. The table is made by createcachetable.
+CACHES['limits'] = {
+    'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+    'LOCATION': 'marvin_limits',
+    'TIMEOUT': CACHES['limits']['TIMEOUT'],
+    'OPTIONS': {'MAX_ENTRIES': 100_000},
+}
+
 
 # ==============================================================================
 # STATIC & MEDIA ASSETS
@@ -94,20 +103,12 @@ TWO_FACTOR_ENFORCED = env_bool('TWO_FACTOR_ENFORCED', default=True)
 
 # Live exchange rates fetching
 EXCHANGE_RATES_FETCH = env_bool('EXCHANGE_RATES_FETCH', default=True)
+WISE_BALANCE_FETCH = USE_WISE and env_bool('WISE_BALANCE_FETCH', default=True)
 
-# Email Delivery Configuration
-MAILERS = {
-    'default': {
-        'BACKEND': "django.core.mail.backends.smtp.EmailBackend",
-        'OPTIONS': {
-            'host': env('EMAIL_HOST', 'localhost'),
-            'use_tls': True,    # port is not needed: it defaults to 587 with use_tls True.
-            'username': env('EMAIL_HOST_USER', ''),
-            'password': env('EMAIL_HOST_PASSWORD', ''),
-            'default_from_email': env('DEFAULT_FROM_EMAIL', ''),
-        },
-    },
-}
+#  request timeout
+REQUEST_GRACE_DAYS = int(env('REQUEST_GRACE_DAYS', '14'))
+# request number start
+REQUEST_NUMBER_START = 1000
 
 # ==============================================================================
 # LOGGING

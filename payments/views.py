@@ -4,12 +4,16 @@ import logging
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.html import escape
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods, require_POST
 
 from payments.forms import ProcessPaymentForm
+from payments.gateways.wise_api import WiseApiError
+from payments.gateways.wise_funds import WiseFundsProvider
 from payments.models import PaymentRecord, WiseLogEntry, masked, transfer_id_in
 from payments.registry import (
     check_payment_permission,
@@ -27,6 +31,11 @@ from payments.webhooks import (
 from tsp.decorators import login_required
 
 logger = logging.getLogger('marvin.wise')
+
+PAYMENT_CRASHED = (
+    'Something went wrong on our side. Check the payment\'s status in the queue '
+    'before trying again, and tell an admin.'
+)
 
 
 def _require_payment_permission(view_func):
@@ -46,6 +55,23 @@ def _require_payment_permission(view_func):
     return login_required(wrapper)
 
 
+# Wise calls made by one visit to the payment queue to bring its statuses up to date.
+STATUS_CHECKS_PER_VISIT = 5
+
+PROGRESS_STEPS = ('Ready to pay', 'Sent to Wise', 'Approved in Wise', 'Money sent')
+# Where each Wise transfer status sits among the steps above.
+_STEP_FOR_TRANSFER = {'processing': 2, 'funds_converted': 2, 'outgoing_payment_sent': 3}
+
+
+def _progress(sending, in_batch):
+    """The payment's steps as (label, reached), for the progress bar on the queue."""
+    if sending:
+        reached = _STEP_FOR_TRANSFER.get(sending.metadata.get('transfer_status'), 1)
+    else:
+        reached = 1 if in_batch else 0
+    return [(label, i <= reached) for i, label in enumerate(PROGRESS_STEPS)]
+
+
 @_require_payment_permission
 def dashboard(request):
     """
@@ -56,23 +82,42 @@ def dashboard(request):
     """
     service = PaymentService()
     adapter = service.adapter
+    queue = list(service.get_queue())
+    under_way = service.payments_under_way_by_object(queue)
 
     # Ask Wise about transfers still waiting, so a settled one leaves the queue
-    # without waiting for a webhook. shortcut: one Wise call per waiting
-    # transfer on each visit; fine for a short queue.
-    for obj in service.get_queue():
-        for record in service._payments_under_way(obj).exclude(status='exported').exclude(external_id=None):
-            service.refresh_status(record)
+    # without waiting for a webhook. Only a few per visit, the ones asked about
+    # longest ago first, so a long queue does not make the page wait on Wise.
+    waiting = sorted(
+        (record for records in under_way.values() for record in records
+         if record.status != 'exported' and record.external_id),
+        key=lambda record: record.updated_at,
+    )
+    settled = False
+    for record in waiting[:STATUS_CHECKS_PER_VISIT]:
+        before = record.status
+        service.refresh_status(record)
+        settled = settled or record.status != before
+    if settled:
+        queue = list(service.get_queue())
+        under_way = service.payments_under_way_by_object(queue)
 
     queue_items = []
-    for obj in service.get_queue():
+    for obj in queue:
         ctx = adapter.get_queue_item_context(obj)
         ctx['object'] = obj
         ctx['object_id'] = obj.pk
         ctx['detail_url'] = adapter.get_detail_url(obj)
-        under_way = service._payments_under_way(obj)
-        ctx['in_batch'] = under_way.filter(status='exported').first()
-        ctx['sending'] = under_way.exclude(status='exported').first()
+        records = under_way[obj.pk]
+        ctx['in_batch'] = next((r for r in records if r.status == 'exported'), None)
+        ctx['sending'] = next((r for r in records if r.status != 'exported'), None)
+        ctx['progress'] = _progress(ctx['sending'], ctx['in_batch'])
+        ctx['current_step'] = sum(reached for _, reached in ctx['progress'])
+        if ctx['sending']:
+            status = _status_context(ctx['sending'])
+            ctx['status_url'] = status['status_url']
+            ctx['status_message'] = status['message']
+            ctx['awaiting_approval'] = status['awaiting_approval']
         queue_items.append(ctx)
 
     batch_gateways = [gw for gw in get_all_gateways() if gw.supports_batch_export]
@@ -106,6 +151,7 @@ def process_payment(request):
         return redirect('payments:dashboard')
 
     service = PaymentService()
+    record = None
     try:
         record = service.process_payment(
             object_id=form.cleaned_data['object_id'],
@@ -116,30 +162,40 @@ def process_payment(request):
         label = gateway.label if gateway else record.gateway_id
         # Say what actually happened: a refused transfer is not a payment.
         if record.status in ('success', 'completed') and record.metadata.get('sandbox'):
-            messages.warning(request, f'{record.reference} went through the Wise sandbox. No real money was sent.')
+            level, text = messages.WARNING, f'{record.reference} went through the Wise sandbox. No real money was sent.'
         elif record.status in ('success', 'completed'):
-            messages.success(request, f'Paid {record.reference} via {label}.')
+            level, text = messages.SUCCESS, f'Paid {record.reference} via {label}.'
         elif record.status == 'failed':
             reason = record.metadata.get('error') or 'no reason was given'
-            messages.error(request, f'{record.reference} was not paid. {label} refused it: {reason}')
+            level, text = messages.ERROR, f'{record.reference} was not paid. {label} refused it: {reason}'
         elif record.metadata.get('awaiting_approval'):
-            messages.info(request, f'{record.reference}: approval sent to Wise. Approve it in Wise and it shows as paid here.')
+            level, text = messages.INFO, f'{record.reference}: approval sent to Wise. Approve it in Wise and it shows as paid here.'
         elif record.metadata.get('error'):
             # The transfer exists but Wise stopped it part way, so say why.
-            messages.warning(
-                request,
+            level, text = messages.WARNING, (
                 f'{record.reference} was created in {label} but Wise is holding it: '
-                f'{record.metadata["error"]} It stays in the queue and cannot be paid twice.',
+                f'{record.metadata["error"]} It stays in the queue and cannot be paid twice.'
             )
         else:
-            messages.info(
-                request,
+            level, text = messages.INFO, (
                 f'{record.reference} was sent via {label} and is waiting to settle. '
-                'It leaves the queue once Wise confirms the transfer.',
+                'It leaves the queue once Wise confirms the transfer.'
             )
-    except Exception as exc:
-        messages.error(request, str(exc))
+    except (ValueError, WiseApiError) as exc:
+        level, text = messages.ERROR, str(exc)
+    except Exception:
+        # A bug, not a refusal: keep the traceback in the log, not on finance's screen.
+        logger.exception('Payment of queue item %s failed', form.cleaned_data['object_id'])
+        level, text = messages.ERROR, PAYMENT_CRASHED
 
+    # The queue page sends this through htmx and swaps in the payment's status.
+    if request.headers.get('HX-Request'):
+        if record is None:
+            response = HttpResponse(f'<p class="text-sm text-error mt-3">{escape(text)}</p>')
+        else:
+            response = render(request, 'payments/_status.html', _status_context(record, message=text))
+        return _toast(response, level, text)
+    messages.add_message(request, level, text)
     return redirect('payments:dashboard')
 
 
@@ -188,8 +244,12 @@ def batch_export(request):
         response = HttpResponse(content, content_type=content_type)
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
         return response
-    except Exception as exc:
+    except (ValueError, WiseApiError) as exc:
         messages.error(request, str(exc))
+        return redirect('payments:dashboard')
+    except Exception:
+        logger.exception('Batch export via %s failed', gateway_id)
+        messages.error(request, PAYMENT_CRASHED)
         return redirect('payments:dashboard')
 
 
@@ -200,34 +260,70 @@ def payment_status(request, pk):
 
     Used by the dashboard to poll async gateway transfers (e.g. Wise API).
     """
-    record = get_object_or_404(PaymentRecord, pk=pk)
-    service = PaymentService()
-    record = service.refresh_status(record)
+    record = PaymentService().refresh_status(get_object_or_404(PaymentRecord, pk=pk))
+    status = _status_context(record)
+    if request.headers.get('HX-Request'):
+        response = render(request, 'payments/_status.html', status)
+        if status['final']:
+            # Polling stops at the final answer, so this toast shows once.
+            level = messages.SUCCESS if status['paid'] else messages.ERROR
+            _toast(response, level, f'{record.reference}: {status["message"]}')
+        return response
+    return JsonResponse({
+        'id': record.pk,
+        'external_id': record.external_id,
+        'status': record.status,
+        'paid': status['paid'],
+        'final': status['final'],
+        'message': status['message'],
+        'progress': [reached for _, reached in status['progress']],
+    })
+
+
+def _toast(response, level, text):
+    """Have the page show ``text`` as a toast once htmx swaps in ``response`` (static/js/toast.js)."""
+    response['HX-Trigger'] = json.dumps({'marvin-toast': {'level': messages.DEFAULT_TAGS[level], 'text': text}})
+    return response
+
+
+def _status_context(record, message=None):
+    """What the payment status fragment shows for ``record``."""
     paid = record.status in ('success', 'completed')
     failed = record.status in ('failed', 'cancelled')
-    if paid:
+    awaiting = record.status == 'processing' and (
+        record.metadata.get('awaiting_approval')
+        or record.metadata.get('transfer_status') == 'incoming_payment_waiting'
+    )
+    if message:
+        pass
+    elif paid:
         message = f'Paid. Wise confirmed the transfer for {record.reference}.'
     elif failed:
         reason = record.metadata.get('error') or record.metadata.get('transfer_status') or record.status
         message = f'Not paid: {reason}. Reload the page to pay it again.'
     elif record.metadata.get('error'):
         message = f'Waiting for Wise. Wise is holding it: {record.metadata["error"]}'
-    elif record.metadata.get('transfer_status') == 'incoming_payment_waiting':
-        message = 'Approval sent to Wise. Approve it in Wise and it shows as paid here.'
+    elif awaiting:
+        batch = record.metadata.get('batch_name')
+        message = (f'In the Wise batch "{batch}". ' if batch else '') + 'Approval sent to Wise.'
     else:
         message = f'Waiting for Wise to confirm ({record.get_status_display()}).'
-    return JsonResponse({
-        'id': record.pk,
-        'external_id': record.external_id,
-        'status': record.status,
+    return {
+        'pay_id': record.object_id,
+        'status_url': reverse('payments:status', args=[record.pk]),
+        'message': message,
         'paid': paid,
         'final': paid or failed,
-        'message': message,
-    })
+        'awaiting_approval': awaiting,
+        'wise_url': 'https://wise-sandbox.com/' if settings.WISE_API_SANDBOX else 'https://wise.com/',
+        'progress': (progress := _progress(record, None)),
+        'current_step': sum(reached for _, reached in progress),
+    }
 
 
-@login_required
+@_require_payment_permission
 def gateway_currencies(request, gateway_id):
+
     """
     JSON endpoint listing ISO currency codes supported by a gateway.
 
@@ -240,15 +336,98 @@ def gateway_currencies(request, gateway_id):
 
 
 def _log_webhook(request, signed):
-    """Keep every delivery Wise makes, signed or not, in the Wise log."""
-    try:
-        body = json.loads(request.body)
-    except ValueError:
-        body = {'text': request.body.decode('utf-8', 'replace')[:5000]}
+    """
+    Note every delivery in the Wise log, and keep the body of the signed ones.
+
+    Anyone can post to this address, so an unsigned body is not stored: the
+    log would otherwise hold whatever a stranger chose to send, at any size.
+    """
+    if not signed:
+        body = {'unsigned': f'{len(request.body)} bytes, not kept'}
+    else:
+        try:
+            body = json.loads(request.body)
+        except ValueError:
+            body = {'text': request.body.decode('utf-8', 'replace')[:5000]}
     WiseLogEntry.objects.create(
         kind=WiseLogEntry.WEBHOOK, method='POST', path=request.path[:300],
         request_body=masked(body), transfer_id=transfer_id_in('', body), signature_valid=signed,
     )
+
+
+def _funds_notification(actions):
+    """
+    Act on a Wise notification about incoming money.
+
+    A credited incoming transfer is fetched and recorded; failing to read it is a 502 so Wise
+    retries. Statement re-reads are only a backstop (statements may need SCA), so a failure there
+    is logged and answered 200; the weekly reconciliation finds anything missed.
+    """
+    from funds import ingest
+    from funds.base import ProviderError
+    from funds.models import FundAccount
+    from funds.registry import get_provider
+
+    provider = get_provider('wise')
+    if provider is None:
+        return JsonResponse({'status': 'ignored: funds provider not loaded'})
+    created = 0
+    try:
+        for transfer_id in actions['fetch']:
+            created += len(ingest.record([provider.fetch_incoming(transfer_id)]))
+    except ProviderError:
+        logger.exception('Wise incoming transfer could not be read back')
+        return JsonResponse({'error': 'Could not read the incoming transfer.'}, status=502)
+
+    refresh = actions['refresh']
+    if refresh:
+        accounts = FundAccount.objects.filter(provider='wise', is_active=True).exclude(external_id='')
+        if '*' not in refresh:
+            accounts = accounts.filter(external_id__in=refresh)
+        for account in accounts:
+            try:
+                created += len(ingest.sync_account(provider, account))
+            except ProviderError:
+                logger.warning('Wise statement for balance %s could not be read', account.external_id, exc_info=True)
+    _sweep_after_recording()
+    _handle_balance_changes(actions.get('changes', []))
+    if refresh:
+        _check_balances(provider.provider_id, refresh, settled=bool(actions.get('changes')))
+    return JsonResponse({'status': 'ok', 'recorded': created})
+
+
+def _handle_balance_changes(changes):
+    """Keep what Wise says changed each balance and tell finance about anything Marvin did not do."""
+    from funds import reconcile
+
+    try:
+        reconcile.handle_changes(changes)
+    except Exception:
+        logger.exception('Recording Wise balance changes failed')
+
+
+def _check_balances(provider_id, refresh, settled=False):
+    """Compare the balances Wise just reported with the ledger. A failure here never fails the webhook."""
+    from funds import reconcile
+
+    try:
+        reconcile.check_accounts(provider_id, refresh, settled=settled)
+    except Exception:
+        logger.exception('Balance check after a Wise notification failed')
+
+
+def _sweep_after_recording():
+    """Move newly matched donations into their event accounts. A failure here never fails the webhook.
+
+    The credit is already recorded and a failed sweep alerts finance, so Wise need not retry; the
+    ``funds_sweep`` command picks up anything left over.
+    """
+    from funds import sweep
+
+    try:
+        sweep.sweep_pending()
+    except Exception:
+        logger.exception('Sweeping matched donations failed')
 
 
 @csrf_exempt
@@ -264,6 +443,8 @@ def wise_webhook(request):
     Wise retries on any non-2xx, so an event we have no record for is still
     answered 200. Only an unusable request is refused.
     """
+    if not settings.USE_WISE:
+        raise Http404
     # Wise checks the URL answers before saving it, by visiting it and by
     # sending a test notification. Neither carries anything to act on.
     if request.method != 'POST' or request.META.get(TEST_HEADER, '').lower() == 'true':
@@ -286,6 +467,10 @@ def wise_webhook(request):
         return JsonResponse({'error': 'Malformed JSON.'}, status=400)
     if not isinstance(event, dict):
         return JsonResponse({'error': 'Malformed JSON.'}, status=400)
+
+    actions = WiseFundsProvider.notification_actions(event, request.headers.get('X-Delivery-Id', ''))
+    if actions['fetch'] or actions['refresh']:
+        return _funds_notification(actions)
 
     transfer_id = transfer_id_from(event)
     if transfer_id is None:

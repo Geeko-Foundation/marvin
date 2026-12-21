@@ -1,27 +1,32 @@
 """TSP views: auth, onboarding, events, travel requests, reports, and search."""
 
 import csv
+import os
 import re
 import time
 from decimal import Decimal, InvalidOperation
+from functools import partial
+
+import requests
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
-from django.core.cache import cache
+from django.core.cache import caches
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Q, Sum, Value
+from django.db.models import Count, ProtectedError, Q, Sum, Value
 from django.db.models.functions import Coalesce, NullIf
-from django.http import FileResponse, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.http import url_has_allowed_host_and_scheme, urlsafe_base64_decode
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 from django_tables2 import RequestConfig
 
@@ -45,15 +50,19 @@ from profile.services.wise_verification import (
     WiseVerificationError,
     init_verification_state,
     run_verification_step,
+    verification_state,
 )
 from tsp.accounts import activation_token, send_activation_email
-from tsp.decorators import group_required, login_required, staff_or_owner
+from tsp.decorators import group_required, login_required, staff_or_owner, wise_required
 from tsp.forms import (
     AcceptForm,
     ApprovalForm,
     CommentForm,
     DocumentUploadForm,
+    EventBudgetForm,
     EventForm,
+    EventOrganiserForm,
+    EventProposalForm,
     ExpenseActualFormSet,
     ExpenseFormSet,
     LoginForm,
@@ -61,6 +70,7 @@ from tsp.forms import (
     ReportFilterForm,
     SearchForm,
     SignupAccountForm,
+    account_username,
     TravelRequestForm,
 )
 from tsp.models import (
@@ -90,11 +100,63 @@ def _is_safe_redirect(request, url):
 
 
 # Ten wrong passwords from one address lock that address out of the account.
-# A far higher limit across every address still stops a spread-out attack,
-# without letting one person lock the real owner out after ten guesses.
+# Once the account has a hundred across every address, each address gets one
+# try instead, which stops a spread-out attack while the real owner, typing
+# the right password from their own address, still gets in.
 LOGIN_FAILURE_LIMIT = 10
 LOGIN_ACCOUNT_FAILURE_LIMIT = 100
 LOGIN_LOCK_SECONDS = 15 * 60
+
+RESEND_LIMIT = 3
+RESEND_WINDOW_SECONDS = 24 * 60 * 60
+
+# Each try creates a payee in Wise, so a few a day covers typing mistakes.
+BANK_SETUP_LIMIT = 5
+BANK_SETUP_WINDOW_SECONDS = 24 * 60 * 60
+BANK_SETUP_REFUSED = 'Too many attempts to set up bank details today. Try again tomorrow, or contact the TSP team.'
+
+
+# Counters live in a cache of their own, so filling the shared one cannot
+# reset them. Production keeps it in the database, so every server process
+# shares the counts and a deploy does not reset them.
+limits = caches['limits']
+
+
+def _window_key(key, window_seconds):
+    """
+    ``key`` for the current window of ``window_seconds``.
+
+    The window is in the key, so a count ends with it in any cache, including
+    the database one, which forgets an entry's expiry when it is counted up.
+    """
+    return f'{key}:{int(time.time()) // window_seconds}'
+
+
+def _count(key, window_seconds):
+    """How many times ``key`` has been counted in the current window."""
+    return limits.get(_window_key(key, window_seconds), 0)
+
+
+def _count_one(key, window_seconds):
+    """Count one more use of ``key`` and return the new count."""
+    key = _window_key(key, window_seconds)
+    limits.add(key, 0, window_seconds)
+    return limits.incr(key)
+
+
+def _under_limit(key, limit, window_seconds):
+    """Count one more use of ``key`` and say whether it is still within ``limit``."""
+    return _count_one(key, window_seconds) <= limit
+
+
+def _counts_as_bank_attempt(form):
+    """
+    A bank setup try, or a wrong current password typed into one.
+
+    Wrong passwords count too, so the form cannot be used to guess the
+    password of whoever left their session open.
+    """
+    return form.is_valid() or bool(form.data.get('current_password') and 'current_password' in form.errors)
 
 
 def _client_address(request):
@@ -111,30 +173,32 @@ def _client_address(request):
 
 
 def login_view(request):
-    """Authenticate with username/password; honor ``next`` redirect when present."""
+    """Authenticate with email (or older username) and password; honor ``next``."""
     if request.user.is_authenticated:
         return redirect('dashboard')
 
     form = LoginForm(request, data=request.POST or None)
     if request.method == 'POST':
-        # shortcut: counts live in each process's memory, so N workers allow N
-        # times the limit; move CACHES to a shared backend if that matters.
-        account_key = 'login-failures:' + request.POST.get('username', '').strip().lower()
+        # An email and a username for the same account share one counter.
+        username = account_username(request.POST.get('username', '')).lower()
+        account_key = 'login-failures:' + username
         failures_key = f'{account_key}:{_client_address(request)}'
-        if (cache.get(failures_key, 0) >= LOGIN_FAILURE_LIMIT
-                or cache.get(account_key, 0) >= LOGIN_ACCOUNT_FAILURE_LIMIT):
+        under_attack = _count(account_key, LOGIN_LOCK_SECONDS) >= LOGIN_ACCOUNT_FAILURE_LIMIT
+        if _count(failures_key, LOGIN_LOCK_SECONDS) >= (1 if under_attack else LOGIN_FAILURE_LIMIT):
             form.add_error(None, 'Too many failed sign-in attempts for this account. Try again in 15 minutes.')
         elif form.is_valid():
-            cache.delete(failures_key)
+            limits.delete(_window_key(failures_key, LOGIN_LOCK_SECONDS))
             login(request, form.get_user())
             next_url = request.POST.get('next') or request.GET.get('next')
             if _is_safe_redirect(request, next_url):
                 return redirect(next_url)
             return redirect(settings.LOGIN_REDIRECT_URL)
-        else:
+        elif User.objects.filter(username__iexact=username).exists():
+            # Names with no account are not counted, so made-up ones cannot
+            # fill the counters and push a real account's count out.
             for key in (failures_key, account_key):
-                cache.add(key, 0, LOGIN_LOCK_SECONDS)
-                cache.incr(key)
+                _count_one(key, LOGIN_LOCK_SECONDS)
+
 
     return render(request, 'tsp/login.html', {
         'form': form,
@@ -179,8 +243,10 @@ def signup_account(request):
             user = form.save()
             user.is_active = False
             user.save(update_fields=['is_active'])
-            send_activation_email(request, user)
-            return render(request, 'tsp/signup/check_email.html', {'email': user.email, 'wizard_step': 1})
+            sent = send_activation_email(request, user)
+            return render(request, 'tsp/signup/check_email.html', {
+                'email': user.email, 'wizard_step': 1, 'send_failed': not sent,
+            })
     else:
         form = SignupAccountForm()
 
@@ -191,19 +257,26 @@ def signup_account(request):
 
 
 def signup_activate(request, uidb64, token):
-    """Switch on the account an emailed link names, then sign its owner in."""
+    """
+    Switch on the account an emailed link names.
+
+    Opening the link proves the address, not the password, so the owner still
+    signs in. Someone who signed up with another person's address would
+    otherwise hand them a signed-in session on an account they still control.
+    Only accounts nobody has ever signed in to are switched on, so one an
+    admin turned off stays off.
+    """
     try:
         user = User.objects.get(pk=urlsafe_base64_decode(uidb64).decode())
     except (User.DoesNotExist, ValueError, TypeError, OverflowError):
         user = None
-    if user is None or not activation_token.check_token(user, token):
+    if user is None or user.last_login or not activation_token.check_token(user, token):
         messages.error(request, 'That link has expired or was already used. Sign in, or ask for a new link.')
         return redirect('login')
     user.is_active = True
     user.save(update_fields=['is_active'])
-    login(request, user, backend='django.contrib.auth.backends.ModelBackend')
-    messages.success(request, 'Email confirmed. Tell us a bit more about yourself.')
-    return redirect('signup_profile')
+    messages.success(request, 'Email confirmed. Sign in to carry on setting up your account.')
+    return redirect('login')
 
 
 @require_POST
@@ -215,9 +288,12 @@ def signup_resend(request):
     cannot be used to find out who has signed up.
     """
     email = request.POST.get('email', '').strip()
-    user = User.objects.filter(email__iexact=email, is_active=False).first()
-    if user:
+    user = User.objects.filter(email__iexact=email, is_active=False, last_login__isnull=True).first()
+    # A few a day is plenty for a lost email, and stops the page being used
+    # to flood someone's inbox.
+    if user and _under_limit(f'activation-resend:{user.pk}', RESEND_LIMIT, RESEND_WINDOW_SECONDS):
         send_activation_email(request, user)
+
     return render(request, 'tsp/signup/check_email.html', {'email': email, 'wizard_step': 1})
 
 
@@ -229,7 +305,8 @@ def signup_profile(request):
     # Skip ahead only when nothing is missing here either. An address that a
     # later rule made incomplete, such as a postcode, still has to be filled in,
     # or the dashboard and this step would send the user back and forth.
-    if profile.is_profile_complete() and profile.is_wise_recipient_ready():
+    if profile.is_profile_complete() and (not settings.USE_WISE or profile.is_wise_recipient_ready()
+                                          or profile.profile_completed_at):
         return redirect('signup_complete')
 
     if request.method == 'POST':
@@ -245,9 +322,11 @@ def signup_profile(request):
                     raise PermissionDenied
                 messages.info(
                     request,
-                    'Skipped Wise banking. You can set it up later from your profile.',
+                    'Skipped bank details. You will be asked for them when you raise a request.',
                 )
                 return redirect('dashboard')
+            if not settings.USE_WISE:
+                return redirect('signup_complete')
             messages.success(request, 'Profile saved. Set up your Wise banking next.')
             return redirect('signup_banking')
     else:
@@ -260,6 +339,7 @@ def signup_profile(request):
     })
 
 
+@wise_required
 @login_required
 @group_required(GROUP_REQUESTER)
 def signup_banking(request):
@@ -283,6 +363,9 @@ def signup_banking(request):
 
     if request.method == 'POST':
         form = WiseRecipientForm(request.POST, profile=profile)
+        if _counts_as_bank_attempt(form) and not _under_limit(
+                f'bank-setup:{request.user.pk}', BANK_SETUP_LIMIT, BANK_SETUP_WINDOW_SECONDS):
+            form.add_error(None, BANK_SETUP_REFUSED)
         if form.is_valid():
             state = init_verification_state(banking=banking_session_payload(form.cleaned_data))
             state['started_at'] = time.time()
@@ -300,6 +383,7 @@ def signup_banking(request):
     })
 
 
+@wise_required
 @login_required
 @group_required(GROUP_REQUESTER)
 def signup_banking_options(request):
@@ -307,17 +391,21 @@ def signup_banking_options(request):
     method = request.GET.get('method', '')
     bank_code = request.GET.get('bank_code', '')
     if bank_code:
-        choices = branch_choices(method, bank_code)
+        # Only a bank from Wise's own list, so made-up codes cannot each cost a call to Wise.
+        known = {key for key, _ in bank_choices(method)}
+        choices = branch_choices(method, bank_code) if bank_code in known else []
+
     else:
         choices = bank_choices(method)
     return JsonResponse({'options': [{'value': key, 'label': name} for key, name in choices]})
 
 
+@wise_required
 @login_required
 @group_required(GROUP_REQUESTER)
 @require_POST
 def signup_skip_banking(request):
-    """Allow staff/superuser requestors to bypass Wise onboarding."""
+    """Let a requestor skip bank details for now; raising a request asks for them."""
     profile = get_profile(request.user)
     if not profile.can_skip_banking:
         raise PermissionDenied
@@ -325,24 +413,11 @@ def signup_skip_banking(request):
         messages.error(request, 'Complete your profile before continuing.')
         return redirect('signup_profile')
     _mark_profile_completed(profile)
-    messages.info(request, 'Skipped Wise banking. You can set it up later from your profile.')
+    messages.info(request, 'Skipped bank details. You will be asked for them when you raise a request.')
     return redirect('dashboard')
 
 
-# Bank details wait in the session only while Wise checks them, which takes
-# seconds. Anything older was abandoned, so it is dropped rather than kept.
-VERIFICATION_MAX_AGE_SECONDS = 60 * 60
-
-
-def _verification_state(request):
-    """The verification in progress, or None once it has been left too long."""
-    state = request.session.get(SESSION_KEY)
-    if state and time.time() - state.get('started_at', 0) > VERIFICATION_MAX_AGE_SECONDS:
-        del request.session[SESSION_KEY]
-        return None
-    return state
-
-
+@wise_required
 @login_required
 @group_required(GROUP_REQUESTER)
 def signup_banking_progress(request):
@@ -355,7 +430,7 @@ def signup_banking_progress(request):
     if profile.is_wise_recipient_ready():
         return redirect('signup_complete')
 
-    if _verification_state(request) is None:
+    if verification_state(request.session) is None:
         return redirect('signup_banking')
 
     return render(request, 'tsp/signup/banking_progress.html', {
@@ -365,6 +440,7 @@ def signup_banking_progress(request):
     })
 
 
+@wise_required
 @login_required
 @group_required(GROUP_REQUESTER)
 def signup_banking_step(request):
@@ -373,7 +449,7 @@ def signup_banking_step(request):
         return JsonResponse({'error': 'POST required'}, status=405)
 
     profile = get_profile(request.user)
-    state = _verification_state(request)
+    state = verification_state(request.session)
 
     if not state:
         return JsonResponse({'error': 'Verification not started. Go back to banking step.'}, status=400)
@@ -394,6 +470,9 @@ def signup_banking_step(request):
     try:
         result = run_verification_step(profile, state, step_id)
     except WiseVerificationError as exc:
+        # The page cannot carry on after a failed step, so the bank details go
+        # now and the form starts over.
+        request.session.pop(SESSION_KEY, None)
         return JsonResponse({
             'step': step_id,
             'status': 'error',
@@ -437,14 +516,47 @@ def _paginate(request, queryset, per_page, param='page'):
     return Paginator(queryset, per_page).get_page(request.GET.get(param))
 
 
+# Closed requests need nothing more from anyone; the rest are open.
+CLOSED_STATES = (RequestState.PAID, RequestState.REJECTED, RequestState.CANCELLED)
+
+
+@login_required
+def request_list(request):
+    """
+    Requests in two tabs, open and closed, like an issue tracker.
+    The committee and finance see every request, organisers also see their
+    events', and everyone sees their own.
+    """
+    profile = get_profile(request.user)
+    visible = TravelRequest.objects.select_related('user', 'event')
+    organises = Event.organised_by(request.user)
+    sees_others = profile.is_tsp or profile.is_finance or organises.exists()
+    if not (profile.is_tsp or profile.is_finance):
+        visible = visible.filter(Q(user=request.user) | Q(event__in=organises))
+    closed = request.GET.get('tab') == 'closed'
+    status = request.GET.get('status', '')
+    shown = visible.filter(state__in=CLOSED_STATES) if closed else visible.exclude(state__in=CLOSED_STATES)
+    if status in RequestState.values:
+        shown = shown.filter(state=status)
+    tab_states = [(value, label) for value, label in RequestState.choices
+                  if (value in CLOSED_STATES) == closed]
+    return render(request, 'tsp/requests/list.html', {
+        'requests': _paginate(request, shown.order_by('-updated_at'), 25),
+        'sees_others': sees_others,
+        'closed': closed,
+        'status': status,
+        'tab_states': tab_states,
+        'open_count': visible.exclude(state__in=CLOSED_STATES).count(),
+        'closed_count': visible.filter(state__in=CLOSED_STATES).count(),
+    })
+
+
 def _requester_sections(request):
     """Dashboard data for someone who submits requests."""
     my_requests = TravelRequest.objects.filter(user=request.user).select_related('event')
     return {
         'my_requests': _paginate(request, my_requests, 20),
-        'action_needed': my_requests.filter(state__in=[
-            RequestState.APPROVED, RequestState.ACCEPTED,
-        ]),
+        'action_needed': my_requests.filter(state=RequestState.APPROVED),
     }
 
 
@@ -452,17 +564,13 @@ def _committee_sections(request):
     """Dashboard data for the TSP committee."""
     pending = TravelRequest.objects.filter(
         state=RequestState.SUBMITTED,
-    ).select_related('user', 'event').order_by('created_at')
+    ).select_related('user', 'event').prefetch_related('expenses').order_by('created_at')
 
-    ninety_days_ago = timezone.now().date() - timezone.timedelta(days=90)
-    event_summaries = []
-    for event in Event.objects.filter(start_date__gte=ninety_days_ago):
-        reqs = event.requests.all()
-        event_summaries.append({
-            'event': event,
-            'total': reqs.count(),
-            'by_state': reqs.values('state').annotate(c=Count('id')),
-        })
+    event_summaries = _event_money()
+    # Past events too: support can be asked for after an event.
+    proposed = Event.objects.filter(
+        proposed_by__isnull=False,
+    ).select_related('proposed_by').order_by('start_date')
 
     approved_total = Expense.objects.filter(
         request__state__in=[
@@ -484,14 +592,115 @@ def _committee_sections(request):
         ),
         'approved_total': approved_total,
         'event_summaries': event_summaries,
+        'proposed_events': proposed,
     }
+
+
+_MONEY_STAGES = {
+    # stage: (states, which amount counts)
+    'draft': ({RequestState.DRAFT}, 'estimated'),
+    'requested': ({RequestState.SUBMITTED}, 'estimated'),
+    'approved': ({RequestState.APPROVED, RequestState.ACCEPTED, RequestState.SUBMITTED_FOR_PAYMENT}, 'approved'),
+}
+
+
+def _event_money():
+    """
+    For each event from the last 90 days on: how many requests and how much
+    money sit in draft, waiting for review, approved and paid, per currency.
+    """
+    since = timezone.now().date() - timezone.timedelta(days=90)
+    rows = []
+    for event in Event.objects.filter(end_date__gte=since).order_by('start_date').prefetch_related(
+        'requests__expenses', 'requests__payments',
+    ):
+        stages = {name: {'count': 0, 'money': {}} for name in (*_MONEY_STAGES, 'paid')}
+        for travel_request in event.requests.all():
+            if travel_request.state == RequestState.PAID:
+                stage = stages['paid']
+                paid = travel_request.settled_payment
+                amounts = [(paid.currency, paid.amount)] if paid else []
+            else:
+                name = next((n for n, (states, _) in _MONEY_STAGES.items() if travel_request.state in states), None)
+                if name is None:
+                    continue
+                stage = stages[name]
+                amounts = travel_request.totals_by_currency(_MONEY_STAGES[name][1])
+            stage['count'] += 1
+            for currency, amount in amounts:
+                stage['money'][currency] = stage['money'].get(currency, 0) + amount
+        for stage in stages.values():
+            stage['money'] = sorted(stage['money'].items())
+        rows.append({
+            'event': event, 'remaining': event.budget_remaining(),
+            'stages': [stages[name] for name in ('draft', 'requested', 'approved', 'paid')],
+        })
+    return rows
+
+
+def _wise_balance():
+    """
+    The Wise account's balances as (currency, amount), source currency first,
+    or None when Wise cannot be reached. Kept for a minute, so a busy
+    dashboard does not ask Wise on every load.
+    """
+    if not settings.WISE_BALANCE_FETCH:
+        return None
+    from django.core.cache import caches
+    cached = caches['default'].get('wise-balance')
+    if cached is not None:
+        return cached
+    from payments.gateways.wise_api import WiseApiError, get_wise_client
+    try:
+        balances = get_wise_client().list_balances()
+    except (WiseApiError, requests.RequestException):
+        return None
+    source = settings.WISE_SOURCE_CURRENCY
+    result = sorted(
+        ((b['amount']['currency'], Decimal(str(b['amount']['value']))) for b in balances if b['amount']['value']),
+        key=lambda row: (row[0] != source, row[0]),
+    )
+    caches['default'].set('wise-balance', result, 60)
+    return result
+
+
+def _shortfalls(event_money, balance):
+    """
+    Where the Wise balance cannot cover what upcoming events still need, as
+    (currency, needed, held, short). An event with a budget needs what is left of it
+    to pay; one without needs what is approved or waiting for review.
+    """
+    if balance is None:
+        return []
+    today = timezone.now().date()
+    needed = {}
+    for row in event_money:
+        event = row['event']
+        if event.end_date < today:
+            continue
+        draft, requested, approved, paid = row['stages']
+        if event.budget is not None:
+            spent = dict(paid['money']).get(event.budget_currency, 0)
+            needed[event.budget_currency] = needed.get(event.budget_currency, 0) + max(event.budget - spent, 0)
+        else:
+            for currency, amount in requested['money'] + approved['money']:
+                needed[currency] = needed.get(currency, 0) + amount
+    # Wise can hold more than one balance in a currency, so count them all.
+    held = {}
+    for currency, amount in balance:
+        held[currency] = held.get(currency, 0) + amount
+    return [
+        (currency, amount, held.get(currency, Decimal('0')), amount - held.get(currency, Decimal('0')))
+        for currency, amount in sorted(needed.items())
+        if amount > held.get(currency, Decimal('0'))
+    ]
 
 
 def _finance_sections(request):
     """Dashboard data for the finance team."""
     recently_paid = TravelRequest.objects.filter(
         state=RequestState.PAID,
-    ).select_related('user', 'event').prefetch_related('payments').order_by('-updated_at')
+    ).select_related('user', 'event').prefetch_related('payments', 'expenses').order_by('-updated_at')
 
     travel_request_ct = ContentType.objects.get_for_model(TravelRequest)
     # Only transfers that went through count as paid, one figure per currency.
@@ -504,16 +713,25 @@ def _finance_sections(request):
 
     with_advance = TravelRequest.objects.filter(
         payments__purpose='advance', refund_settled_at__isnull=True,
-    ).distinct().select_related('user', 'event')
+    ).distinct().select_related('user', 'event').prefetch_related('payments', 'expenses')
 
     return {
         'payment_queue': TravelRequest.objects.filter(
             state=RequestState.SUBMITTED_FOR_PAYMENT,
-        ).select_related('user', 'event').annotate(doc_count=Count('documents')),
+        ).select_related('user', 'event').prefetch_related('expenses', 'payments')
+        .annotate(doc_count=Count('documents')),
         'advance_queue': TravelRequestPayableAdapter().get_queue().filter(state=RequestState.ACCEPTED),
         'owed_back': [r for r in with_advance if r.amount_owed_back()],
         'recently_paid': _paginate(request, recently_paid, 10, 'paid_page'),
         'paid_total': paid_total,
+        'event_summaries': (event_money := _event_money()),
+        'wise_balance': (balance := _wise_balance()),
+        'shortfalls': _shortfalls(event_money, balance),
+        'needs_budget': Event.objects.filter(
+            budget__isnull=True, end_date__gte=timezone.now().date(),
+        ).order_by('start_date'),
+        'wise_sandbox': settings.WISE_API_SANDBOX,
+        'wise_balance_on': settings.WISE_BALANCE_FETCH,
     }
 
 
@@ -529,6 +747,17 @@ def dashboard(request):
         context.update(_requester_sections(request))
     if profile.is_tsp:
         context.update(_committee_sections(request))
+    else:
+        context['organised'] = [
+            {
+                'event': event,
+                'pending': event.requests.filter(state=RequestState.SUBMITTED)
+                                .select_related('user').prefetch_related('expenses').order_by('created_at'),
+                'approved': event.approved_against_budget(),
+                'remaining': event.budget_remaining(),
+            }
+            for event in Event.organised_by(request.user).order_by('start_date')
+        ]
     if profile.is_finance:
         context.update(_finance_sections(request))
 
@@ -542,6 +771,7 @@ def onboarding_personal(request):
     return redirect('signup_profile')
 
 
+@wise_required
 @login_required
 @group_required(GROUP_REQUESTER)
 def onboarding_wise(request):
@@ -564,7 +794,7 @@ def event_list(request):
     date_from = _date_param(request, 'from')
     date_to = _date_param(request, 'to')
 
-    events = Event.objects.annotate(request_count=Count('requests'))
+    events = Event.objects.annotate(request_count=Count('requests')).select_related('proposed_by')
     if date_from:
         events = events.filter(start_date__gte=date_from)
     if date_to:
@@ -577,6 +807,7 @@ def event_list(request):
     past = sorted((e for e in events if e.is_past), key=lambda e: e.start_date, reverse=True)
 
     return render(request, 'tsp/events/list.html', {
+        'organised_ids': set(Event.organised_by(request.user).values_list('pk', flat=True)),
         'upcoming': upcoming,
         'past': past,
         'profile': profile,
@@ -586,44 +817,172 @@ def event_list(request):
 
 
 @login_required
-@group_required(GROUP_TSP)
 def event_create(request):
-    """Create a new TSP event."""
+    """
+    Create an event. The committee sets everything; anyone else proposes one,
+    which stays closed to requests until the committee sets its budget and opens it.
+    """
     profile = get_profile(request.user)
+    if profile.is_tsp:
+        form_class = partial(EventForm, sets_budget=profile.is_finance)
+    else:
+        form_class = EventProposalForm
     if request.method == 'POST':
-        form = EventForm(request.POST)
+        form = form_class(request.POST)
         if form.is_valid():
-            event = form.save()
-            audit('event.created', user=request.user, target=event.name,
+            event = form.save(commit=False)
+            if not profile.is_tsp:
+                event.accepting_requests = False
+                event.proposed_by = request.user
+            event.save()
+            form.save_m2m()
+            audit('event.created' if profile.is_tsp else 'event.proposed', user=request.user,
+                  target=event.name,
                   detail=f'{event.start_date} to {event.end_date}'
                          + (f', budget {event.budget} {event.budget_currency}'
-                            if event.budget else ''))
-            messages.success(request, 'Event created successfully.')
+                            if event.budget else '')
+                         + (f', suggested {event.suggested_budget} {event.budget_currency}'
+                            if event.suggested_budget else ''))
+            if profile.is_tsp:
+                messages.success(request, 'Event created successfully.')
+            else:
+                from marvin.mail import absolute_url, send_email
+                from profile.services.push_notifications import send_push_to_group
+                proposer = request.user.get_full_name() or request.user.username
+                url = absolute_url(reverse('event_list'))
+                send_push_to_group(GROUP_TSP, head='Event proposed', body=f'{proposer} proposed {event.name}.', url=url)
+                for member in User.objects.filter(groups__name=GROUP_TSP, is_active=True).exclude(pk=request.user.pk):
+                    send_email(member.email, f'New event proposed: {event.name}', 'email/event_proposed.txt', {
+                        'recipient': member, 'event': event, 'proposer': proposer, 'url': url,
+                    })
+                messages.success(
+                    request,
+                    'Thanks. The committee will set a budget and open it for requests.',
+                )
             return redirect('event_list')
     else:
-        form = EventForm()
+        form = form_class()
 
     return render(request, 'tsp/events/form.html', {'form': form, 'profile': profile})
 
 
 @login_required
-@group_required(GROUP_TSP)
 def event_edit(request, pk):
-    """Edit an existing TSP event."""
+    """
+    Edit an event. The committee edits everything but the budget, which is
+    finance's to set; someone in both groups edits both.
+    """
     event = get_object_or_404(Event, pk=pk)
     profile = get_profile(request.user)
+    if profile.is_tsp:
+        form_class = partial(EventForm, sets_budget=profile.is_finance)
+        template = 'tsp/events/form.html'
+    elif profile.is_finance:
+        form_class = EventBudgetForm
+        template = 'tsp/events/budget.html'
+    elif event.is_organised_by(request.user):
+        form_class = EventOrganiserForm
+        template = 'tsp/events/organiser.html'
+    else:
+        raise PermissionDenied
     if request.method == 'POST':
-        form = EventForm(request.POST, instance=event)
+        form = form_class(request.POST, instance=event)
         if form.is_valid():
-            event = form.save()
+            event = form.save(commit=False)
+            if form_class not in (EventBudgetForm, EventOrganiserForm):
+                # The committee has reviewed it, so it leaves the proposals queue.
+                event.proposed_by = None
+            event.save()
+            form.save_m2m()
             audit('event.updated', user=request.user, target=event.name,
                   detail=', '.join(form.changed_data) or 'no fields changed')
-            messages.success(request, 'Event updated.')
-            return redirect('event_list')
+            messages.success(request, 'Budget saved.' if form_class is EventBudgetForm else 'Event updated.')
+            next_url = request.GET.get('next')
+            if _is_safe_redirect(request, next_url):
+                return redirect(next_url)
+            return redirect('dashboard' if form_class is EventBudgetForm else 'event_list')
     else:
-        form = EventForm(instance=event)
+        form = form_class(instance=event)
 
-    return render(request, 'tsp/events/form.html', {'form': form, 'profile': profile, 'event': event})
+    return render(request, template, {'form': form, 'profile': profile, 'event': event})
+
+
+def _tell_proposer(event, accepted, reason=''):
+    """Tell whoever proposed an event what the committee decided. Returns whether the email went."""
+    proposer = event.proposed_by
+    if not proposer:
+        return True
+    from marvin.mail import absolute_url, send_email
+    from profile.services.push_notifications import send_push_to_user
+
+    if accepted:
+        url = absolute_url(reverse('request_create') + f'?event={event.pk}')
+        head, body = 'Event accepted', f'{event.name} was accepted and is open for travel requests.'
+        subject = f'{event.name} has been accepted'
+    else:
+        url = absolute_url(reverse('event_list'))
+        head = 'Event not accepted'
+        body = f'{event.name} was not accepted.' + (f' Reason: {reason}' if reason else '')
+        subject = f'Your proposed event {event.name} was not accepted'
+    send_push_to_user(proposer, head=head, body=body, url=url)
+    return send_email(proposer.email, subject, 'email/event_decision.txt', {
+        'recipient': proposer, 'event': event, 'accepted': accepted, 'reason': reason, 'url': url,
+    })
+
+
+def _proposal_or_message(request, pk):
+    """The proposal to decide on, or None with a message when someone already did."""
+    event = Event.objects.filter(pk=pk).select_related('proposed_by').first()
+    if event is None or event.proposed_by_id is None:
+        messages.info(request, 'That proposal has already been reviewed.')
+        return None
+    return event
+
+
+def _back(request):
+    next_url = request.POST.get('next')
+    return redirect(next_url if _is_safe_redirect(request, next_url) else 'event_list')
+
+
+@login_required
+@group_required(GROUP_TSP)
+@require_POST
+def event_accept(request, pk):
+    """Accept a proposed event: it leaves the proposals queue and opens for requests."""
+    event = _proposal_or_message(request, pk)
+    if event is None:
+        return _back(request)
+    emailed = _tell_proposer(event, accepted=True)
+    event.proposed_by = None
+    event.accepting_requests = True
+    event.save(update_fields=['proposed_by', 'accepting_requests'])
+    audit('event.accepted', user=request.user, target=event.name)
+    messages.success(request, f'{event.name} accepted and open for requests. Finance sets its budget.')
+    if not emailed:
+        messages.warning(request, 'The proposer could not be emailed. Let them know directly.')
+    return _back(request)
+
+
+@login_required
+@group_required(GROUP_TSP)
+@require_POST
+def event_reject(request, pk):
+    """Turn down a proposed event. Nobody can have applied, since proposals stay closed."""
+    event = _proposal_or_message(request, pk)
+    if event is None:
+        return _back(request)
+    if event.requests.exists():
+        messages.error(request, f'{event.name} already has travel requests, so it cannot be rejected. Close it instead.')
+        return _back(request)
+    reason = ' '.join(request.POST.get('reason', '').split())[:500]
+    emailed = _tell_proposer(event, accepted=False, reason=reason)
+    name = event.name
+    event.delete()
+    audit('event.rejected', user=request.user, target=name, detail=reason or 'no reason given')
+    messages.error(request, f'{name} rejected and the proposer has been told.' if emailed else f'{name} rejected.')
+    if not emailed:
+        messages.warning(request, 'The proposer could not be emailed. Let them know directly.')
+    return _back(request)
 
 
 @login_required
@@ -632,24 +991,26 @@ def event_edit(request, pk):
 def event_delete(request, pk):
     """Delete an event, as long as nobody has applied to it yet."""
     event = get_object_or_404(Event, pk=pk)
-    # Deleting an event cascades to its requests and their payment records,
-    # so only an empty one can go. Closing it stops new requests instead.
-    if event.requests.exists():
+    # The database refuses to delete an event with requests, even one sent a
+    # moment ago, so only an empty one can go. Closing it stops new requests instead.
+    name = event.name
+    try:
+        event.delete()
+    except ProtectedError:
         messages.error(
             request,
-            f'{event.name} already has travel requests, so it cannot be deleted. '
+            f'{name} already has travel requests, so it cannot be deleted. '
             'Close it to stop new requests instead.',
         )
         return redirect('event_list')
 
-    name = event.name
-    audit('event.deleted', user=request.user, target=event.name,
+    audit('event.deleted', user=request.user, target=name,
           detail=f'{event.start_date} to {event.end_date}')
-    event.delete()
     messages.success(request, f'{name} deleted.')
     return redirect('event_list')
 
 
+@wise_required
 @login_required
 @group_required(GROUP_REQUESTER, GROUP_TSP)
 def check_wise_account(request):
@@ -663,11 +1024,15 @@ def check_wise_account(request):
 
     if auto_recreate:
         form = WiseRecipientForm(request.POST, profile=profile)
+        if _counts_as_bank_attempt(form) and not _under_limit(
+                f'bank-setup:{request.user.pk}', BANK_SETUP_LIMIT, BANK_SETUP_WINDOW_SECONDS):
+            return JsonResponse({'ready': False, 'message': BANK_SETUP_REFUSED}, status=429)
         if not form.is_valid():
             return JsonResponse({
                 'ready': False,
                 'needs_recreate': True,
-                'message': 'Invalid bank details.',
+                'message': (form.errors['current_password'][0] if 'current_password' in form.errors
+                            else 'Invalid bank details.'),
                 'errors': form.errors,
             }, status=422)
         banking = banking_session_payload(form.cleaned_data)
@@ -694,8 +1059,6 @@ def _tell_about_refund(request, owing):
     )
 
 
-@login_required
-@group_required(GROUP_REQUESTER, GROUP_TSP)
 def _payout(profile):
     """The requester's payout currency and today's average rates into it, for the form's estimate."""
     if not (profile.is_requester and profile.wise_account_id):
@@ -704,10 +1067,16 @@ def _payout(profile):
     return {'currency': profile.banking_currency, 'rates': exchange_rates.averages_into(profile.banking_currency)}
 
 
+@login_required
+@group_required(GROUP_REQUESTER, GROUP_TSP)
 def request_create(request):
     """Create a new travel request as draft with expense line items."""
     profile = get_profile(request.user)
     onboarding = profile.onboarding_step()
+    if onboarding == 'signup_banking':
+        # Banking can be skipped at sign-up, but nobody can be paid without it.
+        messages.info(request, 'Add your bank details to raise a request. You come straight back here after.')
+        return redirect(reverse('signup_banking') + '?return_to=' + reverse('request_create'))
     if onboarding:
         return redirect(onboarding)
     owing = request_owing_money(request.user)
@@ -715,7 +1084,7 @@ def request_create(request):
         _tell_about_refund(request, owing)
         return redirect('request_detail', pk=owing.pk)
     if request.method == 'POST':
-        form = TravelRequestForm(request.POST)
+        form = TravelRequestForm(request.POST, user=request.user)
         form_is_valid = form.is_valid()
         formset = ExpenseFormSet(request.POST, form_kwargs={'event': form.cleaned_data.get('event')})
         if form_is_valid and formset.is_valid():
@@ -730,7 +1099,7 @@ def request_create(request):
             messages.success(request, 'Request created as draft.')
             return redirect('request_detail', pk=travel_request.pk)
     else:
-        form = TravelRequestForm()
+        form = TravelRequestForm(user=request.user)
         formset = ExpenseFormSet()
 
     return render(request, 'tsp/requests/form.html', {
@@ -740,14 +1109,21 @@ def request_create(request):
         'profile': profile,
         'is_edit': False,
         'payout': _payout(profile),
-        'show_account_check': profile.is_requester,
+        'show_account_check': settings.USE_WISE and profile.is_requester,
         'banking_form': WiseRecipientForm(profile=profile) if profile.is_requester else None,
     })
 
 
+def _reviews(user, profile, event):
+    """True when ``user`` may approve and reject requests for ``event``."""
+    return profile.is_tsp or event.is_organised_by(user)
+
+
 def _sees_internal_notes(user, profile, travel_request):
-    """Committee and finance see internal notes, except on their own request."""
-    return profile.is_committee and travel_request.user_id != user.id
+    """Committee, finance and the event's organisers see internal notes, except on their own request."""
+    if travel_request.user_id == user.id:
+        return False
+    return profile.is_committee or travel_request.event.is_organised_by(user)
 
 
 _OVERAGE_NOTE = re.compile(r'\s*\[over budget by [^\]]*\]')
@@ -782,7 +1158,9 @@ def _review_lines(travel_request):
     """
     exchange_rates.ensure_recent()
     end = exchange_rates.window_end_for(travel_request.event)
-    payout = list(settings.PAYOUT_CURRENCIES)
+    # The requester's bank currency first, so lines start in what they will be paid in.
+    payout = list(dict.fromkeys([travel_request.payout_currency() or settings.PAYOUT_CURRENCIES[0],
+                                 *settings.PAYOUT_CURRENCIES]))
     lines = []
     for expense in travel_request.expenses.all():
         source = expense.estimated_currency
@@ -819,20 +1197,24 @@ def request_detail(request, pk, travel_request, profile):
     comment_form = CommentForm(can_write_internal=sees_internal)
     doc_form = DocumentUploadForm()
     review_lines = None
-    if profile.is_tsp and travel_request.state == RequestState.SUBMITTED:
+    can_review = _reviews(request.user, profile, travel_request.event)
+    if can_review and travel_request.state == RequestState.SUBMITTED:
         review_lines = _review_lines(travel_request)
     return render(request, 'tsp/requests/detail.html', {
         'review_lines': review_lines,
+        'can_review': can_review,
         'payout_currencies': settings.PAYOUT_CURRENCIES,
         'travel_request': travel_request,
         'profile': profile,
         'comments': comments,
         'sees_internal_notes': sees_internal,
         'documents': travel_request.documents.select_related('uploaded_by'),
+        'can_open_documents': can_open_documents(request.user, profile, travel_request),
         'state_history': _history_for(travel_request, sees_internal),
         'comment_form': comment_form,
         'doc_form': doc_form,
         'missing_docs': travel_request.missing_document_kinds(),
+        'has_actuals': travel_request.has_all_actual_amounts(),
     })
 
 
@@ -872,21 +1254,29 @@ def request_edit(request, pk):
         return redirect('request_detail', pk=pk)
 
     if request.method == 'POST':
-        form = TravelRequestForm(request.POST, instance=travel_request)
-        form_is_valid = form.is_valid()
-        event = form.cleaned_data.get('event') or travel_request.event
-        formset = ExpenseFormSet(request.POST, instance=travel_request, form_kwargs={'event': event})
-        if form_is_valid and formset.is_valid():
-            form.save()
-            formset.save()
-            if needs_review_again:
-                _send_back_for_review(travel_request, request.user)
-                messages.success(request, 'Request updated and sent back to the committee for approval.')
-            else:
-                messages.success(request, 'Request updated.')
-            return redirect('request_detail', pk=pk)
+        # Locked and checked again, so an approval made while the form was open
+        # is not saved over, and an edit that fails part way saves nothing.
+        with transaction.atomic():
+            travel_request = TravelRequest.objects.select_for_update().get(pk=pk)
+            needs_review_again = travel_request.can_change_amounts()
+            if not (travel_request.is_editable_by_requester or needs_review_again):
+                messages.error(request, 'This request can no longer be edited.')
+                return redirect('request_detail', pk=pk)
+            form = TravelRequestForm(request.POST, instance=travel_request, user=travel_request.user)
+            form_is_valid = form.is_valid()
+            event = form.cleaned_data.get('event') or travel_request.event
+            formset = ExpenseFormSet(request.POST, instance=travel_request, form_kwargs={'event': event})
+            if form_is_valid and formset.is_valid():
+                form.save()
+                formset.save()
+                if needs_review_again:
+                    _send_back_for_review(travel_request, request.user)
+                    messages.success(request, 'Request updated and sent back to the committee for approval.')
+                else:
+                    messages.success(request, 'Request updated.')
+                return redirect('request_detail', pk=pk)
     else:
-        form = TravelRequestForm(instance=travel_request)
+        form = TravelRequestForm(instance=travel_request, user=travel_request.user)
         formset = ExpenseFormSet(instance=travel_request)
 
     return render(request, 'tsp/requests/form.html', {
@@ -950,13 +1340,15 @@ def _set_advance(travel_request, data):
 
 
 @login_required
-@group_required(GROUP_TSP)
 @require_POST
 def request_approve(request, pk):
     """Approve a submitted request and set per-expense approved amounts."""
     travel_request = get_object_or_404(TravelRequest, pk=pk)
+    profile = get_profile(request.user)
+    if not _reviews(request.user, profile, travel_request.event):
+        raise PermissionDenied
     if travel_request.user_id == request.user.id:
-        messages.error(request, 'You cannot review your own request. Another committee member has to.')
+        messages.error(request, 'You cannot review your own request. Another reviewer has to.')
         return redirect('request_detail', pk=pk)
     form = ApprovalForm(request.POST)
     if not form.is_valid():
@@ -970,11 +1362,13 @@ def request_approve(request, pk):
     # Everything below is undone if any check refuses the approval, so a
     # refused approval leaves no amounts behind to skew the event budget.
     with transaction.atomic():
+        _lock_budget(travel_request.event)
         error = _apply_approved_amounts(travel_request, request.POST)
-        if not error:
+        # An advance is a decision to pay money early, so it stays with the committee.
+        if not error and profile.is_tsp:
             error = _set_advance(travel_request, request.POST)
         if not error:
-            notes, error = _check_budget(travel_request, request.POST, notes)
+            notes, error = _check_budget(travel_request, request.POST, notes, profile.is_tsp)
         if not error:
             try:
                 transition_request(travel_request, RequestState.APPROVED, request.user, notes)
@@ -992,7 +1386,7 @@ def request_approve(request, pk):
 
 def _apply_approved_amounts(travel_request, data):
     """Save the approved amount and currency for each line. Returns an error or None."""
-    allowed = set(settings.PAYOUT_CURRENCIES)
+    allowed = {*settings.PAYOUT_CURRENCIES, travel_request.payout_currency()}
     expenses = {str(e.pk): e for e in travel_request.expenses.all()}
     rate_end = exchange_rates.window_end_for(travel_request.event)
     for eid in data.getlist('expense_id'):
@@ -1020,18 +1414,35 @@ def _apply_approved_amounts(travel_request, data):
     return None
 
 
-def _check_budget(travel_request, data, notes):
+def _lock_budget(event):
+    """
+    Hold the event's row until the approval commits.
+
+    Two approvals for one event at the same moment would each see the budget
+    before the other's amounts and both pass. The second now waits, then
+    checks against what the first approved.
+    """
+    Event.objects.select_for_update().get(pk=event.pk)
+
+
+def _check_budget(travel_request, data, notes, may_overspend=True):
     """
     Refuse an approval that takes the event past its budget, unless overridden.
 
     The budget is the committee's own limit, so going past it is allowed but
-    has to be deliberate, and the overage is written into the history.
-    Returns the notes to record and an error or None.
+    has to be deliberate, and the overage is written into the history. An
+    organiser works within the budget they were given, so only the committee
+    can go past it. Returns the notes to record and an error or None.
     """
     event = travel_request.event
     remaining = event.budget_remaining()
     if remaining is None or remaining >= 0:
         return notes, None
+    if not may_overspend:
+        return notes, (
+            f'Approving this would put {event.name} {abs(remaining)} {event.budget_currency} '
+            'over its budget. Lower the amounts, or ask the committee to approve it.'
+        )
     if data.get('over_budget') != '1':
         return notes, (
             f'Approving this would put {event.name} {abs(remaining)} '
@@ -1043,7 +1454,6 @@ def _check_budget(travel_request, data, notes):
 
 
 @login_required
-@group_required(GROUP_TSP)
 @require_POST
 def request_batch_review(request):
     """Approve or reject several submitted requests in one go."""
@@ -1066,9 +1476,17 @@ def request_batch_review(request):
         messages.error(request, 'Rejecting needs a note saying why.')
         return redirect('dashboard')
 
+    profile = get_profile(request.user)
     selected = TravelRequest.objects.filter(
         pk__in=ids, state=RequestState.SUBMITTED,
     ).select_related('event').prefetch_related('expenses')
+    not_yours = 0
+    if not profile.is_tsp:
+        organised = Event.organised_by(request.user)
+        if not organised.exists():
+            raise PermissionDenied
+        not_yours = selected.exclude(event__in=organised).count()
+        selected = selected.filter(event__in=organised)
 
     reviewed, own, over_budget = 0, 0, []
     for travel_request in selected:
@@ -1077,6 +1495,7 @@ def request_batch_review(request):
             continue
         with transaction.atomic():
             if action == 'approve':
+                _lock_budget(travel_request.event)
                 # Approving in bulk approves the event's usual share of what was
                 # asked for. Left unpriced, the request would reach finance worth
                 # nothing, since a missing approved amount counts for nothing.
@@ -1103,12 +1522,19 @@ def request_batch_review(request):
                 transaction.set_rollback(True)
 
     if reviewed:
-        messages.success(request, f'{reviewed} request{"s" if reviewed != 1 else ""} {action}d.')
+        which = (
+            'All selected requests' if reviewed == len(ids)
+            else f'{reviewed} request{"s" if reviewed != 1 else ""}'
+        )
+        if action == 'reject':
+            messages.error(request, f'{which} rejected.')
+        else:
+            messages.success(request, f'{which} approved.')
     if own:
         messages.warning(
             request,
-            f'{own} of the selected requests {"are" if own != 1 else "is"} your own, '
-            'so another committee member has to review it.',
+            f'Left {own} of your own request{"s" if own != 1 else ""} alone. '
+            'Another committee member has to review those.',
         )
     if over_budget:
         messages.warning(
@@ -1116,7 +1542,9 @@ def request_batch_review(request):
             f'Not approved, as they would go over the event budget: {", ".join(over_budget)}. '
             'Review them one at a time to approve over budget.',
         )
-    ignored = len(ids) - reviewed - own - len(over_budget)
+    if not_yours:
+        messages.warning(request, f'Left {not_yours} request{"s" if not_yours != 1 else ""} for events you do not organise.')
+    ignored = len(ids) - reviewed - own - len(over_budget) - not_yours
     if ignored:
         messages.warning(
             request,
@@ -1127,13 +1555,14 @@ def request_batch_review(request):
 
 
 @login_required
-@group_required(GROUP_TSP)
 @require_POST
 def request_reject(request, pk):
     """Reject a submitted request with required notes."""
     travel_request = get_object_or_404(TravelRequest, pk=pk)
+    if not _reviews(request.user, get_profile(request.user), travel_request.event):
+        raise PermissionDenied
     if travel_request.user_id == request.user.id:
-        messages.error(request, 'You cannot review your own request. Another committee member has to.')
+        messages.error(request, 'You cannot review your own request. Another reviewer has to.')
         return redirect('request_detail', pk=pk)
     form = RejectForm(request.POST)
     if form.is_valid():
@@ -1141,7 +1570,7 @@ def request_reject(request, pk):
             transition_request(
                 travel_request, RequestState.REJECTED, request.user, form.cleaned_data['notes'],
             )
-            messages.success(request, 'Request rejected.')
+            messages.error(request, 'Request rejected.')
         except StateTransitionError as e:
             messages.error(request, str(e))
     else:
@@ -1152,18 +1581,27 @@ def request_reject(request, pk):
 @login_required
 @require_POST
 def request_cancel(request, pk):
-    """Cancel a request as the owner or TSP committee member."""
+    """Cancel a request as its owner, the TSP committee, or finance once it waits for payment."""
     travel_request = get_object_or_404(TravelRequest, pk=pk)
     profile = get_profile(request.user)
     is_owner = travel_request.user_id == request.user.id
-    is_tsp = profile.is_tsp
+    waits_for_payment = travel_request.state == RequestState.SUBMITTED_FOR_PAYMENT
 
-    if not (is_owner or is_tsp):
+    if not (is_owner or profile.is_tsp or (profile.is_finance and waits_for_payment)):
         raise PermissionDenied
+    # Any money still on its way, the advance included, has to settle or be
+    # cancelled in Wise first, or a transfer or batch file is left behind.
+    if travel_request.payments.exclude(status__in=['success', 'completed', 'failed', 'cancelled']).exists():
+        messages.error(
+            request,
+            'A payment for this request is already under way. Cancel it in Wise first, '
+            'then refresh its status here.',
+        )
+        return redirect('request_detail', pk=pk)
 
     try:
         transition_request(travel_request, RequestState.CANCELLED, request.user)
-        messages.success(request, 'Request cancelled.')
+        messages.error(request, 'Request cancelled.')
     except StateTransitionError as e:
         messages.error(request, str(e))
     return redirect('request_detail', pk=pk)
@@ -1201,13 +1639,16 @@ def request_accept(request, pk):
     if form.is_valid():
         try:
             transition_request(travel_request, RequestState.ACCEPTED, request.user)
-            messages.success(request, 'Request accepted. Please upload required documents.')
         except StateTransitionError as e:
             messages.error(request, str(e))
-    else:
-        messages.error(request, 'All confirmations are required.')
-        return redirect('request_accept_page', pk=pk)
-    return redirect('request_detail', pk=pk)
+            return redirect('request_detail', pk=pk)
+        messages.success(
+            request,
+            f'You are all set. Enjoy the event, {travel_request.event.name}!',
+        )
+        return redirect('dashboard')
+    messages.error(request, 'All confirmations are required.')
+    return redirect('request_accept_page', pk=pk)
 
 
 @login_required
@@ -1226,7 +1667,7 @@ def request_actuals(request, pk):
         if formset.is_valid():
             formset.save()
             messages.success(request, 'Actual costs saved.')
-            return redirect('request_detail', pk=pk)
+            return redirect(reverse('request_detail', args=[pk]) + '#reimbursement')
     else:
         formset = ExpenseActualFormSet(instance=travel_request, queryset=queryset)
 
@@ -1283,17 +1724,20 @@ def request_submit_for_payment(request, pk):
 @require_POST
 def request_take_back(request, pk):
     """Pull a request back out of the payment queue so the requester can fix it."""
-    travel_request = get_object_or_404(TravelRequest, pk=pk)
-    if travel_request.user_id != request.user.id:
-        raise PermissionDenied
-    if not travel_request.can_take_back_from_payment():
-        messages.error(request, 'Finance has already started paying this request.')
-        return redirect('request_detail', pk=pk)
+    # Locked as finance's payment locks it, so a payment starting at the same
+    # moment either goes first and is seen here, or waits and finds it gone.
+    with transaction.atomic():
+        travel_request = get_object_or_404(TravelRequest.objects.select_for_update(), pk=pk)
+        if travel_request.user_id != request.user.id:
+            raise PermissionDenied
+        if not travel_request.can_take_back_from_payment():
+            messages.error(request, 'Finance has already started paying this request.')
+            return redirect('request_detail', pk=pk)
 
-    transition_request(
-        travel_request, RequestState.ACCEPTED, request.user,
-        notes='Taken back from the payment queue to edit.',
-    )
+        transition_request(
+            travel_request, RequestState.ACCEPTED, request.user,
+            notes='Taken back from the payment queue to edit.',
+        )
     messages.success(request, 'Taken back. Fix your costs or documents, then submit for payment again.')
     return redirect('request_detail', pk=pk)
 
@@ -1334,6 +1778,10 @@ def request_settle(request, pk):
     """Finance closes a request the advance already covered, or records a refund."""
     travel_request = get_object_or_404(TravelRequest, pk=pk)
     action = request.POST.get('action')
+    if travel_request.user_id == request.user.id:
+        messages.error(request, 'You cannot settle your own request. Another finance member has to.')
+        return redirect('request_detail', pk=pk)
+
 
     if action == 'close' and travel_request.advance_covers_costs():
         transition_request(
@@ -1386,9 +1834,27 @@ def request_document_upload(request, pk, travel_request, profile):
             'request goes to finance. Take it back from finance to add more.',
         )
         return redirect('request_detail', pk=pk)
-    form = DocumentUploadForm(request.POST, request.FILES)
-    if form.is_valid() and request.FILES.get('file'):
-        uploaded = request.FILES['file']
+    # The first row is "kind"/"file"; each added row is "kind_N"/"file_N".
+    rows = [('kind', 'file')] + [
+        (f'kind_{key[5:]}', key) for key in request.FILES if key.startswith('file_')
+    ]
+    forms_to_save = []
+    for kind_key, file_key in rows:
+        if not request.FILES.get(file_key):
+            continue
+        form = DocumentUploadForm(
+            {'kind': request.POST.get(kind_key)}, {'file': request.FILES[file_key]},
+        )
+        if not form.is_valid():
+            errors = form.errors.get('file') or form.errors.get('kind') or ['Check the file.']
+            messages.error(request, f'{request.FILES[file_key].name}: {errors[0]} Nothing was uploaded.')
+            return redirect(reverse('request_detail', args=[pk]) + '#documents')
+        forms_to_save.append((form, request.FILES[file_key]))
+    if not forms_to_save:
+        messages.error(request, 'Choose a file to upload.')
+        return redirect(reverse('request_detail', args=[pk]) + '#documents')
+
+    for form, uploaded in forms_to_save:
         doc = form.save(commit=False)
         doc.request = travel_request
         doc.uploaded_by = request.user
@@ -1396,11 +1862,10 @@ def request_document_upload(request, pk, travel_request, profile):
         doc.mimetype = uploaded.content_type or 'application/octet-stream'
         doc.size = uploaded.size
         doc.save()
-        messages.success(request, 'Document uploaded.')
-    else:
-        file_errors = form.errors.get('file')
-        messages.error(request, file_errors[0] if file_errors else 'Please select a valid file.')
-    return redirect('request_detail', pk=pk)
+    count = len(forms_to_save)
+    done = '' if travel_request.missing_document_kinds() else ' You can now submit for payment.'
+    messages.success(request, f'{count} document{"s" if count != 1 else ""} uploaded.{done}')
+    return redirect(reverse('request_detail', args=[pk]) + '#documents')
 
 
 # Once a request is with finance its documents back a payment, so they stay.
@@ -1447,22 +1912,64 @@ def request_form_printable(request, pk, travel_request, profile):
     })
 
 
+def can_open_documents(user, profile, travel_request):
+    """
+    Who may open a request's uploaded files.
+
+    The requester, their own. Finance, because paying a request means checking
+    its receipts. Anyone else only for events they organise: a TSP committee
+    member who does not organise an event cannot open its receipts.
+    """
+    if travel_request.user_id == user.id or profile.is_finance:
+        return True
+    return (travel_request.state != RequestState.DRAFT
+            and travel_request.event.is_organised_by(user))
+
+
+# What the browser is told each kind of upload is. Never the uploader's claim:
+# the form only lets these through, and a fixed type means a file cannot pass
+# itself off as a page.
+DOCUMENT_CONTENT_TYPES = {
+    '.pdf': 'application/pdf',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+}
+
+
 @login_required
+@xframe_options_sameorigin  # the viewer dialog frames a PDF; every other page stays unframeable
 def document_download(request, doc_id):
-    """Download an attached document if the user owns the request or is committee."""
+    """
+    Show an uploaded document in the browser, or save it with ``?download=1``.
+
+    See ``can_open_documents`` for who may.
+    """
     doc = get_object_or_404(Document, pk=doc_id)
     travel_request = doc.request
     profile = get_profile(request.user)
-    is_owner = travel_request.user_id == request.user.id
-    is_staff = profile.is_committee
-    if not (is_owner or is_staff):
+    if not can_open_documents(request.user, profile, travel_request):
         raise PermissionDenied
 
-    return FileResponse(
-        doc.file.open('rb'),
-        as_attachment=True,
+    extension = os.path.splitext(doc.original_name)[1].lower()
+    content_type = DOCUMENT_CONTENT_TYPES.get(extension)
+    # Anything unexpected is saved, never shown.
+    inline = content_type is not None and not request.GET.get('download')
+
+    try:
+        handle = doc.file.open('rb')
+    except (FileNotFoundError, ValueError):
+        # Archived and cleared after the event, or lost from storage.
+        raise Http404('This document is no longer available.')
+    response = FileResponse(
+        handle,
+        as_attachment=not inline,
         filename=doc.original_name,
+        content_type=content_type or 'application/octet-stream',
     )
+    response['X-Content-Type-Options'] = 'nosniff'
+    response['Cache-Control'] = 'private, no-store'
+    return response
 
 
 @login_required
@@ -1576,10 +2083,12 @@ def search(request):
         visible = TravelRequest.objects.select_related('event', 'user')
         if not (profile.is_tsp or profile.is_finance):
             visible = visible.filter(user=request.user)
-        # A reference such as TSP643 names one request, so go straight to it.
-        number = re.fullmatch(r'(?:tsp)?\s*#?\s*(\d+)', query, re.IGNORECASE)
+        # A reference such as TSR-001000 names one request, so go straight to it.
+        number = re.fullmatch(r'(?:([a-z]{3})\s*-?\s*)?#?\s*(\d+)', query, re.IGNORECASE)
         if number:
-            match = visible.filter(pk=int(number.group(1))).first()
+            match = visible.filter(
+                request_type=(number.group(1) or 'TSR').upper(), number=int(number.group(2)),
+            ).first()
             if match:
                 return redirect('request_detail', pk=match.pk)
         requests_found = visible.filter(

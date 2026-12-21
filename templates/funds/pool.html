@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}Funding Pools · Funding{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-bold mb-2">Funding</h1>
+<p class="text-sm opacity-60 mb-4">Reusable account details for events that take donations. {{ pool_slots }} slots per currency. A slot is created only when events overlap and none is free.</p>
+{% include "funds/_tabs.html" with current="pool" %}
+
+{% if can_act %}
+<div class="mb-4"><a href="{% url 'funds:pool_create' %}" class="btn btn-primary btn-sm">Create Inbound Funding Pool</a></div>
+{% endif %}
+
+{% if not sections and not waiting %}
+<div class="card bg-base-100 shadow-sm"><div class="card-body">
+  <p>There are no inbound accounts yet.</p>
+  <p class="text-sm opacity-60">One is opened the first time an event needs account details for donations, and only when none is free.</p>
+</div></div>
+{% endif %}
+
+{% for section in sections %}
+<div class="card bg-base-100 shadow-sm mb-4">
+  <div class="card-body">
+    <div class="flex flex-wrap items-center gap-2">
+      <h2 class="text-lg font-semibold grow">{{ section.currency }}</h2>
+      <span class="badge badge-ghost">{{ section.counts.used }} in use · {{ section.counts.quarantine }} in quarantine{% if section.counts.holding %} · {{ section.counts.holding }} holding money{% endif %} · {{ section.counts.free }} free of {{ pool_slots }}</span>
+    </div>
+    <ul class="grid grid-cols-2 sm:grid-cols-5 gap-2 mt-2">
+      {% for slot in section.slots %}
+      <li class="rounded-lg border p-2 text-xs min-h-[4.5rem] {% if slot.state == 'used' %}border-primary bg-primary/10{% elif slot.state == 'quarantine' %}border-warning bg-warning/15{% elif slot.state == 'holding' %}border-error bg-error/10{% else %}border-dashed opacity-75{% endif %}">
+        <a href="{% url 'funds:account' slot.account.pk %}" class="font-semibold link link-hover">{{ slot.account.label }}</a><br>
+        {% if slot.state == 'used' %}{{ slot.assignment.owner_label }}<br>to {{ slot.assignment.valid_until|date:"j M" }}
+        {% elif slot.state == 'quarantine' %}Quarantine<br>free {{ slot.assignment.quarantine_until|date:"j M" }}
+        {% elif slot.state == 'holding' %}Holds money<br>sweep or assign it
+        {% else %}Free{% endif %}
+      </li>
+      {% endfor %}
+      {% for n in section.placeholders %}
+      <li class="rounded-lg border border-dashed p-2 text-xs min-h-[4.5rem] opacity-50"><span class="font-semibold">Slot {{ n }}</span><br>Not created</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endfor %}
+
+{% if waiting %}
+<div class="card bg-base-100 shadow-sm mb-4"><div class="card-body">
+  <h2 class="text-lg font-semibold">Waiting for an account</h2>
+  <ul class="text-sm">{% for w in waiting %}<li>{{ w.owner_label }} · {{ w.currency }} · from {{ w.requested_at|date:"j M Y" }}</li>{% endfor %}</ul>
+</div></div>
+{% endif %}
+{% endblock %}

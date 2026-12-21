@@ -6,7 +6,7 @@ Marvin is a Django web application for managing travel support requests: speaker
 
 - **Python 3.13+** (tested with 3.13)
 - **Django 6.x**
-- **SQLite** (default, development)
+- **SQLite** (default, development) or **PostgreSQL** (production)
 - **django-tables2** - searchable data tables
 - **django-webpush** - browser push notifications (opt-in)
 - **DaisyUI / Tailwind** - UI styling (via templates)
@@ -22,7 +22,7 @@ tsp/              Travel requests, events, expenses, documents, reports, search
 payments/         Payment gateway plugin (Wise API, Wise CSV, manual transfer)
 templates/        HTML templates
 static/           CSS, images
-uploads/          Uploaded receipt/invoice files (created at runtime)
+media/            Uploaded receipts and forms, under media/events/<event>/<request>/ (created at runtime)
 logs/             Application logs (e.g. Wise API)
 ```
 
@@ -33,6 +33,7 @@ logs/             Application logs (e.g. Wise API)
 | `profile` | `UserProfile`, role groups/permissions, signup/onboarding, Wise recipient services, push notification preferences |
 | `tsp` | Events, travel requests, expenses, documents, state machine, dashboards, search |
 | `payments` | Gateway-agnostic payment records and finance processing UI |
+| `funds` | Money held per event: accounts, an append-only ledger, inbound donations, reconciliation. Provider-neutral and independent of `tsp` (see Funding below) |
 | `webpush` | Third-party app - browser subscription storage and service worker (via django-webpush) |
 
 All domain models in `profile`, `tsp`, and `payments` inherit from `AuditModel`, which adds automatic timestamp and user tracking on every save:
@@ -45,7 +46,7 @@ These fields are defined once in `marvin/audit.py`; concrete models inherit them
 
 ## Prerequisites
 
-- Python 3.11 or newer
+- Python 3.13 or newer
 - `pip` and `venv`
 
 ## Quick start
@@ -98,7 +99,7 @@ uv run python manage.py seed_data
 
 `seed_data` loads users, groups, profiles, and events from `tsp/fixtures/initial.json` and sets every user's password to **`demo`**. On a non-empty database it only resets passwords; pass **`--force`** to flush and reload demo data from scratch.
 
-Alternatively, create a superuser manually:
+Alternatively, create a superuser manually. Enter your email address when it asks for a username, since that is what you sign in with:
 
 ```bash
 python manage.py createsuperuser
@@ -114,22 +115,20 @@ Open [http://127.0.0.1:8000/login/](http://127.0.0.1:8000/login/) in your browse
 
 ## Demo accounts
 
-After seeding, all users share the password **`demo`**. Sign in with username and password at `/login/`.
+After seeding, all users share the password **`demo`**. Sign in at `/login/` with the email address and password.
 
-| Username | Role | Notes |
-|----------|------|-------|
-| `admin` | Staff / superuser | Full Django admin access |
-| `requester` | Requester | Can submit travel requests |
-| `finance` | Finance | Can process reimbursements |
-| `superuser` | Staff superuser | Can skip Wise banking during onboarding |
-
-Additional seeded users (`wizard1`, `ibanonly`, etc.) are available for testing edge cases.
+| Email | Role | Notes |
+|-------|------|-------|
+| `admin@example.com` | TSP Committee, staff / superuser | Full Django admin access |
+| `douglas@example.com`, `jane@example.com`, `patrickf@geekos.org` | Requester | Can submit travel requests; seeded with requests in several states |
+| `finance@example.com` | Finance | Can process reimbursements |
+| `superuser@example.com` | Requester, staff / superuser | Can skip Wise banking during onboarding |
 
 ## URLs
 
 | URL | Description |
 |-----|-------------|
-| `/login/` | Application login (username + password) |
+| `/login/` | Application login (email + password) |
 | `/signup/` | New requestor registration wizard |
 | `/` | Role-based dashboard |
 | `/profile/` | Personal profile, banking metadata, push notification settings |
@@ -153,20 +152,68 @@ Groups are created automatically after migrations via `profile.groups.ensure_gro
 
 ## Wise integration (optional)
 
-Wise runs in **sandbox mode** by default. Banking account numbers are sent to Wise only during verification - they are not stored in Marvin.
+Wise runs in **sandbox mode** by default in development. `marvin.prod_settings` switches to the live API unless `WISE_API_SANDBOX=true` is set. Banking account numbers are sent to Wise only during verification - they are not stored in Marvin.
 
 Staff and superusers may **skip Wise banking** during signup and complete it later from their profile.
 
-Environment variables (all optional):
+Set `USE_WISE=false` to run without Wise at all. Sign-up then ends after the profile step, the Wise pages and webhook are switched off, and finance records payments made outside the app with the manual gateway.
+
+`marvin/settings.py` still carries a published sandbox token as a fallback, so a deployment must set its own `WISE_API_TOKEN`. The published token should be treated as compromised.
+
+Environment variables:
 
 ```bash
-export WISE_API_TOKEN=your-sandbox-token
+export WISE_API_TOKEN=your-token
 export WISE_API_PROFILE_ID=          # auto-resolved when empty
 export WISE_API_SANDBOX=true
 export WISE_SOURCE_CURRENCY=EUR
 ```
 
 Wise API activity is logged to the console and `logs/wise.log`.
+
+### Wise webhooks
+
+Marvin receives Wise notifications at `POST /payments/webhooks/wise/` (route `payments:wise_webhook`). Subscriptions are made once per environment (sandbox and live are separate) with the `wise_subscribe` command, or by hand in Wise's Developer Hub.
+
+```
+python manage.py wise_subscribe --url https://your.domain/payments/webhooks/wise/          # dry run: shows what it would create
+python manage.py wise_subscribe --url https://your.domain/payments/webhooks/wise/ --apply  # creates the missing ones
+python manage.py wise_subscribe --list                                                    # what Wise has
+python manage.py wise_subscribe --delete ID --apply                                       # remove one
+```
+
+It creates one subscription per event below (Wise allows one event type each), skips any that already exist for that address, and stops at the first refusal Wise gives. Wise sends a test notification to the address as each is created. The address must be a public HTTPS domain (no port, query string or IP address). Without `--url` it uses `SITE_BASE_URL`.
+
+1. Your site must be reachable over **public HTTPS**. The sandbox cannot call `localhost`.
+2. Subscribe (the command above does this) to:
+
+   | Event | What Marvin does |
+   |-------|------------------|
+   | `transfers#state-change` | Refreshes the outbound payment's state |
+   | `incoming-transfer#credited` | Reads the incoming transfer back from Wise and records the donation (then matches and sweeps it) |
+   | `balances#update` | Re-reads that balance's statement and compares the balance with the ledger |
+   | `account-details-payment#state-change` | Same as `balances#update` |
+
+3. Set `WISE_WEBHOOK_PUBLIC_KEY` to the signing key Wise publishes **for that environment**. Without it the endpoint answers 503; a request that is unsigned or wrongly signed is refused and records nothing.
+
+A webhook is only a prompt to look. Marvin reads the payment or balance back from Wise, so a replayed or forged call cannot create money, and a repeat is harmless. Wise documents `balances#update` as sent "every time a multi-currency account is credited or debited", with no exception for the Wise app, so a move made there should arrive. This is **not yet confirmed in practice**; the *What the provider has reported* list on the Reconciliation tab shows what has actually arrived, and the weekly reconciliation (below) is the safety net either way.
+
+Each such notification is kept with its details (credit or debit, amount, balance afterwards, Wise's label and reference) and checked against Marvin's ledger. If no ledger entry accounts for it, money moved without Marvin and finance and the committee are alerted straight away; it is also named on the disagreement line. Moves on the main balance are listed but never raised, because finance also uses Wise's app there.
+
+## Funding (the `funds` app)
+
+Finance and the committee see **Funding** in the left navigation. Everything is a ledger: rows are never edited or deleted, and a correction is a new row.
+
+- **Set up event funding** (finance): a short wizard that picks the main account, opens the event's account at the provider, and funds it. The account is named like `DE-EUR:opensuse-conference` (country, currency, event name when it was opened); the name does not follow later renames. Closing an event's account is on its page and sweeps what is left back to the main account.
+- **Funding Pools**: reusable account details for events that take donations (USD, GBP and EUR only; 10 per currency). Create one with *Create Inbound Funding Pool*. Donors write the event's reference (shown on its page, like `EVT0042-2`). A payment is matched to the event only when the account, dates and reference agree; anything else waits in **Suspense** for a person. Matched donations are moved into the event's account (**sweep**), converted if the currencies differ.
+- **Budget**: where the event has a budget, its account page shows funded money, other money (donations) and what is still to cover. Funding past the budget (donations count) warns and needs a tick; an excess caused by funding can be returned to the main account in one step, while excess from donations is simply shown. `FUNDS_EVENT_BUDGET` names the host function that supplies the budget.
+- **Reconciliation**: the ledger is compared with the provider's balances weekly, and on each balance notification. Every credit and debit the provider reports is listed, and one Marvin did not make (for example money moved in the provider's own app) raises an alert at once. A difference is never corrected silently: it leaves a *disagreement* line on the account's ledger, alerts finance and the committee, and stays open until finance corrects it with a reason, which adds a *correction* line.
+
+Settings (`marvin/settings.py`): `FUNDS_PROVIDERS`, `FUNDS_INBOUND_ENABLED` (matching, sweeping and pools; environment variable of the same name), `FUNDS_SWEEP_RUN_LIMIT` (cap per currency per sweep run, for the first live runs), `FUNDS_INBOUND_CURRENCIES`, `FUNDS_POOL_SLOTS`, `FUNDS_WINDOW_DAYS` (45: how long after an event donations are accepted and an account rests before reuse), `FUNDS_RECONCILE_DAYS`. Where `funds` needs something only `tsp` knows (events, budgets, open payments, account names) it calls a function named in `FUNDS_EVENTS`, `FUNDS_INBOUND_EVENTS`, `FUNDS_CLOSE_CHECKS` or `FUNDS_ACCOUNT_NAME`.
+
+Commands (all safe to repeat): `funds_event open|fund|close`, `funds_main <provider> [--use ID]`, `funds_pool assign|process`, `funds_sweep [--dry-run]`, `funds_reconcile [--if-due]`, `funds_sync` (manual statement file). `marvin-housekeeping.service` runs `funds_reconcile --if-due` and `funds_pool process` hourly.
+
+Wise-only behaviour lives in `payments/gateways/wise_funds.py`. Several Wise calls here (account details for an event account, converting between balances with a personal token, statements) are **not yet proven against Wise**; run `funds_sweep --dry-run` and a small supervised transfer first. `todo/event-funds-and-inbound-payments.md` has the detail.
 
 ## Push notifications
 
@@ -177,7 +224,7 @@ Marvin uses [django-webpush](https://github.com/safwanrahman/django-webpush) for
 
 Notifications are only sent to users who have opted in and subscribed a browser. Disabling push in the profile removes stored subscriptions.
 
-Dev VAPID keys are included in settings. For production, generate your own and set:
+Dev VAPID keys are included in settings. They are public, so anyone with the repository could send pushes to a deployment that uses them. For production, generate your own (see `.env.example`) and set:
 
 ```bash
 export VAPID_PUBLIC_KEY=...
@@ -208,6 +255,7 @@ python manage.py migrate              # Apply database migrations
 python manage.py seed_data            # Load demo fixture + set password "demo"
 python manage.py seed_data --force    # Flush DB and reload demo data
 python manage.py check                # Validate project configuration
+python manage.py funds_reconcile      # Compare the ledger with the provider (see Funding)
 python manage.py runserver            # Start dev server
 ```
 
@@ -222,69 +270,108 @@ BRAND_ORG_NAME=GNOME Foundation
 BRAND_TAGLINE=Conference Travel Subsidy
 BRAND_THEME_LIGHT=emerald
 BRAND_THEME_DARK=forest
+BRAND_SOURCE_URL=https://github.com/gnome/wanderer
 ```
 
-The two theme values are [daisyUI theme names](https://daisyui.com/docs/themes/),
-and the light and dark toggle keeps working with whichever pair you choose.
+The two theme values are [daisyUI theme names](https://daisyui.com/docs/themes/).
+Only themes listed in `css_build/app.css` are in the stylesheet, so add the pair
+there and rebuild it (see `css_build/README.md`). The light and dark toggle keeps
+working with whichever pair you choose.
 
 ## Environment variables
 
-Configuration uses [python-dotenv](https://github.com/theskumar/python-dotenv). Sensitive values belong in a `.env` file at the project root (gitignored):
+Configuration uses [python-dotenv](https://github.com/theskumar/python-dotenv). Values are read from the environment, or from a `.env` file at the project root (gitignored). On a host such as Railway, set them as service variables instead. `.env.example` lists every one with notes.
 
 ```bash
 cp .env.example .env
-# edit .env with production secrets
 ```
 
-If `.env` is missing, `marvin/settings.py` falls back to **dev/test defaults** (insecure `SECRET_KEY`, Wise sandbox token, dev VAPID keys). Never deploy without a proper `.env`.
+Without them, `marvin/settings.py` falls back to **dev/test defaults** (insecure `SECRET_KEY`, Wise sandbox token, dev VAPID keys, SQLite). These are for local development only.
+
+There are two settings modules:
+
+- `marvin.settings` (the default) is for development and tests.
+- `marvin.prod_settings` builds on it for production: `DEBUG` off, HTTPS only, two-step sign-in enforced, the live Wise API, and WhiteNoise compressed static files. It refuses to start without a real `DJANGO_SECRET_KEY` and a public `ALLOWED_HOSTS`. Select it with `DJANGO_SETTINGS_MODULE=marvin.prod_settings`.
 
 | Variable | Purpose |
 |----------|---------|
-| `DJANGO_SECRET_KEY` | Django signing key |
-| `DEBUG` | `true` / `false` |
-| `ALLOWED_HOSTS` | Comma-separated hostnames |
+| `DJANGO_SETTINGS_MODULE` | `marvin.prod_settings` in production |
+| `DJANGO_SECRET_KEY` | Django signing key (required in production) |
+| `DEBUG` | `true` / `false` (always off in production) |
+| `ALLOWED_HOSTS` | Comma-separated hostnames (required in production) |
+| `CSRF_TRUSTED_ORIGINS` | Defaults to `https://` plus each public `ALLOWED_HOSTS` entry; set it only for plain http or a non-standard port |
+| `DATABASE_USER`, `DATABASE_PASSWORD` | PostgreSQL credentials in production (see PostgreSQL) |
+| `DATABASE_NAME`, `DATABASE_HOST`, `DATABASE_PORT` | Only when they differ from `marvin`, `localhost`, `5432` |
+| `MEDIA_ROOT` | Where uploaded documents are stored |
+| `EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | SMTP mail (STARTTLS on port 587) |
+| `SITE_BASE_URL` | Public site URL for links in emails |
+| `USE_WISE` | `false` runs without Wise: no bank step at sign-up, payments recorded by hand |
 | `WISE_API_TOKEN` | Wise API bearer token |
 | `WISE_API_SANDBOX` | `true` for sandbox, `false` for live |
+| `WISE_WEBHOOK_PUBLIC_KEY` | Wise's signing key for this environment (see Wise webhooks); newlines may be written `\n` |
+| `FUNDS_INBOUND_ENABLED` | `true` / `false`: match, sweep and pool inbound donations |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web push keys |
 | `WEBPUSH_APP_BASE_URL` | Public site URL for notification links |
+| `TWO_FACTOR_ENFORCED` | Require two-step sign-in (on in production) |
 
 ## PostgreSQL
 
-SQLite is the default and needs no setup. For PostgreSQL, install the driver and point the app at your server:
+Development (`marvin.settings`) uses SQLite and needs no setup. Production (`marvin.prod_settings`) uses PostgreSQL. Its `DATABASES` block in `marvin/prod_settings.py` points at database `marvin` on `localhost:5432`, so `.env` usually needs only the credentials:
 
 ```bash
-uv sync --extra postgres
-```
-
-```bash
-DATABASE_ENGINE=django.db.backends.postgresql
-DATABASE_NAME=marvin
 DATABASE_USER=marvin
 DATABASE_PASSWORD=yourpassword
-DATABASE_HOST=localhost
-DATABASE_PORT=5432
-DATABASE_CONN_MAX_AGE=60      # seconds to reuse a connection; 0 closes each time
 ```
 
-Then run `python manage.py migrate` and `python manage.py seed_data` as usual. CI runs the whole test suite against both SQLite and PostgreSQL.
+Set `DATABASE_NAME`, `DATABASE_HOST` or `DATABASE_PORT` only when they differ. `DATABASE_URL` is not read.
 
-A single `DATABASE_URL=postgresql://user:password@host:5432/name` works in place of the variables above, which is what Railway provides.
+CI runs the whole test suite against both SQLite and PostgreSQL. To run it against PostgreSQL locally, create a `marvin` database and user with password `marvin`, then:
+
+```bash
+DJANGO_SETTINGS_MODULE=marvin.ci_settings python manage.py test
+```
 
 ### Railway
 
 1. Add a PostgreSQL database to the project.
-2. On the web service, set `DATABASE_URL` to `${{Postgres.DATABASE_URL}}`.
-3. Set the start command to `python manage.py migrate && gunicorn marvin.wsgi`. Leave `loaddata` out: on a lasting database it would reset every record in the fixture on each deploy.
-4. Load the starting data once, from the service's shell: `python manage.py loaddata tsp/fixtures/initial.json`.
+2. On the web service, set `DJANGO_SETTINGS_MODULE=marvin.prod_settings`.
+3. Set the database variables from the PostgreSQL service's reference variables:
+
+   ```bash
+   DATABASE_NAME=${{Postgres.PGDATABASE}}
+   DATABASE_USER=${{Postgres.PGUSER}}
+   DATABASE_PASSWORD=${{Postgres.PGPASSWORD}}
+   DATABASE_HOST=${{Postgres.PGHOST}}
+   DATABASE_PORT=${{Postgres.PGPORT}}
+   ```
+
+   Railway's host, port and database name differ from the defaults, so all five are needed here.
+4. Attach a volume (for example at `/data`) and set `MEDIA_ROOT=/data/media`, or uploaded receipts and forms are lost on each deploy.
+5. Set `DJANGO_SECRET_KEY`, `ALLOWED_HOSTS`, `SITE_BASE_URL`, the email variables, `WISE_API_TOKEN` and the VAPID keys. Do not rely on the defaults in `marvin/settings.py`.
+6. Set the start command to `python manage.py collectstatic --noinput && python manage.py migrate && python manage.py createcachetable && uvicorn marvin.asgi:application --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips='*'`. Production serves static files through a manifest, so pages fail to render if `collectstatic` has not run. The cache table holds the sign-in limits, so nobody can sign in without it; running the command again is harmless. Keep `--workers 1` unless `REDIS_URL` is set (a Redis server for the chat, see `chat/SETUP.md`): without it the chat keeps its live connections in memory, so a second worker would split the rooms. Uvicorn, not Gunicorn, serves the chat's WebSockets. Leave `loaddata` out: on a lasting database it would reset every record in the fixture on each deploy.
+7. Load the starting data once, from the service's shell: `python manage.py loaddata tsp/fixtures/initial.json`.
+8. Two-step sign-in is enforced in production, so every user sets it up at their first sign in.
 
 ## Development notes
 
-- **Database:** SQLite file at `db.sqlite3` in the project root. See PostgreSQL below to use that instead.
-- **Uploaded files:** stored under `uploads/` (served in development when `DEBUG=True`).
+- **Database:** SQLite file at `db.sqlite3` in the project root. Production uses PostgreSQL; see PostgreSQL above.
+- **Uploaded files:** stored under `media/events/<event>/<request>/`, or `MEDIA_ROOT` when set. They are never served directly; downloads go through a permission check. After an event, `manage.py archive_event <id> --output DIR [--delete-files]` zips and clears them.
 - **Static files:** served from `static/` during development.
 - **Audit fields:** defined on abstract `AuditModel` in `marvin/audit.py`.
-- **Login URLs:** the app uses `/login/` (username/password); Django admin uses `/admin/login/` separately.
+- **Login URLs:** the app uses `/login/` with the email address and password; Django admin uses `/admin/login/` separately.
+- **Accounts are identified by email:** the email address is the username, so every account has a unique one, and changing the email moves the username with it. When creating an admin with `createsuperuser`, enter the email address as the username too.
 - **UserProfile:** lives in the `profile` app (`profile.UserProfile`); database table remains `tsp_userprofile` for migration compatibility.
+
+## getting keys etc
+https://randomkeygen.com/vapid-key
+https://randomkeygen.com/django-secret-key
+
+## License
+
+Marvin is free software under the [GNU Affero General Public License v3](LICENSE).
+Because it runs as a web service, anyone using a deployment must be able to get
+its source code. Every page links to it in the footer; a fork that changes the
+code sets `BRAND_SOURCE_URL` to its own repository.
 
 ## Further reading
 

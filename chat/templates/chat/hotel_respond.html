@@ -1,0 +1,27 @@
+{% extends "chat/hotel_base.html" %}
+{% block body %}
+<h1 class="text-xl font-bold">{% if changes %}Available with changes{% else %}Rooms available{% endif %}</h1>
+{% include "chat/_hotel_ask.html" %}
+{% if inquiry.has_offer %}<p class="alert alert-info text-sm mb-2">You answered earlier. Saving again replaces that answer.</p>{% endif %}
+<p class="text-sm opacity-70 mb-3">A hold is a courtesy and you can release it at any time. Nobody is asked to pay now; the guests book with you themselves.</p>
+<form method="post" class="space-y-3">
+  {% csrf_token %}
+  {% if changes %}<input type="hidden" name="changes" value="1">{% endif %}
+  {% if form.non_field_errors %}<div class="alert alert-error text-sm" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+  {% for field in form %}
+  <div class="form-control">
+    {% if field.name == 'breakfast_included' %}
+    <label class="label cursor-pointer justify-start gap-3">{{ field }}<span class="label-text">{{ field.label }}</span></label>
+    {% else %}
+    <label class="label-text text-sm mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
+    {{ field }}
+    {% endif %}
+    {% for error in field.errors %}<p class="text-error text-sm mt-1" role="alert">{{ error }}</p>{% endfor %}
+  </div>
+  {% endfor %}
+  <div class="flex gap-2 pt-2">
+    <button type="submit" class="btn btn-primary">Send our answer</button>
+    <a href="{% url 'lodging_decline' inquiry.token %}" class="btn btn-ghost">We have no rooms</a>
+  </div>
+</form>
+{% endblock %}

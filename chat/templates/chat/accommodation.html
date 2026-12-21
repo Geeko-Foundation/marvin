@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% load tsp_tags %}
+{% block title %}Accommodation · {{ event.name }}{% endblock %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+  <div>
+    <p class="text-sm opacity-60"><a href="{% url 'event_list' %}" class="link">Events</a> › {{ event.name }}</p>
+    <h1 class="text-2xl font-bold">Accommodation</h1>
+    <p class="text-sm opacity-60">{{ event.start_date|date_range:event.end_date }} · {{ traveller_count }} traveller{{ traveller_count|pluralize }} going</p>
+  </div>
+  <div class="flex gap-2">
+    {% if room %}
+    <a href="{% url 'chat-room' room.pk %}" class="btn btn-primary btn-sm">Open the group chat</a>
+    <form method="post" action="{% url 'lodging_open_room' event.pk %}">{% csrf_token %}<button class="btn btn-outline btn-sm" title="Add anyone who has been approved since">Update members</button></form>
+    <form method="post" action="{% url 'lodging_close_room' event.pk %}" data-confirm="Close the group chat?" data-confirm-detail="Nobody can post any more. The log is kept.">{% csrf_token %}<button class="btn btn-ghost btn-sm">Close chat</button></form>
+    {% else %}
+    <form method="post" action="{% url 'lodging_open_room' event.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm"{% if not has_policy_hotel %} disabled title="Mark a hotel as meeting the travel policy first"{% endif %}>Open group chat for {{ traveller_count }} traveller{{ traveller_count|pluralize }}</button></form>
+    {% endif %}
+  </div>
+</div>
+
+{% if hotels and not has_policy_hotel and not room %}
+<div class="alert alert-warning mb-6 text-sm" role="status">
+  <span>Mark at least one hotel as meeting the travel policy to open the group chat. Travellers only see hotels you have marked.</span>
+</div>
+{% endif %}
+
+<div class="alert alert-info mb-6 text-sm">
+  <span>Marvin emails each hotel to ask for availability and a courtesy hold of about 72 hours. Marvin does not book: travellers book and pay the hotel themselves.</span>
+</div>
+
+{% if suggested %}
+<p class="mb-4 text-sm"><span class="opacity-60">Suggested range, from hotels that offered rooms:</span>
+  <strong>{{ suggested.0|floatformat:"0" }}–{{ suggested.1|floatformat:"0" }} {{ suggested.2 }} per night</strong></p>
+{% endif %}
+
+<div class="space-y-3 mb-8">
+  {% for hotel in hotels %}{% if not hotel.is_closed %}
+  <div class="card bg-base-100 shadow-sm"><div class="card-body p-4">
+    <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
+      {% include "chat/_hotel_thumb.html" %}
+      <div class="flex-1">
+        <h2 class="font-semibold">{{ hotel.hotel_name }}
+          {% if hotel.hotel_url %}<a href="{{ hotel.hotel_url }}" class="link link-primary text-sm font-normal" target="_blank" rel="noopener">website ↗</a>{% endif %}</h2>
+        <p class="text-xs opacity-60">{{ hotel.contact_email }} · {{ hotel.asked_check_in|date:"j M" }} to {{ hotel.asked_check_out|date:"j M" }} · {{ hotel.asked_guests }} guest{{ hotel.asked_guests|pluralize }}</p>
+        <p class="mt-1">{% if hotel.meets_policy %}<span class="badge badge-success badge-outline badge-sm mr-1">Meets policy</span>{% else %}<span class="badge badge-warning badge-outline badge-sm mr-1" title="Travellers do not see this hotel">Not shown to travellers</span>{% endif %}<span class="badge {{ hotel.badge_class }} badge-sm">{{ hotel.get_status_display }}</span>
+          {% if hotel.has_offer %}<span class="text-sm ml-2">{{ hotel.rate_text }} · {{ hotel.rooms_offered }} room{{ hotel.rooms_offered|pluralize }}{% if hotel.hold_hours is not None %} · hotel says holding until {{ hotel.hold_until|date:"D j M H:i" }} UTC ({{ hotel.hold_hours }}h left){% endif %}</span>{% endif %}
+          {% if hotel.status == 'sent' %}<span class="text-xs opacity-60 ml-2">sent {{ hotel.sent_at|timesince }} ago{% if hotel.last_reminder_at %}, reminded once{% endif %}</span>{% endif %}
+          {% if hotel.status == 'declined' and hotel.decline_reason %}<span class="text-xs opacity-60 ml-2">{{ hotel.decline_reason }}</span>{% endif %}
+        </p>
+        {% if hotel.has_offer and hotel.terms %}<p class="text-xs opacity-70 mt-1">Cancellation: {{ hotel.terms }}</p>{% endif %}
+      </div>
+      <div class="flex flex-wrap gap-2">
+        {% if hotel.status == 'draft' %}
+        <form method="post" action="{% url 'lodging_send' event.pk hotel.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm">Send availability email</button></form>
+        {% elif hotel.status == 'sent' or hotel.status == 'no_reply' %}
+        <form method="post" action="{% url 'lodging_send' event.pk hotel.pk %}">{% csrf_token %}<button class="btn btn-outline btn-sm">Resend</button></form>
+        {% endif %}
+        {% if hotel.status != 'draft' %}<a href="{% url 'lodging_answer' event.pk hotel.pk %}" class="btn btn-ghost btn-sm">Enter their reply</a>{% endif %}
+        {% if hotel.hotel_url %}<form method="post" action="{% url 'lodging_thumb_refresh' event.pk hotel.pk %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" title="Look for the hotel's preview picture again">Refresh picture</button></form>{% endif %}
+        <form method="post" action="{% url 'lodging_policy' event.pk hotel.pk %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" title="You are saying this hotel meets the travel policy. Marvin cannot check it.">{% if hotel.meets_policy %}Unmark policy{% else %}Meets policy{% endif %}</button></form>
+        <form method="post" action="{% url 'lodging_remove' event.pk hotel.pk %}" data-confirm="Remove {{ hotel.hotel_name }}?" data-confirm-detail="{% if hotel.status == 'draft' %}It was never emailed, so it is deleted.{% else %}Its answer stays in the audit log.{% endif %}">{% csrf_token %}<button class="btn btn-ghost btn-sm text-error">Remove</button></form>
+      </div>
+    </div>
+  </div></div>
+  {% endif %}{% empty %}
+  <p class="opacity-60 text-center py-8">No hotels yet. Add the first one below.</p>
+  {% endfor %}
+</div>
+
+<div class="card bg-base-100 shadow-sm"><div class="card-body">
+  <h2 class="card-title text-base">Add a hotel</h2>
+  <form method="post" class="grid gap-3 md:grid-cols-2">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-error md:col-span-2" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% for field in form %}
+    <div class="form-control{% if field.name == 'meets_policy' %} md:col-span-2{% endif %}">
+      {% if field.name == 'meets_policy' %}
+      <label class="label cursor-pointer justify-start gap-3">{{ field }}<span class="label-text">{{ field.label }}. You are vouching for this; Marvin cannot check the policy.</span></label>
+      {% else %}
+      <label class="label-text text-sm mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {{ field }}
+      {% endif %}
+      {% for error in field.errors %}<p class="text-error text-sm mt-1" role="alert">{{ error }}</p>{% endfor %}
+    </div>
+    {% endfor %}
+    <div class="md:col-span-2"><button class="btn btn-primary">Add hotel</button>
+      <span class="text-xs opacity-60 ml-2">Nothing is emailed until you press send on its row.</span></div>
+  </form>
+</div></div>
+{% endblock %}

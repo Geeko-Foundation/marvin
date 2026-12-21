@@ -1,0 +1,10 @@
+{% extends "chat/hotel_base.html" %}
+{% block title %}Thank you{% endblock %}
+{% block body %}
+<h1 class="text-xl font-bold">Thank you</h1>
+{% if declined %}
+<p>We have noted that {{ inquiry.hotel_name }} has no rooms for these dates.</p>
+{% else %}
+<p>We have passed your answer to the group. You can reopen the link in the email to change it until your hold ends.</p>
+{% endif %}
+{% endblock %}

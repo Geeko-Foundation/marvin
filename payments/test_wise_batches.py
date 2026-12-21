@@ -90,6 +90,36 @@ class BatchSendingTests(TestCase):
         self.assertNotIn('Process Payment', html)
 
 
+class QueueStatusCheckTests(TestCase):
+    """The queue page brings a few statuses up to date per visit, not every one."""
+
+    def test_only_a_few_transfers_are_asked_about_on_each_visit(self):
+        from django.contrib.contenttypes.models import ContentType
+
+        from payments.base import PaymentResult
+        from payments.views import STATUS_CHECKS_PER_VISIT
+        finance = make_user('checksfinance', [GROUP_FINANCE])
+        for i in range(STATUS_CHECKS_PER_VISIT + 3):
+            req = TravelRequest.objects.create(user=make_user(f'checksowner{i}', [GROUP_REQUESTER]),
+                                               event=make_event(), state=RequestState.SUBMITTED_FOR_PAYMENT,
+                                               description='T')
+            PaymentRecord.objects.create(
+                content_type=ContentType.objects.get_for_model(req), object_id=req.pk, gateway_id='wise-api',
+                amount=10, currency='EUR', recipient_name='x', recipient_email='x@example.org',
+                reference=req.reference, external_id=str(9000 + i), status='processing')
+        self.client.force_login(finance)
+        with mock.patch('payments.services.get_gateway') as get_gateway:
+            get_gateway.return_value.get_status.return_value = PaymentResult(status='unknown')
+            self.client.get(reverse('payments:dashboard'))
+            first = [c.args[0] for c in get_gateway.return_value.get_status.call_args_list]
+            get_gateway.return_value.get_status.reset_mock()
+            self.client.get(reverse('payments:dashboard'))
+            second = [c.args[0] for c in get_gateway.return_value.get_status.call_args_list]
+        self.assertEqual(len(first), STATUS_CHECKS_PER_VISIT)
+        # The ones left out last time are asked about first on the next visit.
+        self.assertTrue(set(second) - set(first))
+
+
 class ApprovalInWiseTests(TestCase):
     """When Wise wants the payment approved in Wise, that is the next step, not an error."""
 
@@ -124,7 +154,7 @@ class WiseLogTests(TestCase):
             wise.get_transfer(42)
         entry = WiseLogEntry.objects.get()
         self.assertEqual((entry.method, entry.path, entry.status_code, entry.transfer_id),
-                         ('GET', '/v1/transfers/42', 200, '42'))
+                         ('GET', '/2026Q4/transfers/42', 200, '42'))
         self.assertNotIn('secret-token', str(entry.request_body) + str(entry.response_body))
 
     def test_an_unreachable_wise_is_recorded_too(self):
@@ -139,7 +169,10 @@ class WiseLogTests(TestCase):
         self.client.post(reverse('payments:wise_webhook'), data=b'{"data": {"resource": {"id": 9}}}',
                          content_type='application/json')
         entry = WiseLogEntry.objects.get(kind=WiseLogEntry.WEBHOOK)
-        self.assertEqual((entry.transfer_id, entry.signature_valid), ('9', False))
+        # Anyone can post here, so what an unsigned delivery says is not kept.
+        self.assertEqual((entry.transfer_id, entry.signature_valid), ('', False))
+        self.assertNotIn('resource', str(entry.request_body))
+
 
     def test_entries_cannot_be_changed_or_deleted(self):
         entry = WiseLogEntry.objects.create(kind=WiseLogEntry.API, path='/x')

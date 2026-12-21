@@ -40,11 +40,23 @@ class EventAdmin(admin.ModelAdmin):
 class TravelRequestAdmin(admin.ModelAdmin):
     """Browse travel requests with inline expenses and state history."""
 
-    list_display = ('id', 'user', 'event', 'state', 'updated_at')
+    list_display = ('reference', 'user', 'event', 'state', 'updated_at')
     list_filter = ('state', 'event')
-    search_fields = ('user__username', 'event__name')
-    readonly_fields = ('created_at', 'created_by', 'updated_at', 'changed_by')
+    search_fields = ('user__username', 'event__name', 'number')
+    readonly_fields = ('request_type', 'number', 'created_at', 'created_by', 'updated_at', 'changed_by')
     inlines = [ExpenseInline, StateHistoryInline]
+
+    def has_delete_permission(self, request, obj=None):
+        # Deleting a request deletes its payment records with it.
+        if obj is not None and obj.payments.exists():
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        # Deleting many at once would skip the check above.
+        actions.pop('delete_selected', None)
+        return actions
 
 
 @admin.register(Comment)

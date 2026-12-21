@@ -63,3 +63,43 @@ class ProductionSettingsTests(SimpleTestCase):
                   ALLOWED_HOSTS='tsp.example.org'),
             'LIVE True'
         )
+
+
+class MailSettingsTests(SimpleTestCase):
+    """The configured mailer can be built. Tests swap in an in-memory one, so check it in a fresh process."""
+
+    def test_the_mailer_accepts_its_options(self):
+        code = ('from django.core.mail import get_connection; '
+                'get_connection(fail_silently=True); print("ok")')
+        result = subprocess.run(
+            [sys.executable, '-c', f'import django; django.setup(); {code}'],
+            env={**os.environ, 'DJANGO_SETTINGS_MODULE': 'marvin.settings'},
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        self.assertEqual(result.stdout.strip(), 'ok', result.stderr[-300:])
+
+
+class TrustedOriginsTests(SimpleTestCase):
+    """Forms from the site's own https address are trusted without extra setup."""
+
+    def settings_with(self, **env):
+        code = 'from django.conf import settings; print(settings.CSRF_TRUSTED_ORIGINS)'
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(('CSRF_', 'ALLOWED_'))}
+        result = subprocess.run(
+            [sys.executable, '-c', f'import django; django.setup(); {code}'],
+            env={**clean, 'DJANGO_SETTINGS_MODULE': 'marvin.settings', **env},
+            cwd=ROOT, capture_output=True, text=True, check=True,
+        )
+        return result.stdout.strip()
+
+    def test_public_hosts_are_trusted_over_https(self):
+        self.assertEqual(
+            self.settings_with(ALLOWED_HOSTS='travel.geekos.org,.example.org,localhost'),
+            "['https://travel.geekos.org', 'https://*.example.org']",
+        )
+
+    def test_an_explicit_list_wins(self):
+        self.assertEqual(
+            self.settings_with(ALLOWED_HOSTS='travel.geekos.org', CSRF_TRUSTED_ORIGINS='http://x.test:8080'),
+            "['http://x.test:8080']",
+        )

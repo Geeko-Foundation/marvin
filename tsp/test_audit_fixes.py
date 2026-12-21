@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from django.test import TestCase
+from django.test import TestCase, skipUnlessDBFeature
 from django.urls import reverse
 
 from payments.models import PaymentRecord
@@ -64,6 +64,16 @@ class ReviewTests(TestCase):
         self.approve(small, '50')
         small.refresh_from_db()
         self.assertEqual(small.state, RequestState.APPROVED)
+
+    @skipUnlessDBFeature('has_select_for_update')
+    def test_an_approval_holds_the_events_budget_until_it_commits(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        req = self.submitted()
+        with CaptureQueriesContext(connection) as queries:
+            self.approve(req, '50')
+        table = Event._meta.db_table
+        self.assertTrue(any('FOR UPDATE' in q['sql'] and f'FROM "{table}"' in q['sql'] for q in queries))
 
     def test_approving_a_request_that_has_moved_on_changes_no_amounts(self):
         req = self.submitted()
@@ -160,13 +170,13 @@ class EventRulesTests(TestCase):
         self.owner = make_user('eventowner', [GROUP_REQUESTER])
         self.chair = make_user('eventchair', [GROUP_TSP])
 
-    def test_only_the_committee_can_create_events(self):
+    def test_only_the_committee_can_open_an_event(self):
         payload = {'name': 'Rogue', 'location': 'X', 'start_date': '2099-01-01',
                    'end_date': '2099-01-02', 'accepting_requests': 'on'}
         self.client.force_login(self.owner)
-        self.assertEqual(self.client.post(reverse('event_create'), payload).status_code, 403)
-        self.assertFalse(Event.objects.filter(name='Rogue').exists())
-        self.assertNotContains(self.client.get(reverse('event_list')), 'New Event')
+        self.client.post(reverse('event_create'), payload)
+        self.assertFalse(Event.objects.get(name='Rogue').accepting_requests)
+        self.assertContains(self.client.get(reverse('event_list')), 'Propose Event')
 
     def test_an_event_cannot_end_before_it_starts(self):
         self.client.force_login(self.chair)
@@ -309,6 +319,8 @@ class HistoryVisibilityTests(TestCase):
         from tsp.models import StateHistory
         self.owner = make_user('historyowner', [GROUP_REQUESTER])
         self.finance = make_user('historyfinance', [GROUP_FINANCE])
+        self.finance.first_name, self.finance.last_name = 'Fiona', 'Ledger'
+        self.finance.save()
         self.req = TravelRequest.objects.create(
             user=self.owner, event=make_event(), state=RequestState.PAID, description='T')
         StateHistory.objects.create(
@@ -324,7 +336,7 @@ class HistoryVisibilityTests(TestCase):
 
     def test_the_requester_sees_the_team_not_the_username_or_internal_notes(self):
         html = self.page(self.owner)
-        self.assertNotIn('historyfinance', html)
+        self.assertNotIn('Fiona Ledger', html)
         self.assertIn('Finance', html)
         self.assertNotIn('Travel committee', html)
         self.assertNotIn('over budget', html)
@@ -333,7 +345,7 @@ class HistoryVisibilityTests(TestCase):
 
     def test_staff_still_see_who_did_it(self):
         html = self.page(make_user('historytsp', [GROUP_TSP]))
-        self.assertIn('historyfinance', html)
+        self.assertIn('Fiona Ledger', html)
         self.assertIn('over budget by 40 EUR', html)
 
 
@@ -373,9 +385,9 @@ class ApprovalShareTests(TestCase):
 
 
 class PaymentSummaryTests(TestCase):
-    """The requester sees what Wise charged and what reached their account."""
+    """The requester sees what reached their account; finance also sees Wise's fee."""
 
-    def test_fee_and_conversion_are_shown_to_the_requester(self):
+    def test_the_requester_sees_the_conversion_but_not_the_fee(self):
         from django.contrib.contenttypes.models import ContentType
         owner = make_user('summaryowner', [GROUP_REQUESTER])
         req = TravelRequest.objects.create(
@@ -389,9 +401,13 @@ class PaymentSummaryTests(TestCase):
                       'target_amount': '978.09', 'target_currency': 'INR'})
         self.client.force_login(owner)
         html = self.client.get(reverse('request_detail', args=[req.pk])).content.decode()
-        self.assertIn("Wise's fee of 0.57 EUR was paid by the foundation.", html)
+        self.assertNotIn("Wise's fee", html)
         self.assertIn('978.09 INR reaches the account', html)
         self.assertIn(f'Wise transfer 2149871408 · reference {req.reference}', html)
+
+        self.client.force_login(make_user('summaryfinance', [GROUP_FINANCE]))
+        html = self.client.get(reverse('request_detail', args=[req.pk])).content.decode()
+        self.assertIn("Wise's fee of 0.57 EUR was paid by the foundation.", html)
 
 
 class ApprovalPercentRecordTests(TestCase):
@@ -426,30 +442,83 @@ class AuditLogPageTests(TestCase):
     def setUp(self):
         from profile.audit_log import record
         self.finance = make_user('auditfinance', [GROUP_FINANCE])
-        record('payment.processed', user=self.finance, target='wise-api TSP9', detail='10.00 EUR')
+        self.req = TravelRequest.objects.create(
+            user=make_requester('audited'), event=make_event(), description='T')
+        record('payment.processed', user=self.finance,
+               target=f'wise-api {self.req.reference}', detail='10.00 EUR')
         record('event.updated', user=self.finance, target='Asia Summit', detail='budget')
 
     def test_staff_see_entries_and_can_search_them(self):
         self.client.force_login(self.finance)
         html = self.client.get(reverse('audit_log')).content.decode()
-        self.assertIn('wise-api TSP9', html)
+        self.assertIn(f'wise-api <a href="/requests/{self.req.pk}/" class="link link-primary">'
+                      f'{self.req.reference}</a>', html)
         self.assertIn('Asia Summit', html)
-        html = self.client.get(reverse('audit_log'), {'q': 'TSP9'}).content.decode()
-        self.assertIn('wise-api TSP9', html)
+        html = self.client.get(reverse('audit_log'), {'q': self.req.reference}).content.decode()
+        self.assertIn(f'>{self.req.reference}</a>', html)
         self.assertNotIn('Asia Summit', html)
 
     def test_requesters_are_refused(self):
         self.client.force_login(make_user('auditrequester', [GROUP_REQUESTER]))
         self.assertEqual(self.client.get(reverse('audit_log')).status_code, 403)
 
+    def test_a_failed_write_does_not_break_the_callers_transaction(self):
+        from django.db import transaction
+
+        from profile.audit_log import record
+        with transaction.atomic():
+            # No action breaks the not-null rule, a real database error.
+            self.assertIsNone(record(None, user=self.finance))
+            # Still usable afterwards: on Postgres this fails without the savepoint.
+            make_user('afterfailedaudit', [GROUP_REQUESTER])
+
+
+class HistoryProtectionTests(TestCase):
+    """Nothing in the admin can rewrite or remove what was paid."""
+
+    def setUp(self):
+        from django.contrib.contenttypes.models import ContentType
+        self.admin = make_user('historyadmin', [])
+        self.admin.is_staff = self.admin.is_superuser = True
+        self.admin.save()
+        self.event = make_event()
+        self.req = TravelRequest.objects.create(user=make_user('historyowner', [GROUP_REQUESTER]),
+                                                event=self.event, state=RequestState.PAID, description='T')
+        self.record = PaymentRecord.objects.create(
+            content_type=ContentType.objects.get_for_model(self.req), object_id=self.req.pk, gateway_id='manual',
+            amount=10, currency='EUR', status='completed', reference=self.req.reference,
+            recipient_name='x', recipient_email='x@example.org')
+        self.client.force_login(self.admin)
+
+    def test_payment_records_can_be_read_but_not_changed_or_deleted(self):
+        change = reverse('admin:payments_paymentrecord_change', args=[self.record.pk])
+        self.assertEqual(self.client.get(change).status_code, 200)
+        self.client.post(change, {'status': 'failed'})
+        self.client.post(reverse('admin:payments_paymentrecord_delete', args=[self.record.pk]), {'post': 'yes'})
+        self.record.refresh_from_db()
+        self.assertEqual(self.record.status, 'completed')
+
+    def test_a_paid_request_cannot_be_deleted_in_the_admin(self):
+        self.client.post(reverse('admin:tsp_travelrequest_delete', args=[self.req.pk]), {'post': 'yes'})
+        self.assertTrue(PaymentRecord.objects.filter(pk=self.record.pk).exists())
+        response = self.client.get(reverse('admin:tsp_travelrequest_changelist'))
+        self.assertNotContains(response, 'delete_selected')
+
+    def test_an_event_with_requests_cannot_be_deleted_at_all(self):
+        from django.db.models import ProtectedError
+        with self.assertRaises(ProtectedError):
+            self.event.delete()
+        self.assertTrue(PaymentRecord.objects.filter(pk=self.record.pk).exists())
+
 
 class LoginLimitTests(TestCase):
     """Guessing passwords for one account stops after ten wrong tries."""
 
     def setUp(self):
-        from django.core.cache import cache
-        cache.clear()
+        from django.core.cache import caches
+        caches['limits'].clear()
         self.user = make_user('lockme', [GROUP_REQUESTER])
+
         self.user.set_password('right-pass-phrase-9')
         self.user.save()
 
@@ -471,6 +540,34 @@ class LoginLimitTests(TestCase):
         for _ in range(9):
             self.attempt('wrong')
         self.assertEqual(self.attempt('right-pass-phrase-9').status_code, 302)
+
+    def test_a_spread_out_attack_leaves_each_address_one_try_and_the_owner_still_gets_in(self):
+        from tsp.views import LOGIN_ACCOUNT_FAILURE_LIMIT, LOGIN_LOCK_SECONDS, _count_one
+        for _ in range(LOGIN_ACCOUNT_FAILURE_LIMIT):
+            _count_one('login-failures:lockme', LOGIN_LOCK_SECONDS)
+
+        def attempt_from(address, password):
+            return self.client.post(reverse('login'), {'username': 'lockme', 'password': password},
+                                    REMOTE_ADDR=address)
+        attempt_from('10.0.0.2', 'wrong')
+        self.assertContains(attempt_from('10.0.0.2', 'right-pass-phrase-9'), 'Too many failed sign-in attempts')
+        self.assertEqual(attempt_from('10.0.0.3', 'right-pass-phrase-9').status_code, 302)
+
+    def test_limits_hold_in_the_database_cache_production_uses(self):
+        from unittest import mock
+
+        from django.core.cache import caches
+        from django.core.management import call_command
+        from django.test import override_settings
+
+        from tsp import views
+        database = {'BACKEND': 'django.core.cache.backends.db.DatabaseCache', 'LOCATION': 'test_limits',
+                    'TIMEOUT': 24 * 60 * 60}
+        with override_settings(CACHES={'default': database, 'limits': database}):
+            call_command('createcachetable', verbosity=0)
+            with mock.patch.object(views, 'limits', caches['limits']):
+                results = [views._under_limit('bank-setup:1', 5, 24 * 60 * 60) for _ in range(6)]
+        self.assertEqual(results, [True] * 5 + [False])
 
     def test_next_never_leads_off_the_site(self):
         response = self.attempt('right-pass-phrase-9', next='https://evil.example/phish')
@@ -514,6 +611,44 @@ class ReportQueryTests(TestCase):
         self.assertEqual(self.queries_for_csv(), few)
 
 
+class DashboardQueryTests(TestCase):
+    """The dashboard asks the database the same amount however many requests it lists."""
+
+    def setUp(self):
+        self.staff = make_user('dashboardstaff', [GROUP_TSP, GROUP_FINANCE])
+        self.event = make_event()
+
+    def add_requests(self, count):
+        states = (RequestState.SUBMITTED, RequestState.SUBMITTED_FOR_PAYMENT, RequestState.PAID)
+        for i in range(count):
+            owner = make_user(f'dashboardowner{TravelRequest.objects.count()}', [GROUP_REQUESTER])
+            req = TravelRequest.objects.create(user=owner, event=self.event, state=states[i % 3], description='T')
+            Expense.objects.create(request=req, category='flight', description='F', estimated_amount=10,
+                                   estimated_currency='EUR', approved_amount=10, approved_currency='EUR')
+
+    def queries_for_dashboard(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.client.force_login(self.staff)
+        with CaptureQueriesContext(connection) as captured:
+            self.assertEqual(self.client.get(reverse('dashboard')).status_code, 200)
+        return len(captured)
+
+    def test_more_requests_do_not_mean_more_queries(self):
+        self.add_requests(3)
+        self.queries_for_dashboard()  # The first visit fills caches the later ones read.
+        few = self.queries_for_dashboard()
+        self.add_requests(9)
+        self.assertEqual(self.queries_for_dashboard(), few)
+
+    def test_a_changed_group_is_seen_at_once(self):
+        from profile.groups import user_in_group
+        self.assertFalse(user_in_group(self.staff, GROUP_REQUESTER))
+        from django.contrib.auth.models import Group
+        self.staff.groups.add(Group.objects.get(name=GROUP_REQUESTER))
+        self.assertTrue(user_in_group(self.staff, GROUP_REQUESTER))
+
+
 class EventCategoryTests(TestCase):
     """An event can cover costs the policy leaves out, and requesters see exactly those."""
 
@@ -553,3 +688,56 @@ class EventCategoryTests(TestCase):
         self.save_event(offered_categories=['visa'], custom_categories='Childcare')
         self.assertEqual(self.request_with('visa').get_category_display(), 'Visa fees')
         self.assertEqual(self.request_with('Childcare').get_category_display(), 'Childcare')
+
+
+class DocumentStoragePathTests(TestCase):
+    """Uploads are filed per event and request under a generated name."""
+
+    def test_path_is_per_event_and_request_with_generated_name(self):
+        from types import SimpleNamespace
+
+        from tsp.models import document_upload_path
+        request = SimpleNamespace(event_id=7, pk=42)
+        instance = SimpleNamespace(request=request, kind='receipt')
+        path = document_upload_path(instance, '../../etc/Evil Name.PDF')
+        self.assertRegex(path, r'^events/7/42/receipt_[0-9a-f]{12}\.pdf$')
+        self.assertNotRegex(document_upload_path(instance, 'x.p/../df'), r'\.\.')
+
+
+class RequestNumberTests(TestCase):
+    """References are TYPE-NNNNNN, numbered from a counter, not from the primary key."""
+
+    def make(self):
+        return TravelRequest.objects.create(
+            user=self.owner, event=self.event, description='T')
+
+    def setUp(self):
+        self.owner = make_requester('numbered')
+        self.event = make_event()
+
+    def test_first_reference_starts_at_the_configured_number(self):
+        req = self.make()
+        self.assertEqual((req.request_type, req.number), ('TSR', 1000))
+        self.assertEqual(req.reference, 'TSR-001000')
+        self.assertEqual(self.make().reference, 'TSR-001001')
+
+    def test_number_is_independent_of_the_primary_key(self):
+        req = self.make()
+        TravelRequest.objects.filter(pk=req.pk).delete()
+        again = self.make()
+        self.assertNotEqual(again.number, req.number)  # never reused
+
+    def test_number_does_not_change_when_saved_again(self):
+        req = self.make()
+        req.description = 'changed'
+        req.save()
+        req.refresh_from_db()
+        self.assertEqual(req.number, 1000)
+
+    def test_search_finds_a_request_by_reference(self):
+        from profile.groups import GROUP_TSP
+        req = self.make()
+        self.client.force_login(make_user('searcher', [GROUP_TSP]))
+        for query in (req.reference, 'tsr1000', '1000'):
+            response = self.client.get(reverse('search'), {'q': query})
+            self.assertRedirects(response, reverse('request_detail', args=[req.pk]))

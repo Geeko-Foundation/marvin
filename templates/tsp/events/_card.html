@@ -1,12 +1,15 @@
-{% load tsp_tags %}
+{% load tsp_tags funds_tags %}
 <div class="card bg-base-100 shadow-sm{% if event.is_past %} opacity-70{% endif %}">
   <div class="card-body">
     <div class="flex justify-between items-start">
       <h2 class="card-title text-base">{{ event.name }}</h2>
-      {% if event.is_past %}
-      <span class="badge badge-neutral">Past</span>
-      {% elif event.is_open_for_requests %}
+      {% if event.is_open_for_requests %}
+      {# Open first: requests stay open for a while after the event ends. #}
       <span class="badge badge-success">Open</span>
+      {% elif event.is_past %}
+      <span class="badge badge-neutral">Past</span>
+      {% elif event.proposed_by_id %}
+      <span class="badge badge-info">Proposed</span>
       {% else %}
       <span class="badge badge-warning">Closed</span>
       {% endif %}
@@ -53,10 +56,21 @@
         {% endfor %}
       </div>
       {% endif %}
+      {% event_funds event %}
     </div>
     <div class="card-actions justify-end items-center mt-auto pt-2">
-      {% if profile.is_tsp %}
+
+      {% if profile.is_tsp and event.proposed_by_id %}
+        {% include "tsp/events/_proposal_actions.html" %}
+      {% endif %}
+      {% if profile.is_tsp or event.pk in organised_ids %}
+        <a href="{% url 'lodging_accommodation' event.pk %}" class="btn btn-outline btn-sm">Accommodation</a>
         <a href="{% url 'event_edit' event.pk %}" class="btn btn-outline btn-sm">Edit</a>
+      {% elif profile.is_finance %}
+        {# Finance sets the budget; once set the event leaves the dashboard list, so it is changed from here. #}
+        <a href="{% url 'event_edit' event.pk %}?next={{ request.get_full_path|urlencode }}" class="btn btn-outline btn-sm">{% if event.budget is None %}Set budget{% else %}Change budget{% endif %}</a>
+      {% endif %}
+      {% if profile.is_tsp %}
         {% if not event.request_count %}
         <form method="post" action="{% url 'event_delete' event.pk %}"
               data-confirm="Delete {{ event.name }}?" data-confirm-action="Delete Event" data-confirm-detail="This cannot be undone.">

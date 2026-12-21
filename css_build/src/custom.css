@@ -1,0 +1,76 @@
+@media print {
+  .no-print { display: none !important; }
+  .print-only { display: block !important; }
+  /* Paper is white and browsers drop background colours when printing, so
+     the dark theme would print light text on white. Print in light colours. */
+  :root, [data-theme] {
+    color-scheme: light;
+    --color-base-100: #fff;
+    --color-base-200: #fff;
+    --color-base-300: #fff;
+    --color-base-content: #000;
+  }
+}
+.print-only { display: none; }
+
+/* Django's field error list. Fields point at it with aria-describedby, so it is
+   used as Django renders it rather than printed by hand. */
+.errorlist {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--color-error);
+}
+
+/* Account menu: a popover under its button. Where anchor positioning is not
+   available it sits in the top-right corner, under the button, rather than in
+   the middle of the screen where a popover would otherwise appear. */
+/* daisyUI's .menu sets display, which would otherwise keep a closed popover visible. */
+.account-menu:not(:popover-open) { display: none; }
+.account-menu {
+  position: fixed;
+  inset: 4rem 1rem auto auto;
+  margin: 0;
+  border: 0;
+}
+@supports (position-area: bottom) {
+  .account-trigger { anchor-name: --account-trigger; }
+  .account-menu {
+    position-anchor: --account-trigger;
+    position-area: bottom span-left;
+    inset: auto;
+    margin-top: 0.5rem;
+  }
+}
+
+/* Request progress: stacked on phones. daisyUI puts its max-sm: step variants
+   in a lower layer than .steps, so the variant never applies; these are its
+   .steps-vertical rules, applied under the same breakpoint. */
+@media (width < 40rem) {
+  .steps.steps-stack-sm { grid-auto-rows: 1fr; grid-auto-flow: row; }
+  .steps.steps-stack-sm .step {
+    grid-template-rows: auto; grid-template-columns: 40px 1fr;
+    justify-items: start; gap: .5rem; min-height: 4rem; display: grid; text-align: start;
+  }
+  .steps.steps-stack-sm .step::before { width: .5rem; height: 100%; margin-inline-start: 50%; translate: -50% -50%; }
+  [dir=rtl] .steps.steps-stack-sm .step::before { translate: 50% -50%; }
+}
+
+/* Request progress: down the side column from desktop width, where the side
+   column exists; a row across the page below that. Same reason as above for
+   not using daisyUI's lg: variant. */
+@media (width >= 64rem) {
+  .steps.steps-side-lg { grid-auto-rows: 1fr; grid-auto-flow: row; }
+  .steps.steps-side-lg .step {
+    grid-template-rows: auto; grid-template-columns: 40px 1fr;
+    justify-items: start; gap: .5rem; min-height: 4rem; display: grid; text-align: start;
+  }
+  .steps.steps-side-lg .step::before { width: .5rem; height: 100%; margin-inline-start: 50%; translate: -50% -50%; }
+  [dir=rtl] .steps.steps-side-lg .step::before { translate: 50% -50%; }
+}
+@media (width < 64rem) {
+  /* daisyUI keeps each step at least 4rem wide; five of them overflow a phone. */
+  .steps.steps-side-lg .step { min-width: 0; }
+}
+
+/* daisyUI labels never wrap, so a long label or hint ran past a phone screen. */
+.label { white-space: normal; flex-wrap: wrap; }

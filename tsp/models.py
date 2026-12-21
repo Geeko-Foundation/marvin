@@ -1,10 +1,13 @@
+import os
+import re
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericRelation
-from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
+from django.db import models, transaction
 from django.utils import timezone
 
 from marvin.audit import AuditModel
@@ -44,6 +47,40 @@ OPTIONAL_EXPENSE_CATEGORIES = [
 ]
 
 
+class RequestType(models.TextChoices):
+    """What a request is for; the code is the prefix of its reference."""
+
+    TSR = 'TSR', 'Travel Support Request'
+
+
+class RequestCounter(models.Model):
+    """
+    The last number handed out for each request type.
+
+    The number in a reference comes from here, not from the primary key, so it
+    survives a restore or a re-import that renumbers rows. Numbers are never
+    reused: deleting a request leaves a gap.
+    """
+
+    request_type = models.CharField(max_length=8, primary_key=True)
+    last_number = models.PositiveIntegerField()
+
+    @classmethod
+    def allocate(cls, request_type):
+        """Reserve and return the next number. Call inside the saving transaction."""
+        cls.objects.get_or_create(
+            request_type=request_type,
+            defaults={'last_number': settings.REQUEST_NUMBER_START - 1},
+        )
+        # One UPDATE takes the row lock (or SQLite's write lock) before the read,
+        # so two requests created at once cannot be given the same number.
+        cls.objects.filter(request_type=request_type).update(last_number=models.F('last_number') + 1)
+        return cls.objects.get(request_type=request_type).last_number
+
+    def __str__(self):
+        return f'{self.request_type}: {self.last_number}'
+
+
 class DocumentKind(models.TextChoices):
     """Required and optional document types attached to a request."""
 
@@ -57,6 +94,10 @@ class Event(AuditModel):
 
     name = models.CharField(max_length=200)
     location = models.CharField(max_length=200)
+    # Two-letter country code (ISO 3166), used to name the event's money account. Optional.
+    country = models.CharField(
+        max_length=2, blank=True, validators=[RegexValidator(r'^[A-Za-z]{2}$', 'Use a two-letter country code, such as DE.')],
+    )
     start_date = models.DateField()
     end_date = models.DateField()
     accepting_requests = models.BooleanField(default=True)
@@ -64,6 +105,14 @@ class Event(AuditModel):
     extra_expense_categories = models.JSONField(default=list, blank=True)
     budget = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
     budget_currency = models.CharField(max_length=3, default='EUR')
+    # What whoever proposed the event thinks it needs; the committee sets the budget.
+    suggested_budget = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    # Who proposed it, while it waits for the committee to review it; cleared on review.
+    # The audit log keeps who proposed it after that.
+    proposed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='proposed_events',
+    )
     # Share of each requested amount, in percent, that reviews start from.
     approval_percent = models.PositiveSmallIntegerField(
         default=100, validators=[MinValueValidator(1), MaxValueValidator(100)],
@@ -75,6 +124,14 @@ class Event(AuditModel):
     requests_open_until = models.DateField(blank=True, null=True)
     reimbursements_open_until = models.DateField(blank=True, null=True)
     visa_letters_offered = models.BooleanField(default=False)
+    # People the committee lets review this event's requests, within its budget.
+    organizers = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, blank=True, related_name='organised_events',
+    )
+
+    # How long after the event an organiser keeps their rights, so late
+    # requests can still be dealt with but the role does not linger.
+    ORGANISER_DAYS_AFTER = 90
 
     class Meta:
         ordering = ['-start_date']
@@ -114,22 +171,33 @@ class Event(AuditModel):
         The checkbox is the committee's manual switch; the date closes the
         event on its own so nobody has to remember to untick it.
         """
-        if not self.accepting_requests or self.is_past:
-            return False
-        if self.requests_open_until:
-            return timezone.now().date() < self.requests_open_until
-        return True
+        # Every date counts to the end of its day.
+        return self.accepting_requests and timezone.now().date() <= self.requests_close_by()
+
+    def requests_close_by(self):
+        """
+        The last day anyone may apply. A close date the committee sets wins,
+        even after the event, so late applications can be let in; without one
+        it is a grace period after the event ends.
+        """
+        return self.requests_open_until or self.end_date + timedelta(days=settings.REQUEST_GRACE_DAYS)
 
     @classmethod
     def open_for_requests(cls):
         """The events is_open_for_requests() is true for, as a queryset."""
         today = timezone.now().date()
-        return cls.objects.filter(accepting_requests=True, end_date__gte=today).filter(
-            models.Q(requests_open_until__isnull=True) | models.Q(requests_open_until__gt=today),
+        last_end = today - timedelta(days=settings.REQUEST_GRACE_DAYS)
+        return cls.objects.filter(accepting_requests=True).filter(
+            models.Q(requests_open_until__gte=today)
+            | models.Q(requests_open_until__isnull=True, end_date__gte=last_end),
         )
 
     def _live_requests(self):
         """Requests that still count against the budget."""
+        if 'requests' in getattr(self, '_prefetched_objects_cache', {}):
+            # A page that prefetched the requests, such as the dashboard's
+            # event summaries, asks nothing more.
+            return [r for r in self.requests.all() if r.state not in (RequestState.REJECTED, RequestState.CANCELLED)]
         return self.requests.exclude(
             state__in=[RequestState.REJECTED, RequestState.CANCELLED],
         ).prefetch_related('expenses')
@@ -191,6 +259,15 @@ class Event(AuditModel):
         """The part of a requested amount this event normally covers."""
         return (amount * self.approval_percent / 100).quantize(Decimal('0.01'))
 
+    @classmethod
+    def organised_by(cls, user):
+        """Events ``user`` organises and still has the rights for."""
+        cutoff = timezone.now().date() - timedelta(days=cls.ORGANISER_DAYS_AFTER)
+        return cls.objects.filter(organizers=user, end_date__gte=cutoff)
+
+    def is_organised_by(self, user):
+        return Event.organised_by(user).filter(pk=self.pk).exists()
+
     def budget_remaining(self):
         """What is left of the budget, or None when none is set."""
         if self.budget is None:
@@ -201,12 +278,24 @@ class Event(AuditModel):
 class TravelRequest(AuditModel):
     """A requestor's application for travel support to a specific event."""
 
+    # Protected, as are the history, comments and documents below: they are
+    # the record of money paid and decisions made, so a person who leaves is
+    # switched off rather than deleted.
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name='travel_requests',
     )
-    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name='requests')
+
+    # Together these make the reference people quote, as in TSR-001000. The number
+    # comes from RequestCounter and is fixed when the request is created.
+    request_type = models.CharField(
+        max_length=8, choices=RequestType.choices, default=RequestType.TSR, editable=False,
+    )
+    number = models.PositiveIntegerField(editable=False)
+
+    # Protected, so deleting an event can never take its requests and their payments with it.
+    event = models.ForeignKey(Event, on_delete=models.PROTECT, related_name='requests')
     talk_url = models.URLField(blank=True, null=True)
     talk_title = models.CharField(max_length=300, blank=True, null=True)
     description = models.TextField()
@@ -243,9 +332,20 @@ class TravelRequest(AuditModel):
 
     class Meta:
         ordering = ['-updated_at']
+        constraints = [
+            models.UniqueConstraint(fields=['request_type', 'number'], name='unique_request_number'),
+        ]
 
     def __str__(self):
         return f'{self.reference} · {self.event.name}'
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.number is None:
+            with transaction.atomic():
+                self.number = RequestCounter.allocate(self.request_type)
+                super().save(*args, **kwargs)
+            return
+        super().save(*args, **kwargs)
 
     @property
     def is_editable_by_requester(self):
@@ -276,9 +376,9 @@ class TravelRequest(AuditModel):
 
     def advance_payment(self):
         """The advance that has actually been paid, if any."""
-        return self.payments.filter(
-            purpose='advance', status__in=['success', 'completed'],
-        ).order_by('-created_at').first()
+        # Filtered in Python, like payment below, so a list that prefetched payments asks nothing more.
+        records = [p for p in self.payments.all() if p.purpose == 'advance' and p.status in SETTLED_PAYMENT_STATUSES]
+        return max(records, key=lambda p: p.created_at, default=None)
 
     def can_request_advance(self):
         return (
@@ -443,13 +543,15 @@ class TravelRequest(AuditModel):
     @property
     def reference(self):
         """
-        The number people quote for this request, as in TSP643.
+        The number people quote for this request, as in TSR-001000.
 
         The same string is used on the page, in notifications and as the Wise
         transfer reference, so a comment, an email and a bank statement all
         name the request the same way.
         """
-        return f'TSP{self.pk}' if self.pk else 'TSP'
+        if self.number is None:
+            return self.request_type
+        return f'{self.request_type}-{self.number:06d}'
 
     def total_actual(self):
         """Sum of what the trip actually cost, as reported with the receipts."""
@@ -602,7 +704,7 @@ class StateHistory(AuditModel):
     )
     from_state = models.CharField(max_length=30, blank=True, null=True)
     to_state = models.CharField(max_length=30)
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     notes = models.TextField(blank=True, null=True)
 
     class Meta:
@@ -620,7 +722,7 @@ class Comment(AuditModel):
     """
 
     request = models.ForeignKey(TravelRequest, on_delete=models.CASCADE, related_name='comments')
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     body = models.TextField()
     internal = models.BooleanField(
         default=False,
@@ -635,8 +737,18 @@ class Comment(AuditModel):
 
 
 def document_upload_path(instance, filename):
-    """Storage path for uploaded request documents: ``uploads/{request_id}/{filename}``."""
-    return f'uploads/{instance.request_id}/{filename}'
+    """
+    Storage path for an uploaded request document.
+
+    ``events/{event_id}/{request_id}/{kind}_{random}{ext}``: one folder per event
+    so it can be archived and removed as a unit. The stored name is generated, never
+    the uploader's; ``Document.original_name`` keeps theirs for downloads.
+    """
+    ext = os.path.splitext(filename)[1].lower()
+    if not re.fullmatch(r'\.[a-z0-9]{1,5}', ext):
+        ext = ''
+    request = instance.request
+    return f'events/{request.event_id}/{request.pk}/{instance.kind}_{uuid.uuid4().hex[:12]}{ext}'
 
 
 class Document(AuditModel):
@@ -648,10 +760,18 @@ class Document(AuditModel):
     original_name = models.CharField(max_length=255)
     mimetype = models.CharField(max_length=100)
     size = models.PositiveIntegerField()
-    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
 
     class Meta:
         ordering = ['-created_at']
+
+    @property
+    def viewer_kind(self):
+        """``pdf`` or ``image``: how the in-page viewer shows it, from the name's extension."""
+        extension = os.path.splitext(self.original_name)[1].lower()
+        if extension == '.pdf':
+            return 'pdf'
+        return 'image' if extension in ('.png', '.jpg', '.jpeg') else ''
 
     def __str__(self):
         return f'{self.get_kind_display()}: {self.original_name}'

@@ -1,0 +1,7 @@
+{% extends "chat/hotel_base.html" %}
+{% block title %}Link no longer active{% endblock %}
+{% block body %}
+<h1 class="text-xl font-bold">This link is no longer active</h1>
+<p>{% if reason == 'lapsed' %}The hold for this request has ended, so the answer can no longer be changed here.{% else %}This request has closed or the link has expired.{% endif %}
+If you would like to offer rooms, please reply to the email you received and the organiser will pick it up.</p>
+{% endblock %}

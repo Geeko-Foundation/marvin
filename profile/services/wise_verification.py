@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from decimal import Decimal
 
 from django.conf import settings
@@ -22,12 +23,22 @@ VERIFICATION_STEPS = [
     ('add_bank_details', 'Confirm bank details with Wise'),
     ('create_quote', 'Request exchange quote for test transfer'),
     ('create_test_transfer', 'Create test transfer'),
-    ('fund_transfer', 'Fund test transfer from Wise balance'),
-    ('reverse_transfer', 'Cancel / reverse test transfer'),
+    ('reverse_transfer', 'Cancel test transfer'),
     ('finalize', 'Save verification to your profile'),
 ]
 
 SESSION_KEY = 'wise_verification_state'
+TEST_TRANSFER_REFERENCE = 'VERIFY'
+
+# Bank details wait in the session only while Wise checks them, which takes
+# seconds. Anything older was abandoned, so it is dropped rather than kept.
+VERIFICATION_MAX_AGE_SECONDS = 60 * 60
+
+# Wise checks the bank details when the payee, the quote and the transfer are
+# created, and the test transfer is cancelled before anything is sent, so
+# funding it adds no check. On a live account funding would move real money,
+# and Wise asks for it to be approved in Wise, which would stop every sign-up.
+# The sandbox keeps the step so the whole flow is exercised there.
 
 
 class WiseVerificationError(Exception):
@@ -36,6 +47,15 @@ class WiseVerificationError(Exception):
     def __init__(self, step: str, message: str):
         super().__init__(message)
         self.step = step
+
+
+def verification_state(session) -> dict | None:
+    """The verification in progress in ``session``, dropping it once it has been left too long."""
+    state = session.get(SESSION_KEY)
+    if state and time.time() - state.get('started_at', 0) > VERIFICATION_MAX_AGE_SECONDS:
+        del session[SESSION_KEY]
+        return None
+    return state
 
 
 def init_verification_state(banking: dict | None = None) -> dict:
@@ -85,6 +105,7 @@ def run_verification_step(profile: UserProfile, state: dict, step_id: str) -> di
 
     try:
         if step_id == 'create_payee':
+
             payee_country = resolve_country(profile, banking)
             payee = client.create_payee(
                 full_name=user.get_full_name() or user.username,
@@ -92,10 +113,10 @@ def run_verification_step(profile: UserProfile, state: dict, step_id: str) -> di
                 currency=banking_currency,
                 account_type=recipient_type,
                 country=payee_country,
-                address_line=profile.address_line or None,
-                city=profile.city or None,
-                post_code=profile.postal_code or None,
-                state=resolve_state(profile, payee_country),
+                address_line=banking.get('address_line') or None,
+                city=banking.get('city') or None,
+                post_code=banking.get('postal_code') or None,
+                state=resolve_state(banking, payee_country),
                 **bank,
             )
             state['account_id'] = payee['id']
@@ -127,22 +148,12 @@ def run_verification_step(profile: UserProfile, state: dict, step_id: str) -> di
             transfer = client.create_transfer(
                 quote_id=state['quote_id'],
                 target_account=state['account_id'],
-                reference=f'VERIFY-{state["account_id"]}',
+                # Kept short and plain: some currency routes allow only a few characters
+                # (a 17-character one was refused live), and this transfer is cancelled anyway.
+                reference=TEST_TRANSFER_REFERENCE,
             )
             state['transfer_id'] = transfer['id']
             result = {'transfer_id': transfer['id'], 'status': transfer['status']}
-
-        elif step_id == 'fund_transfer':
-            outcome = client.fund_or_advance_transfer(
-                state['transfer_id'],
-                sandbox_steps=('processing',),
-            )
-            transfer = outcome['transfer']
-            result = {
-                'transfer_id': state['transfer_id'],
-                'method': outcome['method'],
-                'transfer_status': transfer.get('status'),
-            }
 
         elif step_id == 'reverse_transfer':
             try:
@@ -159,6 +170,8 @@ def run_verification_step(profile: UserProfile, state: dict, step_id: str) -> di
             }
 
         elif step_id == 'finalize':
+            previous_account = profile.wise_account_id
+            replacing = profile.has_had_payout_account()
             profile.banking_method = banking.get('banking_method') or profile.banking_method
             profile.banking_currency = banking_currency
             profile.wise_account_id = state['account_id']
@@ -170,6 +183,8 @@ def run_verification_step(profile: UserProfile, state: dict, step_id: str) -> di
                 'wise_recipient_verified_at',
             ])
             state.pop('banking', None)
+            if replacing and previous_account != state['account_id']:
+                _record_payout_change(user, previous_account, state['account_id'])
             result = {
                 'account_id': state['account_id'],
                 'wise_recipient_verified_at': profile.wise_recipient_verified_at.isoformat(),
@@ -190,6 +205,15 @@ def run_verification_step(profile: UserProfile, state: dict, step_id: str) -> di
     state['steps_done'] = list(state.get('steps_done', [])) + [step_id]
     log_wise_step(step_id, f'Completed: {label}', user=user.username, **result)
     return result
+
+
+def _record_payout_change(user, old_account, new_account):
+    """Log a changed payout account and tell the person, in case it was not them."""
+    from marvin.mail import send_email
+    from profile.audit_log import record
+    record('profile.payout_account_changed', user=user, target=user.username,
+           detail=f'Wise recipient {old_account or "(cleared)"} -> {new_account}')
+    send_email(user.email, 'Your payout account was changed', 'email/payout_changed.txt', {'user': user})
 
 
 def setup_wise_recipient(profile: UserProfile, banking: dict) -> dict:

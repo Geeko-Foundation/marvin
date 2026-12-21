@@ -6,7 +6,7 @@
 <h1 class="text-2xl font-bold mb-2">Payment Processing</h1>
 <p class="text-sm opacity-60 mb-6">{{ adapter.label }}</p>
 
-{% if wise_sandbox %}
+{% if use_wise and wise_sandbox %}
 <div role="alert" class="alert alert-warning mb-6">
   <span><strong>Wise sandbox.</strong> Payments made here move no real money. Set WISE_API_SANDBOX=false and a live WISE_API_TOKEN before paying anyone.</span>
 </div>
@@ -19,7 +19,7 @@
     <div class="card-body">
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h2 class="font-semibold">{{ item.title }}</h2>
+          <h2 class="font-semibold">{% if item.detail_url %}<a href="{{ item.detail_url }}" class="link link-hover">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</h2>
           {% if item.subtitle %}<p class="text-sm opacity-60">{{ item.subtitle }}</p>{% endif %}
           {% if item.totals %}
           <p class="text-sm">To pay:
@@ -32,21 +32,21 @@
           {% endif %}
           {% endif %}
           {% if item.banking %}<p class="text-sm opacity-60">Banking: {{ item.banking }}</p>{% endif %}
-          {% if item.wise_ready %}
+          {% if not use_wise %}
+          {% elif item.wise_ready %}
           <span class="badge badge-success badge-sm">Wise verified</span>
           {% else %}
           <span class="badge badge-error badge-sm">Wise not set up</span>
           {% endif %}
         </div>
-        <form method="post" action="{% url 'payments:process' %}" class="flex flex-wrap gap-2 items-end">
+        {% if not item.sending %}
+        <form method="post" action="{% url 'payments:process' %}" class="flex flex-wrap gap-2 items-end"
+              hx-post="{% url 'payments:process' %}" hx-target="#pay-{{ item.object_id }}" hx-swap="outerHTML"
+              hx-disabled-elt="find button[type=submit]"
+              hx-on::after-request="if (event.detail.successful) this.remove()">
           {% csrf_token %}
           <input type="hidden" name="object_id" value="{{ item.object_id }}">
-          {% if item.sending %}
-          <span class="text-sm opacity-70 max-w-md" aria-live="polite"
-                data-payment-status="{% url 'payments:status' item.sending.pk %}">Sent {{ item.sending.created_at|date:"j M, H:i" }}. Waiting for Wise to confirm ({{ item.sending.get_status_display }}).
-            {% if item.sending.metadata.error %}<span class="block text-warning">Wise is holding it: {{ item.sending.metadata.error }}</span>
-            {% elif item.sending.metadata.awaiting_approval and item.sending.status == 'processing' %}<span class="block">{% if item.sending.metadata.batch_name %}In the Wise batch "{{ item.sending.metadata.batch_name }}". {% endif %}Approval sent to Wise. <a href="{{ wise_url }}" class="link" target="_blank" rel="noopener">Approve it in Wise</a> and it shows as paid here.</span>{% endif %}</span>
-          {% elif item.in_batch %}
+          {% if item.in_batch %}
           <span class="text-sm opacity-70">In the batch file exported {{ item.in_batch.created_at|date:"j M Y" }}</span>
           <input type="hidden" name="gateway_id" value="{{ item.in_batch.gateway_id }}">
           <button type="submit" class="btn btn-primary btn-sm">Mark Batch Paid</button>
@@ -56,10 +56,16 @@
             <option value="{{ gateway.gateway_id }}">{{ gateway.label }}</option>
             {% endfor %}
           </select>
-          <button type="submit" class="btn btn-primary btn-sm" {% if not item.wise_ready %}disabled title="The requester must finish setting up Wise first"{% endif %}>Process Payment</button>
+          <button type="submit" class="btn btn-primary btn-sm" {% if use_wise and not item.wise_ready %}disabled title="The requester must finish setting up Wise first"{% endif %}>Process Payment</button>
           {% endif %}
         </form>
+        {% endif %}
       </div>
+      {% if item.sending %}
+      {% include 'payments/_status.html' with pay_id=item.object_id progress=item.progress current_step=item.current_step status_url=item.status_url message=item.status_message awaiting_approval=item.awaiting_approval final=False %}
+      {% else %}
+      {% include 'payments/_status.html' with pay_id=item.object_id progress=item.progress current_step=item.current_step status_url='' message='' %}
+      {% endif %}
       {% if item.details_template %}
       <details class="collapse collapse-arrow bg-base-200 mt-2">
         <summary class="collapse-title text-sm font-medium">Expenses and documents</summary>
@@ -103,27 +109,3 @@
 {% endif %}
 {% endblock %}
 
-{% block extra_js %}
-<script>
-  // Wise reports progress in the background, so keep each waiting payment's
-  // status current without a reload, and stop once it has an answer.
-  document.querySelectorAll('[data-payment-status]').forEach(function (status) {
-    var timer = setInterval(check, 10000);
-    function check() {
-      if (document.hidden) return;
-      fetch(status.dataset.paymentStatus, {headers: {'Accept': 'application/json'}})
-        .then(function (response) { return response.ok ? response.json() : null; })
-        .then(function (data) {
-          if (!data) return;
-          status.textContent = data.message;
-          if (data.final) {
-            clearInterval(timer);
-            status.classList.remove('opacity-70');
-            status.classList.add(data.paid ? 'text-success' : 'text-error');
-          }
-        })
-        .catch(function () {});
-    }
-  });
-</script>
-{% endblock %}

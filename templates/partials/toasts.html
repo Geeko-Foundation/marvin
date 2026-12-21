@@ -1,0 +1,11 @@
+{# One stack for every in-app notice. Django messages render here, and static/js/toast.js adds more at runtime. #}
+<div id="toasts" class="toast toast-top toast-end z-50 no-print" data-toast-stack>
+  {% for message in messages %}
+  <div class="alert alert-{% if message.tags == 'error' %}error{% elif message.tags == 'success' %}success{% elif message.tags == 'warning' %}warning{% else %}info{% endif %} shadow-lg"
+       role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}"
+       {% if message.tags != 'error' and message.tags != 'warning' %}data-autohide="6000"{% endif %}>
+    <span>{{ message }}</span>
+    <button type="button" class="btn btn-ghost btn-xs" data-toast-close aria-label="Dismiss">✕</button>
+  </div>
+  {% endfor %}
+</div>

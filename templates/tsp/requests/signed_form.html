@@ -1,12 +1,34 @@
-{% extends "base.html" %}
-{% load tsp_tags %}
-
-{% block title %}Reimbursement Agreement{% endblock %}
-
-{% block content %}
-<div class="max-w-3xl mx-auto bg-base-100 p-8 rounded-box shadow-sm print-only:block">
-  <div class="text-center mb-8 border-b pb-6">
-    <h1 class="text-2xl font-bold">{{ app_tagline }}</h1>
+{% load static tsp_tags %}
+<!DOCTYPE html>
+{# A page of its own, on paper-css: an A4 sheet on screen that prints exactly as shown, always in light colours. #}
+<html lang="en" data-theme="{{ theme_light }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reimbursement Agreement · {{ travel_request.reference }}</title>
+  {% include "partials/head_assets.html" %}
+  <link rel="stylesheet" href="{% static 'css/paper.min.css' %}">
+  <style>
+    /* On a phone the A4 sheet would run off the screen; printing keeps the real size. */
+    @media screen and (max-width: 210mm) {
+      body.A4 .sheet { width: 100%; min-height: auto; padding: 8mm; }
+    }
+  </style>
+  <style>@page { size: A4 }</style>
+</head>
+<body class="A4">
+  <div class="text-center py-4 no-print">
+    <button onclick="window.print()" class="btn btn-primary btn-sm">Print or save as PDF</button>
+    <a href="{% url 'request_detail' travel_request.pk %}" class="btn btn-ghost btn-sm ml-2">Back</a>
+  </div>
+  <section class="sheet padding-20mm bg-white text-black">
+  {# Letterhead. The logo is the Geeko Foundation's, from geekos.org. #}
+  <div class="flex items-end gap-3 border-b border-black pb-2 mb-8">
+    <img src="{% static 'img/geeko-logo.png' %}" alt="" class="h-14 w-14">
+    <p class="text-4xl font-light tracking-wide">{{ org_name }}</p>
+  </div>
+  <div class="text-center mb-8">
+    <h1 class="text-xl font-bold">{{ app_tagline }}</h1>
     <h2 class="text-lg opacity-70">Reimbursement Agreement</h2>
   </div>
 
@@ -21,24 +43,30 @@
     {% endif %}
   </div>
 
-  <h3 class="font-semibold mb-3">Approved Expenses</h3>
+  {% if not travel_request.has_all_actual_amounts %}
+  <div class="alert alert-warning mb-6 no-print">
+    <span>Report your actual costs first, so this form shows what you spent.
+      {% if travel_request.state == 'accepted' and travel_request.user_id == user.id %}<a href="{% url 'request_actuals' travel_request.pk %}" class="link">Report actual costs</a>{% endif %}</span>
+  </div>
+  {% endif %}
+  <h3 class="font-semibold mb-3">Actual Expenses</h3>
   <table class="table table-bordered w-full mb-6">
     <thead>
-      <tr><th>Category</th><th>Description</th><th>Amount</th></tr>
+      <tr><th>Category</th><th>Description</th><th>Actual cost</th></tr>
     </thead>
     <tbody>
-      {% for expense in travel_request.expenses.all %}
+      {% for expense in travel_request.expenses.all %}{% if expense.approved_amount is not None %}
       <tr>
         <td>{{ expense.get_category_display }}</td>
         <td>{{ expense.description }}</td>
-        <td>{% if expense.approved_amount %}{{ expense.approved_amount|floatformat:"2g" }} {{ expense.approved_currency }}{% else %}-{% endif %}</td>
+        <td>{% if expense.actual_amount is not None %}{{ expense.actual_amount|floatformat:"2g" }} {{ expense.actual_currency }}{% else %}-{% endif %}</td>
       </tr>
-      {% endfor %}
+      {% endif %}{% endfor %}
     </tbody>
     <tfoot>
       <tr class="font-bold">
-        <td colspan="2">Total Approved</td>
-        <td>{% for currency, amount in travel_request.totals_approved %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+        <td colspan="2">Total</td>
+        <td>{% for currency, amount in travel_request.totals_actual %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% empty %}-{% endfor %}</td>
       </tr>
     </tfoot>
   </table>
@@ -58,7 +86,7 @@
       <p class="text-sm">Printed Name</p>
     </div>
     <div>
-      <div class="border-b border-base-content pb-1 mb-2">{% for currency, amount in travel_request.totals_approved %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+      <div class="border-b border-base-content pb-1 mb-2">{% for currency, amount in travel_request.totals_actual %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% empty %}&nbsp;{% endfor %}</div>
       <p class="text-sm">Total Amount</p>
     </div>
     <div>
@@ -66,10 +94,6 @@
       <p class="text-sm">Date</p>
     </div>
   </div>
-</div>
-
-<div class="text-center mt-6 no-print">
-  <button onclick="window.print()" class="btn btn-primary">Print Agreement</button>
-  <a href="{% url 'request_detail' travel_request.pk %}" class="btn btn-ghost ml-2">Back</a>
-</div>
-{% endblock %}
+</section>
+</body>
+</html>

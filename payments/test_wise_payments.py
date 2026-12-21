@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 from unittest import mock
 
@@ -125,18 +126,23 @@ class UnclearOutcomeTests(TestCase):
         client.get_transfer.assert_not_called()
 
 
+def payable_request(name):
+    owner = make_user(f'{name}owner', [GROUP_REQUESTER])
+    req = TravelRequest.objects.create(
+        user=owner, event=make_event(), state=RequestState.SUBMITTED_FOR_PAYMENT, description='T')
+    Expense.objects.create(
+        request=req, category='flight', description='F', estimated_amount=100,
+        estimated_currency='EUR', approved_amount=100, approved_currency='EUR',
+        actual_amount=90, actual_currency='EUR')
+    return req
+
+
 class NoSecondPaymentTests(TestCase):
     """A payment whose outcome is unclear blocks another attempt until it is settled."""
 
     def test_an_unclear_payment_cannot_be_paid_again(self):
-        owner = make_user('unclearowner', [GROUP_REQUESTER])
+        req = payable_request('unclear')
         finance = make_user('unclearfinance', [GROUP_FINANCE])
-        req = TravelRequest.objects.create(
-            user=owner, event=make_event(), state=RequestState.SUBMITTED_FOR_PAYMENT, description='T')
-        Expense.objects.create(
-            request=req, category='flight', description='F', estimated_amount=100,
-            estimated_currency='EUR', approved_amount=100, approved_currency='EUR',
-            actual_amount=90, actual_currency='EUR')
         client = wise_client(fund_or_advance_transfer=requests.ConnectionError('reset'))
         gateway = gateway_with(client)
         service = PaymentService()
@@ -147,6 +153,50 @@ class NoSecondPaymentTests(TestCase):
                 service.process_payment(req.pk, 'wise-api', finance)
         self.assertEqual(client.create_transfer.call_count, 1)
         self.assertEqual(PaymentRecord.objects.filter(object_id=req.pk).count(), 1)
+
+    def test_a_payment_being_sent_blocks_a_second_one_while_wise_is_called(self):
+        req = payable_request('midway')
+        finance = make_user('midwayfinance', [GROUP_FINANCE])
+        service = PaymentService()
+        seen = []
+
+        def initiate(payment_request):
+            seen.append(PaymentRecord.objects.get(object_id=req.pk).status)
+            with self.assertRaises(ValueError):
+                service.process_payment(req.pk, 'manual', finance)
+            from payments.base import PaymentResult
+            return PaymentResult(status='processing', external_id='31')
+        gateway = mock.Mock(initiate_payment=initiate)
+        with mock.patch('payments.services.get_gateway', return_value=gateway):
+            record = service.process_payment(req.pk, 'wise-api', finance)
+        self.assertEqual(seen, ['sending'])
+        self.assertEqual((record.status, record.external_id), ('processing', '31'))
+        self.assertEqual(PaymentRecord.objects.filter(object_id=req.pk).count(), 1)
+
+    def test_a_crash_in_the_gateway_leaves_nothing_behind(self):
+        req = payable_request('crash')
+        finance = make_user('crashfinance', [GROUP_FINANCE])
+        gateway = mock.Mock()
+        gateway.initiate_payment.side_effect = KeyError('transfer')
+        with mock.patch('payments.services.get_gateway', return_value=gateway):
+            with self.assertRaises(KeyError):
+                PaymentService().process_payment(req.pk, 'wise-api', finance)
+        self.assertFalse(PaymentRecord.objects.filter(object_id=req.pk).exists())
+
+    def test_a_send_that_never_finished_stops_blocking_after_a_while(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from payments.services import SENDING_TIMEOUT_SECONDS
+        req = payable_request('stuck')
+        finance = make_user('stuckfinance', [GROUP_FINANCE])
+        service = PaymentService()
+        stuck = service._sending_record(req, 'wise-api', service.build_payment_request(req), finance)
+        self.assertTrue(service._payments_under_way(req).exists())
+        PaymentRecord.objects.filter(pk=stuck.pk).update(
+            created_at=timezone.now() - timedelta(seconds=SENDING_TIMEOUT_SECONDS + 1))
+        self.assertFalse(service._payments_under_way(req).exists())
 
 
 class WiseClientNetworkTests(TestCase):
@@ -331,7 +381,7 @@ class SandboxSettlingTests(TestCase):
         for status, steps in (
             # Nobody has funded it yet, so simulating it would fake a payment.
             ('incoming_payment_waiting', ()),
-            ('processing', ('funds_converted', 'outgoing_payment_sent')),
+            ('processing', ('processing', 'funds_converted', 'outgoing_payment_sent')),
             ('funds_converted', ('outgoing_payment_sent',)),
             ('outgoing_payment_sent', ()),
             ('cancelled', ()),
@@ -458,3 +508,91 @@ class ProfileChoiceTests(TestCase):
         wise.get_profiles = mock.Mock(return_value=[{'id': 5, 'type': 'PERSONAL'}])
         with self.assertRaises(WiseApiError):
             wise.resolve_profile_id()
+
+
+class PaymentProgressTests(TestCase):
+
+    def test_each_wise_status_lands_on_its_step(self):
+        from types import SimpleNamespace
+        from payments.views import _progress
+        def reached(status):
+            record = SimpleNamespace(metadata={'transfer_status': status})
+            return sum(done for _, done in _progress(record, None))
+        self.assertEqual(sum(done for _, done in _progress(None, None)), 1)
+        self.assertEqual(sum(done for _, done in _progress(None, object())), 2)
+        self.assertEqual(reached('incoming_payment_waiting'), 2)
+        self.assertEqual(reached('processing'), 3)
+        self.assertEqual(reached('outgoing_payment_sent'), 4)
+
+
+class SandboxOneStepTests(TestCase):
+
+    def test_each_check_moves_a_sandbox_transfer_one_status_on(self):
+        from payments.gateways.wise_api import WiseApiClient
+        for status, steps in (
+            ('processing', ('processing', 'funds_converted')),
+            ('funds_converted', ('outgoing_payment_sent',)),
+            ('outgoing_payment_sent', ()),
+        ):
+            with self.subTest(status=status):
+                wise = mock.Mock(spec=WiseApiClient)
+                wise.get_transfer.return_value = {'status': status}
+                WiseApiClient.settle_sandbox_transfer(wise, 5, delay_seconds=0, max_steps=1)
+                ran = wise.advance_sandbox_transfer.call_args.kwargs['steps'] if wise.advance_sandbox_transfer.called else ()
+                self.assertEqual(tuple(ran), steps)
+
+
+class BackgroundPaymentTests(TestCase):
+
+    def test_the_queue_can_pay_without_a_reload(self):
+        from django.urls import reverse
+        from profile.groups import GROUP_FINANCE, GROUP_REQUESTER
+        from tsp.models import RequestState
+        from tsp.test_advances import make_request
+        from tsp.tests import make_user
+        travel_request = make_request(make_user('traveller', [GROUP_REQUESTER]), RequestState.SUBMITTED_FOR_PAYMENT,
+                                      actual='500')
+        self.client.force_login(make_user('counter', [GROUP_FINANCE]))
+        response = self.client.post(reverse('payments:process'),
+                                    {'object_id': travel_request.pk, 'gateway_id': 'manual'},
+                                    HTTP_HX_REQUEST='true')
+        # htmx gets the payment's status fragment back, finished, so it stops asking.
+        self.assertContains(response, f'id="pay-{travel_request.pk}"')
+        self.assertContains(response, travel_request.reference)
+        self.assertNotContains(response, 'hx-trigger')
+        # Finance also gets a toast saying how it went.
+        toast = json.loads(response['HX-Trigger'])['marvin-toast']
+        self.assertEqual(toast['level'], 'success')
+        self.assertIn(travel_request.reference, toast['text'])
+
+
+class StatusFragmentTests(TestCase):
+
+    def test_a_waiting_payment_keeps_asking_and_a_paid_one_stops(self):
+        from django.contrib.contenttypes.models import ContentType
+        from django.urls import reverse
+        from payments.models import PaymentRecord
+        from profile.groups import GROUP_FINANCE, GROUP_REQUESTER
+        from tsp.models import RequestState
+        from tsp.test_advances import make_request
+        from tsp.tests import make_user
+        travel_request = make_request(make_user('traveller', [GROUP_REQUESTER]), RequestState.SUBMITTED_FOR_PAYMENT)
+        record = PaymentRecord.objects.create(
+            content_type=ContentType.objects.get_for_model(travel_request), object_id=travel_request.pk,
+            gateway_id='manual', amount=Decimal('500'), currency='EUR', recipient_name='T',
+            recipient_email='t@example.org', reference=travel_request.reference, status='processing',
+        )
+        self.client.force_login(make_user('counter', [GROUP_FINANCE]))
+        url = reverse('payments:status', args=[record.pk])
+        waiting = self.client.get(url, HTTP_HX_REQUEST='true')
+        self.assertContains(waiting, 'hx-trigger="every 4s"')
+        self.assertContains(waiting, 'aria-current="step">Sent to Wise<')
+        self.assertContains(waiting, 'data-announce')
+        self.assertNotIn('HX-Trigger', waiting)
+        record.status = 'success'
+        record.save()
+        response = self.client.get(url, HTTP_HX_REQUEST='true')
+        self.assertContains(response, 'Paid.')
+        self.assertNotContains(response, 'hx-trigger')
+        # The final answer is toasted once, since the fragment stops asking.
+        self.assertEqual(json.loads(response['HX-Trigger'])['marvin-toast']['level'], 'success')

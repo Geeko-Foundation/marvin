@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}Main accounts · Funding{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-bold mb-2">Funding</h1>
+<p class="text-sm opacity-60 mb-4">The main account is the provider balance event accounts are funded from, and swept back to when an event closes. There is one per currency.</p>
+{% include "funds/_tabs.html" with current="main" %}
+
+{% for section in sections %}
+<div class="card bg-base-100 shadow-sm mb-4"><div class="card-body">
+  <h2 class="text-lg font-semibold">{{ section.provider.label }}</h2>
+
+  <h3 class="font-medium mt-2">Set up</h3>
+  {% if section.mains %}
+  <ul class="text-sm">{% for m in section.mains %}<li>{{ m.label }} · balance id {{ m.external_id }}</li>{% endfor %}</ul>
+  {% else %}<p class="text-sm text-warning">No main account yet, so event accounts cannot be funded.</p>{% endif %}
+
+  {% if can_act %}
+  <h3 class="font-medium mt-3">Available to use</h3>
+  {% if section.error %}<p class="text-sm text-error">{{ section.error }}</p>
+  {% elif section.candidates %}
+  <ul class="divide-y">
+    {% for c in section.candidates %}
+    <li class="py-2 flex items-center gap-3">
+      <span class="grow">{{ c.currency }} balance <span class="opacity-60 text-xs">id {{ c.external_id }} · holds {{ c.balance|floatformat:"2g" }}</span></span>
+      <form method="post" action="{% url 'funds:set_main' %}">
+        {% csrf_token %}
+        <input type="hidden" name="provider" value="{{ section.provider.provider_id }}">
+        <input type="hidden" name="external_id" value="{{ c.external_id }}">
+        <button class="btn btn-primary btn-sm">Use as main {{ c.currency }} account</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="text-sm opacity-60">Nothing left to set up: every main balance the provider has is already in use.</p>{% endif %}
+  {% else %}<p class="text-sm opacity-60">Only finance can change this.</p>{% endif %}
+</div></div>
+{% empty %}
+<div class="card bg-base-100 shadow-sm"><div class="card-body"><p>No configured provider holds event money, so no main account is needed.</p></div></div>
+{% endfor %}
+{% endblock %}

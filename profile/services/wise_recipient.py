@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from payments.gateways.wise_api import WiseApiError, get_wise_client
+from profile.audit_log import record
 from profile.countries import CODES_BY_NAME, VALID_CODES, state_code
 from profile.models import BankingMethod, UserProfile
 
@@ -117,9 +118,9 @@ def resolve_country(profile: UserProfile, banking: dict) -> str | None:
     return country or None
 
 
-def resolve_state(profile: UserProfile, country: str | None = None) -> str | None:
+def resolve_state(banking: dict, country: str | None) -> str | None:
     """The state code for a payee, from the country actually sent to Wise."""
-    return state_code(country or profile.country, profile.state)
+    return state_code(country, banking.get('state', ''))
 
 
 def banking_session_payload(cleaned_data: dict) -> dict:
@@ -138,6 +139,10 @@ def banking_session_payload(cleaned_data: dict) -> dict:
         'bank_branch': cleaned_data.get('bank_branch', ''),
         'bank_japan_branch': cleaned_data.get('bank_japan_branch', ''),
         'bank_cpf': cleaned_data.get('bank_cpf', ''),
+        'address_line': cleaned_data.get('address_line', ''),
+        'city': cleaned_data.get('city', ''),
+        'state': cleaned_data.get('state', ''),
+        'postal_code': cleaned_data.get('postal_code', ''),
     }
 
 
@@ -170,7 +175,15 @@ def format_payee_summary(payee: dict, profile: UserProfile) -> str:
 
 
 def clear_stale_wise_recipient(profile: UserProfile) -> None:
-    """Remove Wise account linkage when the remote recipient no longer exists."""
+    """
+    Remove Wise account linkage when the remote recipient no longer exists.
+
+    The banking method stays, so setting up the next account is still
+    treated as a change: it asks for the password and is logged.
+    """
+    if profile.wise_account_id:
+        record('profile.payout_account_cleared', user=profile.user, target=profile.user.username,
+               detail=f'Wise recipient {profile.wise_account_id} no longer usable')
     profile.wise_account_id = None
     profile.wise_recipient_verified_at = None
     profile.save(update_fields=['wise_account_id', 'wise_recipient_verified_at'])

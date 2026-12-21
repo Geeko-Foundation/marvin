@@ -23,7 +23,8 @@
 <p class="text-sm font-semibold mt-3">Documents</p>
 <ul class="text-sm">
   {% for doc in travel_request.documents.all %}
-  <li>{{ doc.get_kind_display }}: <a href="{% url 'document_download' doc.pk %}" class="link link-primary">{{ doc.original_name }}</a></li>
+  <li>{{ doc.get_kind_display }}: <a href="{% url 'document_download' doc.pk %}" target="_blank" rel="noopener" class="link link-primary"
+     {% if doc.viewer_kind %}data-doc-view="{{ doc.viewer_kind }}" data-doc-name="{{ doc.original_name }}"{% endif %}>{{ doc.original_name }}</a></li>
   {% empty %}
   <li class="opacity-60">None uploaded.</li>
   {% endfor %}

@@ -1,6 +1,8 @@
 import os
 from decimal import Decimal
 
+import logging
+
 from django import forms
 from django.contrib.auth.forms import (
     AuthenticationForm,
@@ -8,9 +10,12 @@ from django.contrib.auth.forms import (
     SetPasswordForm,
 )
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
 from django.core.validators import MinValueValidator
+from django.db.models import Q
 
 from marvin.validators import NAME, line, restrict, single_line, text
+from profile.forms import CURRENCY_CHOICES  # one list for bank accounts, expenses and budgets
 from profile.models import UserProfile
 from tsp.models import (
     OPTIONAL_EXPENSE_CATEGORIES,
@@ -23,17 +28,31 @@ from tsp.models import (
     TravelRequest,
 )
 
-CURRENCY_CHOICES = [
-    ('EUR', 'EUR'), ('USD', 'USD'), ('GBP', 'GBP'), ('BRL', 'BRL'),
-    ('CZK', 'CZK'), ('PLN', 'PLN'), ('AUD', 'AUD'), ('INR', 'INR'),
-    ('IDR', 'IDR'), ('JPY', 'JPY'),
-]
-
 INPUT_CLASS = 'input input-bordered w-full'
 
 
+def account_username(value: str) -> str:
+    """
+    The username to sign in as. New accounts use their email as the username;
+    older ones may still sign in with either.
+    """
+    value = value.strip()
+    if '@' in value:
+        # Accounts from before emails were unique may share one; then the email
+        # names nobody in particular and the username has to be used.
+        matches = list(User.objects.filter(email__iexact=value).values_list('username', flat=True)[:2])
+        if len(matches) == 1:
+            return matches[0]
+    return value
+
+
 class LoginForm(AuthenticationForm):
-    """Username/password login with Tailwind-styled fields."""
+    """Email (or older username) and password, with Tailwind-styled fields."""
+
+    error_messages = {
+        **AuthenticationForm.error_messages,
+        'invalid_login': 'That email and password do not match an account. Check them and try again.',
+    }
 
     username = forms.CharField(
         widget=forms.TextInput(attrs={
@@ -49,14 +68,13 @@ class LoginForm(AuthenticationForm):
         }),
     )
 
+    def clean_username(self):
+        return account_username(self.cleaned_data['username'])
+
 
 class SignupAccountForm(forms.Form):
-    """Step 1 of the sign-up wizard - create a requestor account."""
+    """Step 1 of the sign-up wizard - create a requestor account. The email is the username."""
 
-    username = forms.CharField(
-        max_length=150,
-        widget=forms.TextInput(attrs={'class': INPUT_CLASS, 'autocomplete': 'username'}),
-    )
     first_name = forms.CharField(
         max_length=150,
         widget=forms.TextInput(attrs={'class': INPUT_CLASS, 'autocomplete': 'given-name'}),
@@ -78,17 +96,12 @@ class SignupAccountForm(forms.Form):
         widget=forms.PasswordInput(attrs={'class': INPUT_CLASS, 'autocomplete': 'new-password'}),
     )
 
-    def clean_username(self):
-        """Reject usernames that already exist (case-insensitive)."""
-        username = self.cleaned_data['username']
-        if User.objects.filter(username__iexact=username).exists():
-            raise forms.ValidationError('This username is already taken.')
-        return username
-
     def clean_email(self):
-        """Reject emails already registered to another account."""
-        email = self.cleaned_data['email']
-        if User.objects.filter(email__iexact=email).exists():
+        """One account per email, and it has to fit in the username it becomes."""
+        email = self.cleaned_data['email'].strip().lower()
+        if len(email) > 150:
+            raise forms.ValidationError('Use an email address of 150 characters or fewer.')
+        if User.objects.filter(Q(email__iexact=email) | Q(username__iexact=email)).exists():
             raise forms.ValidationError('An account with this email already exists.')
         return email
 
@@ -99,14 +112,24 @@ class SignupAccountForm(forms.Form):
         p2 = cleaned.get('password2')
         if p1 and p2 and p1 != p2:
             raise forms.ValidationError('Passwords do not match.')
+        if p1:
+            # The same rules a password reset applies, checked against the
+            # name and email typed in alongside it.
+            user = User(username=cleaned.get('email', ''), email=cleaned.get('email', ''),
+                        first_name=cleaned.get('first_name', ''), last_name=cleaned.get('last_name', ''))
+            try:
+                validate_password(p1, user)
+            except forms.ValidationError as error:
+                self.add_error('password1', error)
         return cleaned
+
 
     def save(self):
         """Create ``User``, ``UserProfile``, and assign the Requester group."""
         from profile.groups import GROUP_REQUESTER, assign_user_to_group
 
         user = User.objects.create_user(
-            username=self.cleaned_data['username'],
+            username=self.cleaned_data['email'],
             email=self.cleaned_data['email'],
             password=self.cleaned_data['password1'],
             first_name=self.cleaned_data['first_name'],
@@ -122,13 +145,16 @@ class EventForm(forms.ModelForm):
 
     class Meta:
         model = Event
-        fields = ['name', 'location', 'start_date', 'end_date', 'accepting_requests',
+        fields = ['name', 'location', 'country', 'start_date', 'end_date', 'accepting_requests',
                   'budget', 'budget_currency', 'approval_percent', 'url', 'description',
                   'requests_open_until', 'reimbursements_open_until',
-                  'visa_letters_offered']
+                  'visa_letters_offered', 'organizers']
         widgets = {
             'name': forms.TextInput(attrs={'class': 'input input-bordered w-full'}),
             'location': forms.TextInput(attrs={'class': 'input input-bordered w-full'}),
+            'country': forms.TextInput(attrs={
+                'class': 'input input-bordered w-24 uppercase', 'maxlength': '2', 'placeholder': 'DE',
+            }),
             'start_date': forms.DateInput(attrs={'class': 'input input-bordered w-full', 'type': 'date'}),
             'end_date': forms.DateInput(attrs={'class': 'input input-bordered w-full', 'type': 'date'}),
             'accepting_requests': forms.CheckboxInput(attrs={'class': 'checkbox'}),
@@ -154,6 +180,7 @@ class EventForm(forms.ModelForm):
                 'class': 'input input-bordered w-full', 'type': 'date',
             }),
             'visa_letters_offered': forms.CheckboxInput(attrs={'class': 'checkbox'}),
+            'organizers': forms.CheckboxSelectMultiple(attrs={'class': 'checkbox checkbox-sm'}),
         }
 
     offered_categories = forms.MultipleChoiceField(
@@ -168,15 +195,23 @@ class EventForm(forms.ModelForm):
         }),
     )
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, sets_budget=True, **kwargs):
         """The currency only matters once a budget is set, so let it default."""
         super().__init__(*args, **kwargs)
         self.fields['budget_currency'].required = False
         self.fields['budget'].validators.append(MinValueValidator(Decimal('0')))
+        self.fields['organizers'].queryset = User.objects.filter(is_active=True).order_by('first_name', 'username')
+        self.fields['organizers'].label_from_instance = lambda u: (
+            f'{u.get_full_name()} ({u.username})' if u.get_full_name() else u.username
+        )
         optional = dict(OPTIONAL_EXPENSE_CATEGORIES)
         extra = self.instance.extra_expense_categories or []
         self.fields['offered_categories'].initial = [c for c in extra if c in optional]
         self.fields['custom_categories'].initial = ', '.join(c for c in extra if c not in optional)
+        if not sets_budget:
+            # The budget is finance's to set; the committee runs the rest.
+            del self.fields['budget']
+            del self.fields['budget_currency']
 
     def clean_custom_categories(self):
         """Comma-separated names, each a short single line not already offered."""
@@ -203,9 +238,70 @@ class EventForm(forms.ModelForm):
         start, end = cleaned.get('start_date'), cleaned.get('end_date')
         if start and end and end < start:
             self.add_error('end_date', 'The end date cannot be before the start date.')
+        claims_close = cleaned.get('reimbursements_open_until')
+        if end and claims_close and claims_close < end:
+            self.add_error('reimbursements_open_until', 'Claims cannot close before the event ends.')
         self.instance.extra_expense_categories = (
             list(cleaned.get('offered_categories') or []) + list(cleaned.get('custom_categories') or [])
         )
+        return cleaned
+
+    def clean_country(self):
+        return self.cleaned_data['country'].upper()
+
+
+class EventBudgetForm(forms.ModelForm):
+    """What finance sets on an event: its budget."""
+
+    class Meta:
+        model = Event
+        fields = ['budget', 'budget_currency']
+        widgets = {name: EventForm.Meta.widgets[name] for name in fields}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['budget_currency'].required = False
+        self.fields['budget'].validators.append(MinValueValidator(Decimal('0')))
+
+    def clean_budget_currency(self):
+        return self.cleaned_data.get('budget_currency') or 'EUR'
+
+
+class EventOrganiserForm(forms.ModelForm):
+    """What an organiser may change: the details people read, not dates, budget or who reviews."""
+
+    class Meta:
+        model = Event
+        fields = ['location', 'url', 'description', 'visa_letters_offered']
+        widgets = {name: EventForm.Meta.widgets[name] for name in fields}
+
+
+class EventProposalForm(forms.ModelForm):
+    """An event proposed by someone outside the committee, which sets the rest."""
+
+    class Meta:
+        model = Event
+        fields = ['name', 'location', 'start_date', 'end_date', 'suggested_budget',
+                  'budget_currency', 'url', 'description']
+        widgets = {name: EventForm.Meta.widgets[name] for name in fields if name != 'suggested_budget'}
+        widgets['suggested_budget'] = forms.NumberInput(attrs={
+            'class': 'input input-bordered w-full', 'step': '0.01', 'min': '0',
+            'placeholder': 'Optional',
+        })
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['budget_currency'].required = False
+        self.fields['suggested_budget'].validators.append(MinValueValidator(Decimal('0')))
+
+    def clean_budget_currency(self):
+        return self.cleaned_data.get('budget_currency') or 'EUR'
+
+    def clean(self):
+        cleaned = super().clean()
+        start, end = cleaned.get('start_date'), cleaned.get('end_date')
+        if start and end and end < start:
+            self.add_error('end_date', 'The end date cannot be before the start date.')
         return cleaned
 
 
@@ -227,8 +323,10 @@ class TravelRequestForm(forms.ModelForm):
         Offer only events still taking requests.
 
         A request already filed against an event that has since closed keeps
-        that event, so editing it does not force a different one.
+        that event, so editing it does not force a different one. Organisers
+        may apply to their own event; someone else reviews their request.
         """
+        kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
         events = Event.open_for_requests()
         if self.instance.pk and self.instance.event_id:
@@ -481,17 +579,29 @@ restrict(SignupAccountForm, first_name=NAME, last_name=NAME)
 restrict(TravelRequestForm, talk_title=line(300), description=text(5000))
 restrict(ExpenseForm, description=line(300))
 restrict(EventForm, name=line(200), location=line(200), description=text(5000))
+restrict(EventProposalForm, name=line(200), location=line(200), description=text(5000))
+restrict(EventOrganiserForm, location=line(200), description=text(5000))
 restrict(CommentForm, body=text(5000))
 restrict(ApprovalForm, notes=text(2000))
 restrict(RejectForm, notes=text(2000))
 
 
 class PasswordResetRequestForm(PasswordResetForm):
-    """Django's reset form, styled like the rest of the site."""
+    """Django's reset form, styled like the rest of the site, that never crashes on a mail failure."""
+
+    sent = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['email'].widget.attrs.update({'class': INPUT_CLASS, 'autocomplete': 'email'})
+
+    def send_mail(self, *args, **kwargs):
+        try:
+            super().send_mail(*args, **kwargs)
+        except Exception:
+            # The reset page reads the same either way, so nobody learns which addresses exist.
+            logging.getLogger('marvin.email').exception('Password link email was not sent')
+            self.sent = False
 
 
 class NewPasswordForm(SetPasswordForm):

@@ -151,6 +151,27 @@ class ApprovalConversionTests(TestCase):
         self.assertIn('1 EUR = 90.0000 INR', html)
         self.assertIn('Requested 9,000.00 INR ≈ 100.00 EUR', html)
 
+    def test_lines_start_in_the_requesters_bank_currency(self):
+        # #93: someone banking in CHF was approved, and so paid, in EUR.
+        store_rates(90, CHF='0.95', INR='90.00')
+        self.owner.profile.banking_currency, self.owner.profile.wise_account_id = 'CHF', 7
+        self.owner.profile.save()
+        self.client.force_login(self.committee)
+        html = self.client.get(reverse('request_detail', args=[self.request.pk])).content.decode()
+        self.assertIn('<option value="CHF" data-amount="95.00" data-full="95.00" selected>', html)
+        self._approve('95', 'CHF')
+        self.assertEqual((self.expense.approved_amount, self.expense.approved_currency), (Decimal('95'), 'CHF'))
+
+    def test_each_line_can_stop_following_the_share(self):
+        # #94: a line corrected by hand must not be refilled when the share changes.
+        self.client.force_login(self.committee)
+        html = self.client.get(reverse('request_detail', args=[self.request.pk])).content.decode()
+        self.assertIn('data-follow checked', html)
+        self.assertIn("addEventListener('input', function () { follow.checked = false; })", html)
+        # The amount saved is the one shown, whatever the share says.
+        self._approve('35', 'INR')
+        self.assertEqual(self.expense.approved_amount, Decimal('35'))
+
     def test_without_rates_the_line_stays_in_the_requested_currency(self):
         self.client.force_login(self.committee)
         html = self.client.get(reverse('request_detail', args=[self.request.pk])).content.decode()

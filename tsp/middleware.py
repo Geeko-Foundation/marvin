@@ -1,9 +1,10 @@
 """Redirect requestors through onboarding until profile and Wise setup are complete."""
 
 from django.shortcuts import redirect
-from django.urls import resolve
+from django.urls import Resolver404, resolve
 
 from profile.decorators import get_profile
+from profile.services.wise_verification import verification_state
 
 ONBOARDING_URL_NAMES = {
     'signup',
@@ -22,6 +23,11 @@ ONBOARDING_URL_NAMES = {
     'check_wise_account',
     'login',
     'logout',
+    # Two-step sign-in comes first: its middleware sends people here, so
+    # sending them back to onboarding would bounce between the two forever.
+    'two_factor_setup',
+    'two_factor_verify',
+    'two_factor_backup_codes',
 }
 
 
@@ -40,8 +46,8 @@ def _is_exempt(request) -> bool:
 
     try:
         match = resolve(request.path_info)
-    except Exception:
-        return request.path_info.startswith('/admin/')
+    except Resolver404:
+        return False
 
     if match.url_name == 'signup':
         return True
@@ -52,7 +58,7 @@ def _is_exempt(request) -> bool:
     if match.url_name in ONBOARDING_URL_NAMES:
         return True
 
-    if request.path_info.startswith('/static/') or request.path_info.startswith('/uploads/'):
+    if request.path_info.startswith('/static/'):
         return True
 
     return False
@@ -73,12 +79,27 @@ class RequesterOnboardingMiddleware:
             # requirement is enforced when they create or submit a request.
             if profile.is_requester and not profile.is_committee:
                 step = profile.onboarding_step()
+                # Bank details may be skipped; raising a request asks for them.
+                if step == 'signup_banking':
+                    step = None
                 if step:
                     try:
                         current = resolve(request.path_info).url_name
-                    except Exception:
+                    except Resolver404:
                         current = None
                     if current != step:
                         return redirect(step)
 
+        return self.get_response(request)
+
+
+class StaleBankDetailsMiddleware:
+    """Drop bank details left in the session by a verification nobody finished."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        """Checked on every request, so they go even if the banking pages are never opened again."""
+        verification_state(request.session)
         return self.get_response(request)

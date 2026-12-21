@@ -1,0 +1,7 @@
+{# 100x60, from the hotel's own preview picture. Decorative: the name is next to it. #}
+{% if hotel.has_thumbnail %}
+<img src="{% url 'lodging_thumb' hotel.pk %}" alt="" width="100" height="60" loading="lazy"
+     class="rounded-md object-cover shrink-0 w-[100px] h-[60px] bg-base-200">
+{% else %}
+<div class="rounded-md shrink-0 w-[100px] h-[60px] bg-base-200 text-base-content/50 flex items-center justify-center text-2xl font-semibold" aria-hidden="true">{{ hotel.hotel_name|slice:":1"|upper }}</div>
+{% endif %}

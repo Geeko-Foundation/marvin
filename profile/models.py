@@ -2,7 +2,6 @@ from django.conf import settings
 from django.db import models
 
 from marvin.audit import AuditModel
-from profile.countries import STATE_CODES, normalise_country
 
 
 class BankingMethod(models.TextChoices):
@@ -15,6 +14,26 @@ class BankingMethod(models.TextChoices):
     BRAZIL = 'brazil', 'Brazil (CPF)'
     INDONESIA = 'indonesia', 'Indonesia'
     JAPAN = 'japan', 'Japan'
+
+
+# What someone can switch off, by what happened, and who can receive it.
+# Anything not listed, such as a payment coming back, is always sent.
+NOTIFICATION_KINDS = [
+    ('submitted', 'A request is submitted for review', {'tsp', 'organiser'}),
+    ('approved', 'My request is approved', {'requester'}),
+    ('rejected', 'My request is rejected', {'requester'}),
+    ('accepted', 'A request is accepted', {'tsp'}),
+    ('submitted_for_payment', 'A request is ready for payment', {'finance'}),
+    ('paid', 'My request is paid', {'requester'}),
+    ('cancelled', 'A request is cancelled', {'requester', 'tsp'}),
+    ('comment', 'A new comment', {'requester', 'tsp'}),
+    ('internal_note', 'A new internal note', {'tsp', 'finance', 'organiser'}),
+]
+
+
+def muted(user, kind):
+    """True when ``user`` has switched off notifications of ``kind``."""
+    return bool(kind) and kind in getattr(getattr(user, 'profile', None), 'muted_notifications', [])
 
 
 class UserProfile(AuditModel):
@@ -32,6 +51,7 @@ class UserProfile(AuditModel):
     country = models.CharField(max_length=100, blank=True)
     postal_code = models.CharField(max_length=20, blank=True)
     profile_completed_at = models.DateTimeField(blank=True, null=True)
+    muted_notifications = models.JSONField(default=list, blank=True)
     banking_method = models.CharField(
         max_length=20,
         choices=BankingMethod.choices,
@@ -98,35 +118,31 @@ class UserProfile(AuditModel):
     @property
     def requires_wise_banking(self) -> bool:
         """Requestors (except staff/superuser) must complete Wise recipient verification."""
-        if not self.is_requester:
+        if not (settings.USE_WISE and self.is_requester):
             return False
         return not (self.user.is_staff or self.user.is_superuser)
 
     @property
     def can_skip_banking(self) -> bool:
-        """Staff and superuser requestors may bypass Wise onboarding."""
-        return self.is_requester and (self.user.is_staff or self.user.is_superuser)
+        """Any requestor may skip bank details at sign-up; they are asked for when a request is raised."""
+        return settings.USE_WISE and self.is_requester
 
     def is_profile_complete(self) -> bool:
-        """True when required personal and address fields are filled."""
-        user = self.user
-        required = [
-            user.first_name,
-            user.email,
-            self.address_line,
-            self.city,
-            self.country,
-            # Wise wants a post code on every corridor, and a state for US and
-            # Australian addresses, or it refuses to create the payee.
-            self.postal_code,
-        ]
-        if normalise_country(self.country) in STATE_CODES:
-            required.append(self.state)
-        return all(required)
+        """True when the name, email and country are filled in. The address is asked for with the bank details."""
+        return all([self.user.first_name, self.user.email, self.country])
 
     def is_wise_recipient_ready(self) -> bool:
         """True when a verified Wise account ID is linked on the profile."""
         return bool(self.wise_account_id and self.wise_recipient_verified_at)
+
+    def has_had_payout_account(self) -> bool:
+        """
+        True once a payout account has been set up, even if Wise has since dropped it.
+
+        The method is only written when an account is set up and is kept when a
+        stale one is cleared, so replacing a cleared account still counts as a change.
+        """
+        return bool(self.wise_account_id or self.banking_method)
 
     def needs_onboarding(self) -> bool:
         """True when a requestor still owes profile or Wise banking setup."""

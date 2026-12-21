@@ -1,0 +1,13 @@
+{% if items %}
+<div class="mb-6 space-y-3">
+  {% for item in items %}
+  <div class="card bg-base-100 shadow-sm"><div class="card-body p-4 flex-row flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="font-semibold">Stay together: {{ item.room.event.name }}</h2>
+      <p class="text-sm opacity-70">{{ item.offer_count }} hotel{{ item.offer_count|pluralize }} offering rooms{% if item.hold_hours is not None %} · earliest hold ends in {{ item.hold_hours }}h{% endif %}</p>
+    </div>
+    <a href="{% url 'chat-room' item.room.pk %}" class="btn btn-primary btn-sm">Open the chat</a>
+  </div></div>
+  {% endfor %}
+</div>
+{% endif %}
