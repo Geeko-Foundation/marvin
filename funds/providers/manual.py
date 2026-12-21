@@ -13,7 +13,7 @@ import io
 from datetime import datetime, timezone as dt_timezone
 from decimal import Decimal, InvalidOperation
 
-from funds.base import FundsProvider, IncomingPayment, NotSupported, ProviderAccount, ProviderError
+from funds.base import FundsProvider, IncomingPayment, NotSupported, ProviderError
 
 REQUIRED_COLUMNS = ('transaction_id', 'date', 'account', 'amount', 'currency')
 

@@ -12,9 +12,9 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from funds import lifecycle, pool, registry
+from funds import pool, registry
 from funds.base import FundsProvider, ProviderAccount, ProviderError
-from funds.models import AccountKind, Direction, EntryStatus, FundAccount, InboundAssignment, LedgerEntry, PoolWaiting
+from funds.models import AccountKind, EntryStatus, FundAccount, InboundAssignment, PoolWaiting
 from funds.tests import entry, make_user
 from profile.groups import GROUP_FINANCE
 

@@ -6,7 +6,6 @@ from django.apps import apps
 from django.core.management.base import BaseCommand, CommandError
 
 from funds import lifecycle
-from funds.models import FundAccount
 
 
 class Command(BaseCommand):

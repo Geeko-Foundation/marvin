@@ -6,7 +6,7 @@ from django.core.management.base import CommandError
 from django.test import SimpleTestCase, override_settings
 
 from payments.gateways.wise_api import WiseApiError
-from payments.gateways.wise_webhooks import EVENTS, Subscriptions, check_url
+from payments.gateways.wise_webhooks import EVENTS, check_url
 
 URL = 'https://marvin.example.org/payments/webhooks/wise/'
 

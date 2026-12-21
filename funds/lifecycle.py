@@ -128,10 +128,10 @@ def open_account(owner, *, provider_id: str, currency: str, name: str = '') -> F
         present = _existing_jar(provider, label, currency)
         if present is not None:
             return _adopt(owner, owner_type, provider_id, currency, label, present)
-        # The same key always returns the same account, so a retry after a failure cannot open a second.
-        # Closed accounts are kept, so a reopened event needs a new key: count the earlier ones.
-        earlier = FundAccount.objects.filter(kind=AccountKind.EVENT, owner_type=owner_type, owner_id=owner.pk).count()
-        key = f'event-jar:{owner_type.pk}:{owner.pk}:{earlier}'
+        # A fresh key each time: a key built from row ids repeats on another Marvin using the same
+        # provider profile, or after the jar is deleted there, and Wise then replays the old reply.
+        # The name check above is what stops a second jar after a lost reply.
+        key = f'event-jar:{uuid.uuid4()}'
         try:
             made = provider.create_account(label, currency, idempotency_key=key)
         except NotSupported as exc:
@@ -152,6 +152,11 @@ def _adopt(owner, owner_type, provider_id: str, currency: str, label: str, prese
     """Record (or reopen) the account the provider already has under this name, for this event."""
     row = FundAccount.objects.select_for_update().filter(provider=provider_id, external_id=present.external_id).first()
     if row is None:
+        if present.balance:
+            # Marvin's ledger would start at zero and disagree with the provider from the first day.
+            raise LifecycleError(
+                f'{label} already exists at the provider and holds {present.balance} {currency}. '
+                'Empty it there, or give this event a different name.')
         row = FundAccount.objects.create(
             label=label, kind=AccountKind.EVENT, currency=currency, provider=provider_id,
             external_id=present.external_id, owner_type=owner_type, owner_id=owner.pk,

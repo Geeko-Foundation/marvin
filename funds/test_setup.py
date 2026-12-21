@@ -4,13 +4,11 @@ from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth.models import User
-from django.contrib.contenttypes.models import ContentType
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from funds import lifecycle, registry, setup
-from funds.base import ProviderAccount
-from funds.models import AccountKind, Direction, FundAccount, LedgerEntry
+from funds.models import AccountKind, FundAccount, LedgerEntry
 from funds.tests import FakeProvider, make_user
 from profile.groups import GROUP_FINANCE, GROUP_TSP
 

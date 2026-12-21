@@ -370,7 +370,7 @@ class LifecycleTests(TestCase):
         self.assertEqual(LedgerEntry.objects.count(), 0)
 
     def test_a_provider_that_cannot_move_needs_it_done_by_hand(self):
-        manual = FundAccount.objects.create(label='M', kind=AccountKind.MAIN, currency='USD', provider='manual')
+        FundAccount.objects.create(label='M', kind=AccountKind.MAIN, currency='USD', provider='manual')
         jar = FundAccount.objects.create(label='J', kind=AccountKind.EVENT, currency='USD', provider='manual')
         from funds.providers.manual import ManualProvider
         registry.register_provider(ManualProvider())
@@ -650,6 +650,12 @@ class NoDuplicateJarTests(TestCase):
         self.assertTrue(account.reused)
         self.assertEqual(self.provider.created, {})
         self.assertEqual(FundAccount.objects.filter(external_id='there').count(), 1)
+
+    def test_a_jar_of_that_name_that_already_holds_money_is_refused(self):
+        self.provider.listed[-1] = ProviderAccount('there', 'XX-EUR: custom', 'EUR', Decimal('10000'))
+        with self.assertRaisesMessage(lifecycle.LifecycleError, 'holds 10000 EUR'):
+            self.open()
+        self.assertEqual(FundAccount.objects.count(), 0)
 
     def test_the_name_is_compared_ignoring_case_and_spacing(self):
         self.provider.listed[-1] = ProviderAccount('there', ' xx-eur:  CUSTOM ', 'EUR', Decimal('0'))
