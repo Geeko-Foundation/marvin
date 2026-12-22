@@ -397,8 +397,8 @@ BRAND_POLICY_URL = env('BRAND_POLICY_URL', 'https://geekos.org/travel-policy/')
 BRAND_SOURCE_URL = env('BRAND_SOURCE_URL', 'https://github.com/Geeko-Foundation/marvin')
 
 # Theme names built into static/css/styles.css (see css_build/app.css).
-BRAND_THEME_LIGHT = env('BRAND_THEME_LIGHT', 'i-layer-light')
-BRAND_THEME_DARK = env('BRAND_THEME_DARK', 'i-layer-dark')
+BRAND_THEME_LIGHT = env('BRAND_THEME_LIGHT', 'geeko-light')
+BRAND_THEME_DARK = env('BRAND_THEME_DARK', 'geeko-dark')
 
 
 # --- Email ---
