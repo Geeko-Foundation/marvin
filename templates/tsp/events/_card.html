@@ -79,7 +79,7 @@
         </form>
         {% endif %}
       {% endif %}
-      {% if event.is_open_for_requests and profile.is_requester %}
+      {% if event.is_open_for_requests and profile.is_requester and event.pk not in applied_ids %}
       <a href="{% url 'request_create' %}?event={{ event.pk }}" class="btn btn-primary btn-sm">Apply for Travel Support</a>
       {% endif %}
     </div>
