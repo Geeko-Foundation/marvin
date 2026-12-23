@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('tsp', '0026_event_country'),
+        ('tsp', '0027_event_country_default'),
     ]
 
     operations = [
