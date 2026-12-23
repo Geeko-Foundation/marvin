@@ -274,12 +274,14 @@ FUNDS_INBOUND_CURRENCIES = ('EUR', 'GBP', 'USD')
 FUNDS_POOL_SLOTS = 10
 FUNDS_WINDOW_DAYS = 45
 FUNDS_SUSPENSE_WARN_DAYS = 21
-
+# 'bdde76cb-fe9b-4664-974b-c7b52f66294d',
+# 1e1708a5-7117-40af-91ab-8a6f3fe15893 (4043)
 # Development sandbox token. Set WISE_API_TOKEN in .env for production.
 WISE_API_TOKEN = env(
     'WISE_API_TOKEN',
-    'bdde76cb-fe9b-4664-974b-c7b52f66294d',
+    '1e1708a5-7117-40af-91ab-8a6f3fe15893'
 )
+
 WISE_API_PROFILE_ID = env('WISE_API_PROFILE_ID', '')
 WISE_API_SANDBOX = env_bool('WISE_API_SANDBOX', default=True)
 WISE_SOURCE_CURRENCY = env('WISE_SOURCE_CURRENCY', 'EUR')
@@ -395,8 +397,8 @@ BRAND_POLICY_URL = env('BRAND_POLICY_URL', 'https://geekos.org/travel-policy/')
 BRAND_SOURCE_URL = env('BRAND_SOURCE_URL', 'https://github.com/Geeko-Foundation/marvin')
 
 # Theme names built into static/css/styles.css (see css_build/app.css).
-BRAND_THEME_LIGHT = env('BRAND_THEME_LIGHT', 'i-layer-light')
-BRAND_THEME_DARK = env('BRAND_THEME_DARK', 'i-layer-dark')
+BRAND_THEME_LIGHT = env('BRAND_THEME_LIGHT', 'geeko-light')
+BRAND_THEME_DARK = env('BRAND_THEME_DARK', 'geeko-dark')
 
 
 # --- Email ---
@@ -420,3 +422,14 @@ DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL', 'webmaster@localhost')
 
 # Where links in notification emails point.
 SITE_BASE_URL = env('SITE_BASE_URL', env('WEBPUSH_APP_BASE_URL', 'http://127.0.0.1:8000'))
+# wise sandbox
+WISE_WEBHOOK_PUBLIC_KEY = """-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwpb91cEYuyJNQepZAVfP
+ZIlPZfNUefH+n6w9SW3fykqKu938cR7WadQv87oF2VuT+fDt7kqeRziTmPSUhqPU
+ys/V2Q1rlfJuXbE+Gga37t7zwd0egQ+KyOEHQOpcTwKmtZ81ieGHynAQzsn1We3j
+wt760MsCPJ7GMT141ByQM+yW1Bx+4SG3IGjXWyqOWrcXsxAvIXkpUD/jK/L958Cg
+nZEgz0BSEh0QxYLITnW1lLokSx/dTianWPFEhMC9BgijempgNXHNfcVirg1lPSyg
+z7KqoKUN0oHqWLr2U1A+7kqrl6O2nx3CKs1bj1hToT1+p4kcMoHXA7kA+VBLUpEs
+VwIDAQAB
+-----END PUBLIC KEY-----"""
+# 
