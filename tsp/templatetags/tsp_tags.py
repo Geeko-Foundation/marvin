@@ -150,3 +150,13 @@ def request_progress(travel_request, history=()):
         waiting += f' Claims close on {travel_request.event.reimbursement_deadline():%d %b %Y}.'.replace(' 0', ' ')
     return {'steps': steps, 'waiting': waiting, 'stopped': stopped, 'history': history,
             'done_count': sum(s['done'] and not s.get('stopped') for s in steps), 'total': len(PROGRESS_STAGES)}
+
+
+_SYMBOLS = {'EUR': '€', 'USD': '$', 'GBP': '£', 'JPY': '¥', 'INR': '₹', 'PLN': 'zł', 'CZK': 'Kč', 'BRL': 'R$',
+            'CAD': 'CA$', 'AUD': 'A$', 'NZD': 'NZ$', 'CNY': 'CN¥', 'KRW': '₩', 'TRY': '₺', 'SEK': 'kr'}
+
+
+@register.filter
+def currency_symbol(code):
+    """The symbol for a currency code, or the code itself when there is no common symbol."""
+    return _SYMBOLS.get(code, code)
