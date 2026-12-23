@@ -347,6 +347,11 @@ class TravelRequest(AuditModel):
             return
         super().save(*args, **kwargs)
 
+    @classmethod
+    def live_for(cls, user):
+        """The user's requests that were not rejected or cancelled."""
+        return cls.objects.filter(user=user).exclude(state__in=(RequestState.REJECTED, RequestState.CANCELLED))
+
     @property
     def is_editable_by_requester(self):
         """True while the request is still in draft or submitted (pre-review edit)."""

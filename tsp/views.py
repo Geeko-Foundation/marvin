@@ -809,6 +809,7 @@ def event_list(request):
 
     return render(request, 'tsp/events/list.html', {
         'organised_ids': set(Event.organised_by(request.user).values_list('pk', flat=True)),
+        'applied_ids': set(TravelRequest.live_for(request.user).values_list('event_id', flat=True)),
         'upcoming': upcoming,
         'past': past,
         'profile': profile,
@@ -1085,11 +1086,13 @@ def request_create(request):
         _tell_about_refund(request, owing)
         return redirect('request_detail', pk=owing.pk)
     if request.method == 'POST':
-        form = TravelRequestForm(request.POST, user=request.user)
-        form_is_valid = form.is_valid()
-        formset = ExpenseFormSet(request.POST, form_kwargs={'event': form.cleaned_data.get('event')})
-        if form_is_valid and formset.is_valid():
-            with transaction.atomic():
+        with transaction.atomic():
+            # Locked, so a double click cannot pass the one-request-per-event check twice.
+            User.objects.select_for_update().get(pk=request.user.pk)
+            form = TravelRequestForm(request.POST, user=request.user)
+            form_is_valid = form.is_valid()
+            formset = ExpenseFormSet(request.POST, form_kwargs={'event': form.cleaned_data.get('event')})
+            if form_is_valid and formset.is_valid():
                 travel_request = form.save(commit=False)
                 travel_request.user = request.user
                 travel_request.state = RequestState.DRAFT
@@ -1097,8 +1100,8 @@ def request_create(request):
                 formset.instance = travel_request
                 formset.save()
                 create_request_with_history(travel_request, request.user)
-            messages.success(request, 'Request created as draft.')
-            return redirect('request_detail', pk=travel_request.pk)
+                messages.success(request, 'Request created as draft.')
+                return redirect('request_detail', pk=travel_request.pk)
     else:
         form = TravelRequestForm(user=request.user)
         formset = ExpenseFormSet()
