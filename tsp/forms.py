@@ -247,7 +247,7 @@ class EventForm(forms.ModelForm):
         return cleaned
 
     def clean_country(self):
-        return self.cleaned_data['country'].upper()
+        return self.cleaned_data['country'].upper() or 'EU'
 
 
 class EventBudgetForm(forms.ModelForm):
@@ -326,12 +326,24 @@ class TravelRequestForm(forms.ModelForm):
         that event, so editing it does not force a different one. Organisers
         may apply to their own event; someone else reviews their request.
         """
-        kwargs.pop('user', None)
+        self.user = kwargs.pop('user')
         super().__init__(*args, **kwargs)
         events = Event.open_for_requests()
         if self.instance.pk and self.instance.event_id:
             events = events | Event.objects.filter(pk=self.instance.event_id)
         self.fields['event'].queryset = events.distinct().order_by('start_date')
+
+    def clean_event(self):
+        """One live request per person and event. Duplicates made before this rule stay editable."""
+        event = self.cleaned_data['event']
+        if event.pk != self.instance.event_id:
+            existing = TravelRequest.live_for(self.user).filter(event=event).first()
+            if existing:
+                raise forms.ValidationError(
+                    f'You already have a request for this event: {existing.reference}. '
+                    'Edit that one, or cancel it before applying again.',
+                )
+        return event
 
 
 class ExpenseForm(forms.ModelForm):

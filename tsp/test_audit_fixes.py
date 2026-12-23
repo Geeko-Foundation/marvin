@@ -687,6 +687,7 @@ class EventCategoryTests(TestCase):
         self.assertIsNone(self.request_with('visa'))
         self.save_event(offered_categories=['visa'], custom_categories='Childcare')
         self.assertEqual(self.request_with('visa').get_category_display(), 'Visa fees')
+        self.owner = make_requester('secondowner')  # one request per person and event
         self.assertEqual(self.request_with('Childcare').get_category_display(), 'Childcare')
 
 
