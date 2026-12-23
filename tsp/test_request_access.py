@@ -79,3 +79,13 @@ class RequestListPageTests(VisibleRequestsTests):
         boss.is_superuser = True
         boss.save()
         self.assertContains(self.page(boss), f'href="{admin_url}"')
+
+
+class AlertsToastTests(VisibleRequestsTests):
+    def test_a_requester_without_alerts_is_offered_a_toast_not_a_banner(self):
+        self.client.force_login(self.mine)
+        page = self.client.get(reverse('dashboard'))
+        self.assertContains(page, 'data-alerts-prompt')
+        self.assertContains(page, 'stack.appendChild(prompt)')   # moved into the toast stack
+        self.assertContains(page, 'data-autohide="10000"')       # gone after 10 seconds
+        self.assertNotContains(page, 'alert mb-6')               # the old full-width banner
