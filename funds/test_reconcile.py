@@ -87,6 +87,16 @@ class ReconcileTests(TestCase):
         self.assertEqual(reconcile.line_state(newest), 'open')
         self.assertEqual(self.alerts.call_count, 2)           # not alerted again for the repeat
 
+    def test_a_repeat_check_with_the_same_difference_can_be_corrected(self):
+        self.give('100.00')
+        self.bank.balances['j1'] = '80.00'
+        first = reconcile.run_check().lines.get()
+        repeat = reconcile.run_check().lines.get()
+        self.assertEqual(reconcile.line_state(repeat), 'open')
+        reconcile.correct(repeat, reason='moved in the Wise app')
+        self.assertEqual(reconcile.line_state(first), 'corrected')
+        self.assertIsNone(reconcile.open_disagreement(self.jar))
+
     def test_a_correction_moves_the_ledger_to_the_provider_and_says_why(self):
         self.give('100.00')
         self.bank.balances['j1'] = '80.00'

@@ -1,5 +1,8 @@
 {% load tsp_tags funds_tags %}
 <div class="card bg-base-100 shadow-sm{% if event.is_past %} opacity-70{% endif %}">
+  {% if event.picture_at %}
+  <figure><img src="{% url 'event_picture' event.pk %}?v={{ event.picture_at|date:'U' }}" alt="" class="w-full aspect-[8/3] object-cover" loading="lazy"></figure>
+  {% endif %}
   <div class="card-body">
     <div class="flex justify-between items-start">
       <h2 class="card-title text-base">{{ event.name }}</h2>
@@ -79,7 +82,7 @@
         </form>
         {% endif %}
       {% endif %}
-      {% if event.is_open_for_requests and profile.is_requester %}
+      {% if event.is_open_for_requests and profile.is_requester and event.pk not in applied_ids %}
       <a href="{% url 'request_create' %}?event={{ event.pk }}" class="btn btn-primary btn-sm">Apply for Travel Support</a>
       {% endif %}
     </div>

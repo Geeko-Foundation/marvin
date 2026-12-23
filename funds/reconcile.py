@@ -59,7 +59,14 @@ def line_state(line: ReconciliationLine) -> str:
     if line.account.entries.filter(status=EntryStatus.CORRECTED, movement_id=mid).exists():
         return 'corrected'
     latest = open_disagreement(line.account)
-    return 'open' if latest is not None and latest.movement_id == mid else 'superseded'
+    if latest is None:
+        return 'superseded'
+    if latest.movement_id == mid:
+        return 'open'
+    # A later check with the same difference writes no new entry (see _record), so it carries the open one on.
+    opened = ReconciliationLine.objects.filter(pk=int(latest.movement_id.split('-')[1])).first()
+    same = opened is not None and opened.pk < line.pk and opened.difference == line.difference
+    return 'open' if same else 'superseded'
 
 
 def _measure(account: FundAccount):
@@ -221,7 +228,7 @@ def correct(line: ReconciliationLine, *, reason: str) -> LedgerEntry:
             raise ReconcileError(f'The provider could not be read: {why}')
         ledger, remote = measured
         difference = remote.balance - ledger
-        mid = _mid(line)
+        mid = open_disagreement(account).movement_id   # the line may be a repeat check, see line_state
         now = timezone.now()
         BalanceEvent.objects.filter(account=account, acknowledged=False).update(acknowledged=True)
         if difference == 0:

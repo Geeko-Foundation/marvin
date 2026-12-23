@@ -1,0 +1,16 @@
+{# A picture upload with its own form, so a bad picture never loses other changes. Needs action, current (a URL or empty), label, hint. #}
+<form method="post" action="{{ action }}" enctype="multipart/form-data" class="card bg-base-100 shadow-sm mt-6 max-w-2xl">
+  {% csrf_token %}
+  <div class="card-body gap-3">
+    <h2 class="card-title text-base">{{ label }}</h2>
+    {% if current %}<img src="{{ current }}" alt="" class="rounded-box {{ preview_class }}">{% endif %}
+    <label class="form-control w-full">
+      <input type="file" name="picture" accept="image/jpeg,image/png,image/webp,image/gif" class="file-input file-input-bordered w-full" required>
+      <span class="label-text-alt opacity-60 mt-1">{{ hint }} JPEG, PNG, WebP or GIF, up to 3 MB.</span>
+    </label>
+    <div class="card-actions">
+      <button type="submit" class="btn btn-primary btn-sm">Upload</button>
+      {% if current %}<button type="submit" name="remove" value="1" class="btn btn-ghost btn-sm" formnovalidate>Remove picture</button>{% endif %}
+    </div>
+  </div>
+</form>
