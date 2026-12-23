@@ -94,9 +94,9 @@ class Event(AuditModel):
 
     name = models.CharField(max_length=200)
     location = models.CharField(max_length=200)
-    # Two-letter country code (ISO 3166), used to name the event's money account. Optional.
+    # Two-letter country code (ISO 3166), used to name the event's money account. EU when left out.
     country = models.CharField(
-        max_length=2, default='EU', validators=[RegexValidator(r'^[A-Za-z]{2}$', 'Use a two-letter country code, such as DE.')],
+        max_length=2, blank=True, default='EU', validators=[RegexValidator(r'^[A-Za-z]{2}$', 'Use a two-letter country code, such as DE.')],
     )
     start_date = models.DateField()
     end_date = models.DateField()
