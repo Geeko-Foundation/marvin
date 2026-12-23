@@ -247,7 +247,7 @@ class EventForm(forms.ModelForm):
         return cleaned
 
     def clean_country(self):
-        return self.cleaned_data['country'].upper()
+        return self.cleaned_data['country'].upper() or 'EU'
 
 
 class EventBudgetForm(forms.ModelForm):

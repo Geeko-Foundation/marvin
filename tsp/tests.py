@@ -1192,6 +1192,9 @@ class FundsCloseCheckTests(TestCase):
         form.is_valid()
         self.assertEqual(form.cleaned_data.get('country'), 'DE')
         self.assertIn('country', EventForm({**base, 'country': 'DEU'}).errors)
+        form = EventForm({**base, 'country': ''})
+        form.is_valid()
+        self.assertEqual(form.cleaned_data.get('country'), 'EU')
 
     def test_inbound_events_lists_events_that_are_not_over(self):
         from tsp.funds_checks import inbound_events
