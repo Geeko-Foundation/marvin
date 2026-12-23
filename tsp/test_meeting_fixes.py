@@ -363,8 +363,10 @@ class WiseBalanceTests(TestCase):
         with mock.patch('payments.gateways.wise_api.get_wise_client', return_value=wise):
             response = self.client.get(reverse('dashboard'))
         self.assertEqual(response.context['wise_balance'],
-                         [('EUR', Decimal('926814.02')), ('USD', Decimal('1500.5'))])
+                         [('EUR', Decimal('926814.02'), 'EUR balance'), ('USD', Decimal('1500.5'), 'USD balance')])
         self.assertContains(response, 'Wise balance')
+        self.assertContains(response, '€926,814.02')
+        self.assertContains(response, '$1,500.50')
 
     def test_a_wise_outage_does_not_break_the_dashboard(self):
         from unittest import mock

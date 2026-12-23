@@ -641,7 +641,7 @@ def _event_money():
 
 def _wise_balance():
     """
-    The Wise account's balances as (currency, amount), source currency first,
+    The Wise account's balances as (currency, amount, name), source currency first,
     or None when Wise cannot be reached. Kept for a minute, so a busy
     dashboard does not ask Wise on every load.
     """
@@ -658,7 +658,8 @@ def _wise_balance():
         return None
     source = settings.WISE_SOURCE_CURRENCY
     result = sorted(
-        ((b['amount']['currency'], Decimal(str(b['amount']['value']))) for b in balances if b['amount']['value']),
+        ((b['amount']['currency'], Decimal(str(b['amount']['value'])), b.get('name') or f"{b['amount']['currency']} balance")
+         for b in balances if b['amount']['value']),
         key=lambda row: (row[0] != source, row[0]),
     )
     caches['default'].set('wise-balance', result, 60)
@@ -688,7 +689,7 @@ def _shortfalls(event_money, balance):
                 needed[currency] = needed.get(currency, 0) + amount
     # Wise can hold more than one balance in a currency, so count them all.
     held = {}
-    for currency, amount in balance:
+    for currency, amount, *_ in balance:
         held[currency] = held.get(currency, 0) + amount
     return [
         (currency, amount, held.get(currency, Decimal('0')), amount - held.get(currency, Decimal('0')))
