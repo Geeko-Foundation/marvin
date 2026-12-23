@@ -1,5 +1,5 @@
 {% load tsp_tags %}
-<h2 class="text-2xl font-bold mb-6">Finance</h2>
+<h1 class="text-3xl font-bold mb-6">Finance</h1>
 
 <div id="finance-stats" hx-get="{{ request.get_full_path }}" hx-trigger="every 15s [quiet(this)]" hx-select="#finance-stats" hx-swap="outerHTML">
 <div class="stats stats-vertical lg:stats-horizontal shadow w-full mb-6 bg-base-100">
