@@ -6,7 +6,7 @@
 {% block content %}
 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
   <div>
-    <h1 class="text-2xl font-bold">Events</h1>
+    <h1 class="text-3xl font-bold">Events</h1>
     <p class="text-sm opacity-60">Conferences and events accepting travel support requests</p>
   </div>
   <a href="{% url 'event_create' %}" class="btn btn-primary btn-sm">{% if profile.is_tsp %}New Event{% else %}Propose Event{% endif %}</a>

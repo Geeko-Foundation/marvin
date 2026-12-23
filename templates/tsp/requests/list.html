@@ -5,7 +5,7 @@
 
 {% block content %}
 <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-  <h1 class="text-2xl font-bold">{% if sees_others %}Travel requests{% else %}My requests{% endif %}</h1>
+  <h1 class="text-3xl font-bold">{% if sees_others %}Travel requests{% else %}My requests{% endif %}</h1>
   {% if profile.is_requester or profile.is_tsp %}<a href="{% url 'request_create' %}" class="btn btn-primary btn-sm">New Request</a>{% endif %}
 </div>
 

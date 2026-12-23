@@ -5,7 +5,7 @@
 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
   <div>
     <p class="text-sm opacity-60"><a href="{% url 'event_list' %}" class="link">Events</a> › {{ event.name }}</p>
-    <h1 class="text-2xl font-bold">Accommodation</h1>
+    <h1 class="text-3xl font-bold">Accommodation</h1>
     <p class="text-sm opacity-60">{{ event.start_date|date_range:event.end_date }} · {{ traveller_count }} traveller{{ traveller_count|pluralize }} going</p>
   </div>
   <div class="flex gap-2">

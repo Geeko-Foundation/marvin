@@ -5,7 +5,7 @@
 {% block content %}
 <div class="card bg-base-100 shadow-sm max-w-md mx-auto">
   <div class="card-body gap-3">
-    <h1 class="card-title text-2xl">Enter your code</h1>
+    <h1 class="card-title text-3xl">Enter your code</h1>
     <p class="text-sm opacity-70">Open your authenticator app and enter the six-digit code for {{ app_name }}. Lost your phone? Use one of your backup codes instead.</p>
     <form method="post" class="grid gap-2 mt-1">
       {% csrf_token %}

@@ -3,7 +3,7 @@
 {% block title %}{% if event %}Edit Event{% else %}New Event{% endif %}{% endblock %}
 
 {% block content %}
-<h1 class="text-2xl font-bold mb-6">{% if event %}Edit {{ event.name }}{% elif profile.is_tsp %}Create Event{% else %}Propose an Event{% endif %}</h1>
+<h1 class="text-3xl font-bold mb-6">{% if event %}Edit {{ event.name }}{% elif profile.is_tsp %}Create Event{% else %}Propose an Event{% endif %}</h1>
 
 
 <form method="post" class="max-w-xl">

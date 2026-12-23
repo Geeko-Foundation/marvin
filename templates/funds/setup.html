@@ -6,7 +6,7 @@
 {% block content %}
 {% funds_setup_warnings %}
 <div class="breadcrumbs text-sm mb-2"><ul><li><a href="{% url 'funds:overview' %}">Funding</a></li><li><a href="{% url 'funds:setup_pick' %}">Set up event funding</a></li><li>{{ item.owner }}</li></ul></div>
-<h1 class="text-2xl font-bold mb-1">{{ item.owner }}</h1>
+<h1 class="text-3xl font-bold mb-1">{{ item.owner }}</h1>
 <p class="text-sm opacity-60 mb-6">{{ item.currency }}{% if item.end %} · ends {{ item.end|date:"j M Y" }}{% endif %}{% if item.budget %} · budget {{ item.budget|floatformat:"2g" }} {{ item.currency }}{% endif %}</p>
 
 {% if not provider %}
