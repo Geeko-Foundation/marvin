@@ -3,6 +3,7 @@
 import django_tables2 as tables
 from django.contrib.auth.models import User
 from django.urls import reverse
+from django.utils.formats import date_format
 from django.utils.html import format_html, mark_safe
 
 from tsp.models import Event
@@ -89,3 +90,39 @@ class UserTable(tables.Table):
         if record.is_staff:
             return mark_safe('<span class="badge badge-secondary badge-sm">Staff</span>')
         return '-'
+
+
+class RequestTable(tables.Table):
+    """The request list. ``reason`` and ``user`` are dropped for a person's own requests."""
+
+    reference = tables.Column(empty_values=(), order_by=('request_type', 'number'), verbose_name='Request')
+    user = tables.Column(order_by=('user__first_name', 'user__last_name'), verbose_name='Requester')
+    event = tables.Column(order_by=('event__name',))
+    state = tables.Column(verbose_name='Status')
+    updated_at = tables.Column(verbose_name='Updated')
+    reason = tables.Column(verbose_name='Your role')
+
+    class Meta:
+        attrs = {'class': 'table table-zebra w-full'}
+        sequence = ('reference', 'user', 'event', 'state', 'reason', 'updated_at')
+        order_by = '-updated_at'
+        empty_text = 'Nothing here.'
+
+    def render_reference(self, record):
+        return format_html('<a href="{}" class="link link-primary font-medium">{}</a>',
+                           reverse('request_detail', args=[record.pk]), record.reference)
+
+    def render_user(self, record):
+        return record.user.get_full_name() or record.user.email
+
+    def render_state(self, record):
+        from tsp.templatetags.tsp_tags import state_badge
+        return format_html('<span class="badge {} badge-sm whitespace-nowrap">{}</span>',
+                           state_badge(record.state), record.get_state_display())
+
+    def render_updated_at(self, value):
+        return format_html('<time datetime="{}">{}</time>', value.isoformat(), date_format(value, 'j M Y'))
+
+    def render_reason(self, value):
+        from tsp.services.request_access import REASON_LABELS
+        return format_html('<span class="badge badge-outline badge-sm">{}</span>', REASON_LABELS[value])

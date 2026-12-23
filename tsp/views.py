@@ -83,13 +83,13 @@ from tsp.models import (
     request_owing_money,
 )
 from tsp.payables import TravelRequestPayableAdapter
-from tsp.services import exchange_rates
+from tsp.services import exchange_rates, request_access
 from tsp.services.state_machine import (
     StateTransitionError,
     create_request_with_history,
     transition_request,
 )
-from tsp.tables import EventTable, UserTable
+from tsp.tables import EventTable, RequestTable, UserTable
 
 
 def _is_safe_redirect(request, url):
@@ -528,11 +528,7 @@ def request_list(request):
     events', and everyone sees their own.
     """
     profile = get_profile(request.user)
-    visible = TravelRequest.objects.select_related('user', 'event')
-    organises = Event.organised_by(request.user)
-    sees_others = profile.is_tsp or profile.is_finance or organises.exists()
-    if not (profile.is_tsp or profile.is_finance):
-        visible = visible.filter(Q(user=request.user) | Q(event__in=organises))
+    visible = request_access.visible_requests(request.user, profile)
     closed = request.GET.get('tab') == 'closed'
     status = request.GET.get('status', '')
     shown = visible.filter(state__in=CLOSED_STATES) if closed else visible.exclude(state__in=CLOSED_STATES)
@@ -540,9 +536,14 @@ def request_list(request):
         shown = shown.filter(state=status)
     tab_states = [(value, label) for value, label in RequestState.choices
                   if (value in CLOSED_STATES) == closed]
+    mine = RequestTable(shown.filter(reason=request_access.OWN), prefix='mine-', exclude=('user', 'reason'))
+    others = RequestTable(shown.exclude(reason=request_access.OWN), prefix='others-')
+    for table in (mine, others):
+        RequestConfig(request, paginate={'per_page': 25}).configure(table)
     return render(request, 'tsp/requests/list.html', {
-        'requests': _paginate(request, shown.order_by('-updated_at'), 25),
-        'sees_others': sees_others,
+        'mine': mine,
+        'others': others,
+        'sees_others': request_access.sees_others(request.user, profile),
         'closed': closed,
         'status': status,
         'tab_states': tab_states,
@@ -2078,11 +2079,7 @@ def search(request):
         query = (form.cleaned_data.get('q') or '').strip()
 
     if query:
-        # The committee and finance work across every request; anyone else
-        # only ever finds their own.
-        visible = TravelRequest.objects.select_related('event', 'user')
-        if not (profile.is_tsp or profile.is_finance):
-            visible = visible.filter(user=request.user)
+        visible = request_access.visible_requests(request.user, profile)
         # A reference such as TSR-001000 names one request, so go straight to it.
         number = re.fullmatch(r'(?:([a-z]{3})\s*-?\s*)?#?\s*(\d+)', query, re.IGNORECASE)
         if number:
