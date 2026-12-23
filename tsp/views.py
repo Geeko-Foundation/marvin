@@ -73,7 +73,9 @@ from tsp.forms import (
     account_username,
     TravelRequestForm,
 )
+from chat.thumbnails import Refused, from_upload, jpeg_response
 from tsp.models import (
+    EventPicture,
     SETTLED_PAYMENT_STATUSES,
     Document,
     Event,
@@ -866,6 +868,37 @@ def event_create(request):
         form = form_class()
 
     return render(request, 'tsp/events/form.html', {'form': form, 'profile': profile})
+
+
+@login_required
+@require_POST
+def event_picture_update(request, pk):
+    """Set or remove the picture on an event's card: the committee or the event's organisers."""
+    event = get_object_or_404(Event, pk=pk)
+    if not (get_profile(request.user).is_tsp or event.is_organised_by(request.user)):
+        raise PermissionDenied
+    if 'remove' in request.POST:
+        EventPicture.objects.filter(event=event).delete()
+        event.picture_at = None
+        message = 'Picture removed.'
+    else:
+        try:
+            data = from_upload(request.FILES.get('picture'), EventPicture.SIZE)
+        except Refused as exc:
+            messages.error(request, str(exc))
+            return redirect('event_edit', pk=pk)
+        EventPicture.objects.update_or_create(event=event, defaults={'data': data})
+        event.picture_at = timezone.now()
+        message = 'Picture updated.'
+    event.save(update_fields=['picture_at'])
+    messages.success(request, message)
+    return redirect('event_edit', pk=pk)
+
+
+@login_required
+def event_picture(request, pk):
+    """Events and their cards are shown to everyone signed in, so their pictures are too."""
+    return jpeg_response(get_object_or_404(EventPicture, event_id=pk).data)
 
 
 @login_required

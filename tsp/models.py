@@ -93,6 +93,8 @@ class Event(AuditModel):
     """Conference or event that requestors may apply for travel support."""
 
     name = models.CharField(max_length=200)
+    # When the picture in EventPicture was last set; empty means no picture. Also busts browser caches.
+    picture_at = models.DateTimeField(null=True, blank=True, editable=False)
     location = models.CharField(max_length=200)
     # Two-letter country code (ISO 3166), used to name the event's money account. EU when left out.
     country = models.CharField(
@@ -780,3 +782,13 @@ class Document(AuditModel):
 
     def __str__(self):
         return f'{self.get_kind_display()}: {self.original_name}'
+
+
+class EventPicture(models.Model):
+    """The picture on an event's card: a JPEG made from what was uploaded, never the upload itself."""
+
+    SIZE = (720, 270)
+
+    event = models.OneToOneField(Event, on_delete=models.CASCADE, related_name='picture')
+    data = models.BinaryField()
+    updated_at = models.DateTimeField(auto_now=True)

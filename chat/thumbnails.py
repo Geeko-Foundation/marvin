@@ -183,7 +183,7 @@ def find_preview_image(html: str, base_url: str):
     return None
 
 
-def shrink(data: bytes) -> bytes:
+def shrink(data: bytes, size=(WIDTH, HEIGHT)) -> bytes:
     """Centre-crop to the thumbnail shape and re-encode, so only a clean image is kept."""
     Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
     try:
@@ -193,7 +193,7 @@ def shrink(data: bytes) -> bytes:
         if image.width * image.height > MAX_IMAGE_PIXELS:
             raise Refused('The picture is too large.')
         if image.format == 'JPEG':
-            image.draft('RGB', (WIDTH * 2, HEIGHT * 2))    # decode smaller: far less memory
+            image.draft('RGB', (size[0] * 2, size[1] * 2))    # decode smaller: far less memory
         image.load()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
         raise Refused('Not a usable picture.') from exc
@@ -206,10 +206,28 @@ def shrink(data: bytes) -> bytes:
         image = flat
     else:
         image = image.convert('RGB')
-    image = ImageOps.fit(image, (WIDTH, HEIGHT), Image.LANCZOS)
+    image = ImageOps.fit(image, size, Image.LANCZOS)
     out = io.BytesIO()
     image.save(out, 'JPEG', quality=80, optimize=True)   # no EXIF or other metadata is carried over
     return out.getvalue()
+
+
+def from_upload(upload, size) -> bytes:
+    """A picture someone uploaded, made into a clean JPEG of this size. Refused with a reason otherwise."""
+    if upload is None:
+        raise Refused('Choose a picture first.')
+    if upload.size > MAX_IMAGE_BYTES:
+        raise Refused('The picture is larger than 3 MB.')
+    return shrink(upload.read(), size)
+
+
+def jpeg_response(data: bytes):
+    from django.http import HttpResponse
+
+    response = HttpResponse(bytes(data), content_type='image/jpeg')
+    response['Cache-Control'] = 'private, max-age=86400'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 
 def make_thumbnail(url: str):

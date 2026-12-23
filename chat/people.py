@@ -1,4 +1,6 @@
-"""How a person looks in the chat: their first name and an initial for the avatar."""
+"""How a person looks in the chat: their first name, and their picture or an initial for the avatar."""
+
+from django.urls import reverse
 
 MARVIN = {'name': 'Marvin', 'initial': 'M', 'user_id': None}
 
@@ -10,4 +12,7 @@ def display_name(user) -> str:
 
 def person(user) -> dict:
     name = display_name(user)
-    return {'name': name, 'initial': name[:1].upper(), 'user_id': user.pk}
+    profile = getattr(user, 'profile', None)
+    at = getattr(profile, 'avatar_at', None)
+    picture = f"{reverse('avatar', args=[user.pk])}?v={int(at.timestamp())}" if at else None
+    return {'name': name, 'initial': name[:1].upper(), 'user_id': user.pk, 'avatar': picture}

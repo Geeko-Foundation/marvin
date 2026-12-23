@@ -102,6 +102,9 @@
 
   <button type="submit" class="btn btn-primary">Save Profile</button>
 </form>
+{% url 'avatar_update' as action %}{% if profile.avatar_at %}{% url 'avatar' user.pk as pic %}{% endif %}
+{% include "partials/picture_form.html" with label="Your picture" hint="Shown next to your name in chat and in the menu, cropped to a square." preview_class="w-24 h-24 rounded-full object-cover" current=pic %}
+
 
 {# Outside the profile form, so subscribing does not also submit it. #}
 <div id="alerts" class="card bg-base-100 shadow-sm mt-6 max-w-2xl">
