@@ -19,6 +19,7 @@
 8. [Route Reference](#8-route-reference)
 9. [Authentication & Authorization](#9-authentication--authorization)
 10. [Payment Integration - Wise](#10-payment-integration---wise)
+    - [10A. Event Funding - the `funds` app](#10a-event-funding---the-funds-app)
 11. [Notifications](#11-notifications)
 12. [Document Management](#12-document-management)
 13. [Reporting, Search & Audit](#13-reporting-search--audit)
@@ -212,6 +213,17 @@ payments/                    # Pluggable payments
 ├── webhooks.py              # Wise webhook signature check
 ├── gateways/                # wise_api.py, wise.py, manual.py, wise_logging.py
 ├── management/commands/     # verify_wise_recipient
+funds/                       # Money held per event. Provider-neutral; never imports tsp or Wise
+├── models.py                # FundAccount, LedgerEntry (append-only), InboundAssignment, PoolWaiting, BalanceEvent, ReconciliationRun/Line
+├── base.py                  # FundsProvider: the plug-in interface for banks
+├── registry.py              # Loads providers from FUNDS_PROVIDERS
+├── lifecycle.py             # Open, fund, return excess, close and sweep back
+├── budget.py                # An event account against the event's budget
+├── pool.py, matching.py, ingest.py, sweep.py   # Inbound donations
+├── reconcile.py             # Ledger against provider, disagreements and corrections
+├── alerts.py                # Tell finance and the committee when money needs a person
+├── providers/manual.py      # A provider with no bank behind it
+├── management/commands/     # funds_event, funds_main, funds_pool, funds_sweep, funds_reconcile, funds_sync
 css_build/                   # Tailwind/DaisyUI build (npm), pinned htmx and paper-css
 templates/ static/           # Templates, compiled CSS, JS, images
 .github/workflows/tests.yml  # CI
@@ -304,6 +316,14 @@ Category, description, and three amounts each with a currency: `estimated`, `app
 
 Linked to any payable through a GenericForeignKey. Fields: `gateway_id` (`wise-api`, `wise-csv`, `manual`), `amount`, `currency`, `recipient_name`, `recipient_email`, `reference`, `external_id` (Wise transfer ID), `status`, `purpose` (`advance` or a regular payment), `metadata`, `processed_by`. Payment history is protected from the admin and event deletes.
 
+#### `funds` models
+
+- `FundAccount`: one place money is held. Kinds: `event`, `pool`, `shared_intake`, `suspense`, `main`. Holds the provider and its id there, the currency, and the donor payment details. The owning event is attached through a generic link, so `funds` does not know what an event is.
+- `LedgerEntry`: the append-only ledger. Never edited or deleted; a correction is a new entry that reverses an earlier one. Statuses: `held`, `matched`, `swept`, `paid`, `moved`, `returned`, `reversed`, `disagreement`, `corrected`. A movement between two accounts is two entries sharing a `movement_id`, which is also the idempotency key sent to the provider.
+- `InboundAssignment`, `PoolWaiting`: which pool account carries which event's donations, and for how long; and the queue for a free account.
+- `BalanceEvent`: a provider's notice that an account was credited or debited, and whether a ledger entry explains it.
+- `ReconciliationRun`, `ReconciliationLine`: each check of the ledger against the provider.
+
 #### `payments.WiseLogEntry` and `profile.AuditLogEntry`
 
 - `WiseLogEntry` keeps every Wise request and webhook delivery with timing, status and signature result.
@@ -393,6 +413,8 @@ One page at `/` with a section for each group the user belongs to:
 | Organiser | Requests for the events they organise |
 | Finance | Payment queue, the Wise balance and where it falls short of what upcoming events still need, recent payments |
 
+The Finance section lists each Wise balance on its own line, with the account name and the total in its currency symbol. Wise gives standard balances no name, so the name falls back to "EUR balance" and so on. The card links to Wise, with an external-link icon and an "Opens in a new window" hint.
+
 Lists are paginated. Sections refresh through htmx while nobody is typing in them, and status changes are announced to screen readers.
 
 ### 7.3 Request Creation & Editing
@@ -438,16 +460,33 @@ Lists are paginated. Sections refresh through htmx while nobody is typing in the
 
 ### 7.9 Search
 
-`/search/` finds requests and events; staff may also search users.
+`/search/` finds events and the requests the user may see (see 7.11); staff may also search users.
 
 ### 7.10 UI, Theming & Accessibility
 
 - DaisyUI layout with a left navigation, skip link, account menu and light/dark toggle
+- The left navigation shows everyone Dashboard, Events, Requests, New Request and Profile. Committee and finance members also get a labelled "Back office" divider above Payments, Funding, Reports and the audit log. Superusers get an Admin link at the bottom. Search lives in the top bar only (press `/`)
+- Every page heading (`<h1>`) is `text-3xl`; the login page, print form and dialog titles are deliberate exceptions
 - Branding from the environment (`BRAND_APP_NAME`, `BRAND_ORG_NAME`, `BRAND_TAGLINE`, `BRAND_STRAPLINE`, `BRAND_POLICY_URL`, `BRAND_THEME_LIGHT`, `BRAND_THEME_DARK`)
 - Destructive actions confirm in a modal dialog; forms show errors linked to their fields
 - Login page uses a full-screen background photo (`static/img/waiting.webp`)
 
-### 7.11 Printable Reimbursement Form
+### 7.11 Who sees which requests
+
+One function, `tsp.services.request_access.visible_requests(user, profile)`, decides it. The request list, the request page and search all use it, so they cannot disagree. Each request it returns carries a **reason**:
+
+| Reason | Who | What they see |
+|---|---|---|
+| Mine | Everyone | Their own requests |
+| Committee | `TSP Committee` | Every request, drafts included |
+| Finance | `Finance` | Every request, drafts included |
+| Organiser | Named on an event | That event's submitted requests, never drafts |
+
+When several apply the strongest is given: mine, then committee, then finance, then organiser. Group rights are global: they apply to every event. Only the organiser role is per event.
+
+The request list (`/requests/`) keeps its Open and Closed tabs and status filter. A requester gets one "My requests" table. Anyone who can see other people's requests gets two sortable tables, "My requests" and "Requests", and the second has a "Your role" column with the reason. Each table sorts and pages on its own.
+
+### 7.12 Printable Reimbursement Form
 
 `/requests/<id>/form/` renders the agreement with approved expenses for printing and signing.
 
@@ -477,6 +516,7 @@ Lists are paginated. Sections refresh through htmx while nobody is typing in the
 | `/events/`, `/events/new/` | Signed in | List; create (committee) or propose (others) |
 | `/events/<id>/edit/`, `/events/<id>/delete/` | Committee, finance for budget | Edit, delete |
 | `/search/` | Signed in | Search |
+| `/requests/` | Signed in | Request list: "My requests" and, where allowed, "Requests" with the reason column (7.11) |
 | `/requests/new/` | Requester, committee | Create |
 | `/requests/check-account/` | Requester, committee | Wise recipient check |
 | `/requests/batch/` | Committee, organisers | Batch approve/reject |
@@ -526,6 +566,23 @@ Lists are paginated. Sections refresh through htmx while nobody is typing in the
 | `/webpush/service-worker.js` | Service worker |
 | `/admin/` | Django admin |
 
+### 8.6 Funding Routes (`/funds/`)
+
+| Path | Who | Description |
+|---|---|---|
+| `/funds/` | Committee, finance | Overview of every account |
+| `/funds/accounts/<id>/` | Committee, finance | One account: ledger, budget, actions |
+| `/funds/for/<app>/<model>/<id>/` | Committee, finance | The funding of one event |
+| `/funds/setup/`, `/funds/setup/<app>/<model>/<id>/` | Finance | Pick an event; the setup wizard |
+| `/funds/main-accounts/` | Committee, finance | The provider's main balances |
+| `/funds/main-accounts/set/` | Finance | Set a balance as the main account |
+| `/funds/suspense/` | Committee, finance | Held payments waiting for a person |
+| `/funds/pool/` | Committee, finance | Funding pools and the waiting list |
+| `/funds/pool/new/` | Finance | Create an inbound funding pool |
+| `/funds/reconciliation/` | Committee, finance | Runs, differences and what the provider has reported |
+| `/funds/reconciliation/run/`, `.../lines/<id>/correct/` | Finance | Check now; correct the ledger |
+| `/funds/for/.../open/`, `/funds/accounts/<id>/fund/`, `close/`, `return-excess/` | Finance | Open, fund, close, return excess |
+
 ---
 
 ## 9. Authentication & Authorization
@@ -534,15 +591,17 @@ Lists are paginated. Sections refresh through htmx while nobody is typing in the
 
 1. **Django Groups** (`profile/groups.py`) and custom permissions on `UserProfile`
 2. **Event organisers** (`Event.organizers`, time-limited)
-3. **View decorators**: `login_required`, `group_required(...)`, `staff_or_owner`
-4. **Payment permission callback**: `PAYMENTS_PERMISSION_CHECK = 'profile.permissions.finance_can_process_payments'`
-5. **Two-step middleware** holds users who need it at the code prompt
-6. **Rate limits** on sign-in, sign-up and bank detail changes
+3. **Request visibility** (`tsp.services.request_access`): the single rule behind the request list, request page (`staff_or_owner`) and search, see 7.11
+4. **View decorators**: `login_required`, `group_required(...)`, `staff_or_owner`
+5. **Payment permission callback**: `PAYMENTS_PERMISSION_CHECK = 'profile.permissions.finance_can_process_payments'`
+6. **Two-step middleware** holds users who need it at the code prompt
+7. **Rate limits** on sign-in, sign-up and bank detail changes
 
 ### 9.2 Authorization Matrix
 
 | Action | Requester | Organiser | Committee | Finance |
 |---|---|---|---|---|
+| See requests | own | own, and submitted ones of their events | all | all |
 | Create request | ✓ | | ✓ | |
 | Edit own request | ✓ | | | |
 | Approve/reject | | ✓ (own events, within budget) | ✓ | |
@@ -553,6 +612,8 @@ Lists are paginated. Sections refresh through htmx while nobody is typing in the
 | Create/edit events | propose | | ✓ | budget only |
 | Process payments, settle | | | | ✓ (never their own) |
 | Reports, audit log | | | ✓ | ✓ |
+| See the Funding screens | | | ✓ | ✓ |
+| Set up, fund and close event accounts, correct the ledger | | | | ✓ |
 | Two-step sign-in | optional | required | required | required |
 
 ---
@@ -623,6 +684,50 @@ Changing an existing payout account requires the current password, is rate limit
 
 ---
 
+## 10A. Event Funding - the `funds` app
+
+Wise or any other bank holds the foundation's money. `funds` keeps Marvin's own record of how much of it belongs to each event, so finance can see, per event, what was put in, what came in as donations, what was spent and what is left. It is separate from the payment of individual requests (section 10) and follows the same rule: no bank-specific code outside the provider's own module. Wise-only behaviour is in `payments/gateways/wise_funds.py`.
+
+### 10A.1 What it does
+
+| Job | How |
+|---|---|
+| **Give each event its own account** | A setup wizard (finance) picks the main account, opens the event's account at the provider and funds it from the main balance. The account is named like `DE-EUR:opensuse-conference` (country, currency, event name when it was opened) and the name does not follow later renames |
+| **Fund and close** | Finance moves money between the main account and the event's account. Closing an event's account sweeps what is left back to the main account, and is refused while the event still has open payments (`FUNDS_CLOSE_CHECKS`) |
+| **Compare with the budget** | Where the event has a budget, its account page shows funded money, other money (donations) and what is still to cover. Funding past the budget warns and needs a tick. An excess caused by funding can be returned in one step; an excess from donations is only shown |
+| **Take donations** | Reusable *funding pool* accounts carry donations for one event at a time. Donors write the event's reference (`EVT0042-7`, the event code and a check digit, so a mistyped one is rejected). Pool accounts exist for USD, GBP and EUR only, up to 10 per currency, and are created only when none is free |
+| **Match, never guess** | A payment is attributed to an event only when the account, the dates and the reference all agree. Anything else is held in *Suspense* for a person to decide |
+| **Sweep** | Matched donations move from the pool account into the event's account, converted if the currencies differ. Each credit is one movement keyed on the credit itself, so a retry or a repeated webhook cannot move it twice. A failed sweep leaves the money where it is and raises an alert |
+| **Reconcile** | A weekly check, and one when the provider reports a balance change, compares the ledger with the provider's balance for each account. See 10A.3 |
+
+After an assignment ends a pool account *quarantines* for 45 days (`FUNDS_WINDOW_DAYS`), so a late payment cannot be mistaken for the next event's. When every slot is taken the request is queued, finance and the committee are alerted, and the queue is served oldest first.
+
+### 10A.2 Principles
+
+- **Append-only.** Ledger rows are never changed or removed. The code refuses it (`AppendOnlyError`).
+- **Safe to repeat.** Every movement carries an idempotency key; every command can be run again.
+- **Pluggable.** A bank is a `FundsProvider` (`funds/base.py`) loaded from `FUNDS_PROVIDERS`. Callers ask a provider what it can do before using it. A `ManualProvider` exists for accounts with no bank behind them.
+- **Host-independent.** `funds` never imports `tsp`. Where it needs something only the host knows, it calls a function named in settings: `FUNDS_EVENTS`, `FUNDS_INBOUND_EVENTS`, `FUNDS_EVENT_BUDGET`, `FUNDS_CLOSE_CHECKS`, `FUNDS_ACCOUNT_NAME`.
+- **People decide.** Nothing ambiguous is resolved automatically. It is held, shown and alerted.
+
+### 10A.3 Reconciliation
+
+- A check reads the provider's balance for every account it holds for us except the main one (the main balance is never checked, where only part of the movement is Marvin's) and compares it with the ledger sum. The account is locked while it reads, so a movement Marvin is making is not mistaken for a difference.
+- A difference is **never corrected silently**. It writes a *disagreement* entry (carrying no money), alerts finance and the committee, and stays open until a person *corrects* it. The correction is a new entry that moves the ledger to the provider's figure, with the reason given.
+- If the ledger catches up on its own, the next check closes the disagreement with a zero correction that says so.
+- A later check that finds the same difference writes no new entry and sends no second alert. That check's line is still correctable: the correction closes the one open disagreement, whichever run it is made from.
+- A credit or debit the provider reports that no ledger entry explains (for example money moved in the provider's own app) is shown as "Not made by Marvin" and alerts finance and the committee.
+
+### 10A.4 Screens, access and commands
+
+The **Funding** entry in the left navigation opens tabs for Overview, Suspense, Main accounts, Funding Pools and Reconciliation. The screens are open to the committee and finance. Only finance can change anything (set up, fund, close, return excess, create pools, run or correct a reconciliation).
+
+Commands (all safe to repeat): `funds_event open|fund|close`, `funds_main <provider> [--use ID]`, `funds_pool assign|process`, `funds_sweep [--dry-run]`, `funds_reconcile [--if-due]`, `funds_sync` (a manual statement file). `marvin-housekeeping.service` runs `funds_reconcile --if-due` and `funds_pool process` hourly.
+
+Settings: `FUNDS_PROVIDERS`, `FUNDS_INBOUND_ENABLED`, `FUNDS_SWEEP_RUN_LIMIT` (cap per currency per sweep run, for the first live runs), `FUNDS_INBOUND_CURRENCIES`, `FUNDS_POOL_SLOTS`, `FUNDS_WINDOW_DAYS`, `FUNDS_RECONCILE_DAYS`, `FUNDS_SUSPENSE_WARN_DAYS`.
+
+---
+
 ## 11. Notifications
 
 ### 11.1 Channels
@@ -668,7 +773,7 @@ Each kind below can be muted per user. Anything not listed, such as a payment co
 ## 13. Reporting, Search & Audit
 
 - **Reports** (`/reports/`, committee and finance): filter by event dates, status and text; summary totals; CSV export
-- **Search** (`/search/`): requests and events for everyone, users for staff
+- **Search** (`/search/`): events for everyone, requests each person may see (7.11), users for staff
 - **Audit log** (`/audit-log/`, committee and finance): every recorded action, newest first, never edited
 - **Wise log**: every Wise call and webhook in `WiseLogEntry`, plus `logs/wise.log` and the console
 
@@ -690,6 +795,7 @@ Each kind below can be muted per user. Anything not listed, such as a payment co
 | No SSO | Email and password with two-step sign-in |
 | Wise funding | Personal-token accounts cannot fund through the API; finance approves payments in Wise |
 | Push needs HTTPS | Browsers require a secure context |
+| Funding calls unproven against Wise | Account details for an event account, converting between balances with a personal token, and statements are not yet proven. Run `funds_sweep --dry-run` and a small supervised transfer first (`todo/event-funds-and-inbound-payments.md`) |
 | Claim reminders need a scheduler | The command does not schedule itself |
 
 ### 14.3 Operations
@@ -722,6 +828,9 @@ Each kind below can be muted per user. Anything not listed, such as a payment co
 | Configurable branding |
 | Append-only audit log |
 | `USE_WISE` switch to run without Wise |
+| `funds` app: event accounts, append-only ledger, inbound donation pools, sweeps and reconciliation |
+| One rule for who sees which requests, with a reason shown on the request list |
+| Reconciliation: a repeat check with an unchanged difference can be corrected from the newest run |
 
 ### Next
 
