@@ -60,4 +60,14 @@ Maintained by the `todo-docs` skill (`.claude/skills/todo-docs/SKILL.md`).
 | [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T18: Funding screens and the "Funding" left-nav entry | in progress | Read-only screens, menu entry and event-card funds link built; still to do: actions as T6, T7, T10, T11 land |
 | [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T16: Sandbox tests for the unconfirmed items | in progress | Accounts, moves and idempotency confirmed; per-account IBAN, statements and references not working or untested; needs a verified sandbox profile and a webhook URL |
 | [event-funds-and-inbound-payments](event-funds-and-inbound-payments.md) | T17: Docs and CLAUDE.md rules for funds | open | Update CONTRIBUTING.md when the first provider exists |
+| [receipts-and-actuals-form](receipts-and-actuals-form.md) | T1: Decide how the actual cost relates to the receipt totals | open | Expense actual stays what finance pays on; receipt totals are evidence; warn on mismatch, never add currencies |
+| [receipts-and-actuals-form](receipts-and-actuals-form.md) | T2: One form: expense lines with their receipts | open | Formset per receipt with an expense dropdown; keep upload checks; save in one transaction |
+| [receipts-and-actuals-form](receipts-and-actuals-form.md) | T3: Write label_values from the fields, with one set of rules | open | Validate with parse_pairs/parse_total in receipts.py so form and CSV cannot disagree; reject, never repair |
+| [receipts-and-actuals-form](receipts-and-actuals-form.md) | T4: Set Document.expense from the form | open | Dropdown of this request's approved lines, validated server side; optional |
+| [receipts-and-actuals-form](receipts-and-actuals-form.md) | T5: Edit and delete existing receipts | open | Same form shows existing receipts; no backfill, they stay flagged until filled in |
+| [receipts-and-actuals-form](receipts-and-actuals-form.md) | T6: Void the signature on every change that alters the PDF | open | Call agreement.void when the form has_changed(); add void tests |
+| [receipts-and-actuals-form](receipts-and-actuals-form.md) | T7: Decide whether flagged receipts block signing | open | Needs a decision; recommended: block on missing or invalid values, warn on the rest |
+| [receipts-and-actuals-form](receipts-and-actuals-form.md) | T8: Show the receipt problems before the signing step | open | Show Report.lines() under the form and beside the sign button |
+| [receipts-and-actuals-form](receipts-and-actuals-form.md) | T9: Retention and privacy for the new data | open | Clear label_values and receipt_data documents at archive; update privacy.md |
+| [receipts-and-actuals-form](receipts-and-actuals-form.md) | T10: Remove the old paths, update wording, tests and docs | open | Redirect the old URLs; update help, PRD and tests; add form tests |
 <!-- todo-index:end -->

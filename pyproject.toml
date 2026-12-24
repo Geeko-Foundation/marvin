@@ -21,5 +21,6 @@ dependencies = [
     "markdown>=3.6,<4",
     "reportlab>=4.2,<5",
     "pyhanko>=0.25",
+    "pypdf>=5,<7",
 ]
 

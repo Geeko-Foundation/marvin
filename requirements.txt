@@ -15,4 +15,5 @@ qrcode>=7.4,<9
 gunicorn>=22,<24
 markdown>=3.6,<4
 reportlab>=4.2,<5
+pypdf>=5,<7
 pyhanko>=0.25

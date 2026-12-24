@@ -27,6 +27,8 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+from tsp.models import DocumentKind
+from tsp.services import receipts
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 FONT_DIR = Path(__file__).resolve().parent.parent / 'assets' / 'fonts'
@@ -192,15 +194,26 @@ def _draw_footer(canvas, doc, travel_request, signing):
     canvas.restoreState()
 
 
-def render(travel_request, signing: Signing | None = None) -> bytes:
+def _receipts_story(travel_request, st):
+    """The receipts after the agreement: a notes page when something needs saying, then the sheets."""
+    items, report = receipts.load(travel_request)
+    count = receipts.layout(items, report)
+    placements = []
+    story = []
+    if report:
+        story += [PageBreak(), _p('Receipts: notes', st['title'])]
+        story += [_p(line, st['body']) for line in report.lines()]
+    for sheet in receipts.sheets(items, count, placements):
+        story += [PageBreak(), sheet]
+    if report.rows:
+        story += [PageBreak(), receipts.Summary(items, report)]
+    return story, placements, items, report
+
+
+def render_with_report(travel_request, signing: Signing | None = None):
     """
-    The agreement as PDF bytes; with ``signing``, followed by the signature record page.
-
-    Without ``signing`` the same request always gives the same bytes (``invariant``), because the
-    requester signs the hash of the file they were shown.
-
-    shortcut: Noto Sans has no Arabic, Indic or CJK letters, so such names print as empty boxes.
-    Add the matching Noto font and pick it per script when someone needs it.
+    The agreement as PDF bytes, and the receipts ``Report``: what was left out, guessed or shrunk,
+    and ``report.csv``, the same receipts.csv that is attached to the PDF.
     """
     out = io.BytesIO()
     doc = SimpleDocTemplate(out, pagesize=A4, invariant=1, title=f'Agreement {travel_request.reference}',
@@ -208,15 +221,31 @@ def render(travel_request, signing: Signing | None = None) -> bytes:
                             topMargin=20 * mm, bottomMargin=25 * mm)
     st = _styles()
     story = _agreement_story(travel_request, st)
+    extra, placements, items, report = _receipts_story(travel_request, st)
+    story += extra
     if signing:
         story += _record_story(travel_request, signing, st)
-    if signing:
         def footer(canvas, doc):
             _draw_footer(canvas, doc, travel_request, signing)
         doc.build(story, onFirstPage=footer, onLaterPages=footer)
     else:
         doc.build(story)
-    return out.getvalue()
+    # The pages are known now, so receipts.csv can say where each receipt landed.
+    report.csv = receipts.build_csv(receipts.finalise(items, report))
+    return receipts.finish(out.getvalue(), placements, report.csv), report
+
+
+def render(travel_request, signing: Signing | None = None) -> bytes:
+    """
+    The agreement and the receipts as PDF bytes; with ``signing``, followed by the signature record page.
+
+    Without ``signing`` the same request and receipts always give the same bytes (``invariant``),
+    because the requester signs the hash of the file they were shown.
+
+    shortcut: Noto Sans has no Arabic, Indic or CJK letters, so such names print as empty boxes.
+    Add the matching Noto font and pick it per script when someone needs it.
+    """
+    return render_with_report(travel_request, signing)[0]
 
 
 def _signer():
@@ -286,6 +315,9 @@ def void(travel_request, by=None) -> int:
         document.delete()  # the signature record goes with it
         removed += 1
     if removed:
+        for copy in travel_request.documents.filter(kind=DocumentKind.RECEIPT_DATA):
+            copy.file.delete(save=False)
+            copy.delete()
         audit('agreement.voided', user=by, target=f'request {travel_request.pk}',
               detail='The costs changed after signing, so the agreement needs signing again.')
     return removed

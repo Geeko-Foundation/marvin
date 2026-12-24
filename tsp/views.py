@@ -2266,7 +2266,8 @@ def agreement_sign(request, pk):
         messages.info(request, 'You have already signed this agreement.')
         return redirect(detail + '#documents')
 
-    shown = agreement.digest(agreement.render(travel_request))
+    pdf, receipts_report = agreement.render_with_report(travel_request)
+    shown = agreement.digest(pdf)
     has_authenticator = any(devices_for_user(request.user, confirmed=True))
     error = None
     if request.method == 'POST':
@@ -2290,7 +2291,7 @@ def agreement_sign(request, pk):
 
     return render(request, 'tsp/requests/agreement.html', {
         'travel_request': travel_request, 'shown_sha256': shown, 'consent': agreement.consent_text(),
-        'error': error, 'has_authenticator': has_authenticator,
+        'error': error, 'has_authenticator': has_authenticator, 'receipt_notes': receipts_report.lines(),
     }, status=400 if error else 200)
 
 
@@ -2302,13 +2303,25 @@ def _seal_and_file(request, travel_request, content_sha256):
         name=user.get_full_name() or user.username, email=user.email, signed_at=timezone.now(),
         ip_address=_client_address(request), agreement_sha256=content_sha256,
     )
-    final = agreement.seal(agreement.render(travel_request, signing))
+    pdf, report = agreement.render_with_report(travel_request, signing)
+    final = agreement.seal(pdf)
     document = Document(
         request=travel_request, kind=DocumentKind.SIGNED_FORM, original_name=f'{travel_request.reference}-agreement.pdf',
         mimetype='application/pdf', size=len(final), uploaded_by=user,
     )
     document.file.save(document.original_name, ContentFile(final), save=False)
     document.save()
+    if report.csv:
+        # A separate copy of the attached receipts.csv, replacing any from an earlier signing.
+        for old in travel_request.documents.filter(kind=DocumentKind.RECEIPT_DATA):
+            old.file.delete(save=False)
+            old.delete()
+        copy = Document(
+            request=travel_request, kind=DocumentKind.RECEIPT_DATA, original_name=f'{travel_request.reference}-receipts.csv',
+            mimetype='text/csv', size=len(report.csv), uploaded_by=user,
+        )
+        copy.file.save(copy.original_name, ContentFile(report.csv), save=False)
+        copy.save()
     AgreementSignature.objects.create(
         request=travel_request, document=document, user=user, signed_at=signing.signed_at,
         ip_address=signing.ip_address or None, content_sha256=content_sha256,
