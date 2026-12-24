@@ -101,16 +101,16 @@ PROGRESS_STAGES = [
     ('submitted', 'Submitted'),
     ('approved', 'Approved'),
     ('accepted', 'Accepted'),
-    ('submitted_for_payment', 'Receipts in'),
+    ('submitted_for_payment', 'Documents in'),
     ('paid', 'Paid'),
 ]
 
-# Who the request is waiting on, said plainly, for each state.
+# Who the request is waiting on, said plainly, for each state. For an accepted one
+# that depends on what is already in, so request_progress works it out.
 WAITING_ON = {
     'draft': 'Not sent yet. Submit it when it is ready, and the committee will review it.',
     'submitted': 'Waiting for the committee to review it.',
     'approved': 'Waiting for the requester to accept the approved support.',
-    'accepted': 'Waiting for the requester to upload receipts and documents after the trip.',
     'submitted_for_payment': 'Waiting for finance to pay it.',
     'paid': 'Done. The reimbursement has been paid.',
     'rejected': 'Not approved. Nothing more is needed.',
@@ -126,9 +126,17 @@ def request_progress(travel_request, history=()):
     ``history`` is the page's list, already trimmed for what this viewer may read.
     """
     state = travel_request.state
+    needed = []
+    if state == 'accepted':
+        needed = travel_request.missing_document_kinds()
+        if not travel_request.has_all_actual_amounts():
+            needed.insert(0, 'Actual costs')
     reached_at = {entry.to_state: entry for entry in history}
     order = [key for key, _ in PROGRESS_STAGES]
-    if state in order:
+    if state == 'accepted' and not needed:
+        # Everything is in, even though the claim is not submitted yet.
+        reached = order.index('submitted_for_payment')
+    elif state in order:
         reached = order.index(state)
     else:
         # Rejected, cancelled or a draft: show how far it got before stopping.
@@ -147,6 +155,12 @@ def request_progress(travel_request, history=()):
     if state == 'submitted_for_payment' and payment and payment.status not in ('failed', 'cancelled', 'exported'):
         waiting = 'The transfer is on its way. It is marked paid once Wise confirms it.'
     if state == 'accepted':
+        if needed:
+            waiting = f'Still needed from the requester after the trip: {", ".join(needed)}.'
+        elif travel_request.can_claim_now():
+            waiting = 'Everything is in. Waiting for the requester to submit it for payment.'
+        else:
+            waiting = 'Everything is in. It can be submitted for payment once the event starts.'
         waiting += f' Claims close on {travel_request.event.reimbursement_deadline():%d %b %Y}.'.replace(' 0', ' ')
     return {'steps': steps, 'waiting': waiting, 'stopped': stopped, 'history': history,
             'done_count': sum(s['done'] and not s.get('stopped') for s in steps), 'total': len(PROGRESS_STAGES)}

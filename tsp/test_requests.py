@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from profile.groups import GROUP_FINANCE, GROUP_REQUESTER, GROUP_TSP
-from tsp.models import RequestState, TravelRequest
+from tsp.models import DocumentKind, RequestState, TravelRequest
 from tsp.test_advances import make_request
 from tsp.test_request_payments import paid_request
 from tsp.tests import make_event, make_requester, make_user
@@ -152,6 +152,11 @@ class RequestProgressTests(TestCase):
         self.assertContains(page, 'aria-current="step"', count=1)
         self.assertContains(page, 'Waiting for the requester to accept')
 
+    def test_an_accepted_request_names_what_is_missing(self):
+        page = self.page_for(RequestState.ACCEPTED)
+        self.assertContains(page, '3 of 5 stages')
+        self.assertContains(page, 'after the trip: Actual costs, Receipt, Invoice, Signed Form.')
+
     def test_a_rejected_request_stops_where_it_got_to(self):
         page = self.page_for(RequestState.REJECTED, history=[RequestState.SUBMITTED, RequestState.REJECTED])
         self.assertContains(page, 'Not approved')
@@ -184,7 +189,27 @@ class ReimbursementFlowTests(TestCase):
         expense.actual_amount, expense.actual_currency = Decimal('480'), 'EUR'
         expense.save()
         page = self.client.get(reverse('request_detail', args=[travel_request.pk]))
-        self.assertContains(page, 'Review and sign agreement')
+        self.assertContains(page, 'id="upload-documents"')
+        self.assertNotContains(page, 'Review and sign agreement')
+
+    def test_signing_is_the_last_step_below_the_uploads(self):
+        travel_request = make_request(self.owner, RequestState.ACCEPTED, actual='480')
+        url = reverse('request_detail', args=[travel_request.pk])
+        travel_request.documents.create(kind=DocumentKind.RECEIPT, original_name='r.pdf', size=1, uploaded_by=self.owner)
+        page = self.client.get(url)
+        self.assertContains(page, 'once your receipt and invoice are uploaded')
+        self.assertNotContains(page, 'Review and sign agreement')
+        travel_request.documents.create(kind=DocumentKind.INVOICE, original_name='i.pdf', size=1, uploaded_by=self.owner)
+        html = self.client.get(url).content.decode()
+        self.assertGreater(html.index('Review and sign agreement'), html.index('id="upload-documents"'))
+        self.assertIn('after the trip: Signed Form.', html)
+        travel_request.documents.create(kind=DocumentKind.SIGNED_FORM, original_name='s.pdf', size=1, uploaded_by=self.owner)
+        page = self.client.get(url)
+        self.assertNotContains(page, 'Review and sign agreement')
+        self.assertContains(page, '4 of 5 stages')
+        self.assertContains(page, 'once the event starts.')
+        TravelRequest.objects.filter(pk=travel_request.pk).update(early_claim_allowed=True)
+        self.assertContains(self.client.get(url), 'Waiting for the requester to submit it for payment')
 
     def test_the_signed_form_shows_actual_costs(self):
         travel_request = make_request(self.owner, RequestState.ACCEPTED, actual='480')

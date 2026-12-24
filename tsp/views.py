@@ -2038,7 +2038,8 @@ def request_document_upload(request, pk, travel_request, profile):
         doc.size = uploaded.size
         doc.save()
     count = len(forms_to_save)
-    done = '' if travel_request.missing_document_kinds() else ' You can now submit for payment.'
+    ready = travel_request.has_all_required_documents() and travel_request.can_claim_now()
+    done = ' You can now submit for payment.' if ready else ''
     messages.success(request, f'{count} document{"s" if count != 1 else ""} uploaded.{done}')
     return redirect(reverse('request_detail', args=[pk]) + '#documents')
 

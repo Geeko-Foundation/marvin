@@ -55,8 +55,9 @@ class Command(BaseCommand):
                 subject=f'Reminder: {left} day(s) left to claim for {travel_request.event.name}',
                 headline=(
                     f'Claims for {travel_request.event.name} close on '
-                    f'{deadline.day} {deadline:%b %Y}. Please upload your '
-                    f'receipts and enter what the trip actually cost before then, so we can reimburse you.'
+                    f'{deadline.day} {deadline:%b %Y}. Please enter what the trip '
+                    f'actually cost, upload your receipts, sign the agreement and submit the claim before then, '
+                    f'so we can reimburse you.'
                 ),
                 travel_request=travel_request,
             )
