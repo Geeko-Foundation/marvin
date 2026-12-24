@@ -5,6 +5,7 @@ from decimal import Decimal
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from django_otp.oath import totp
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
@@ -68,6 +69,26 @@ class AgreementTests(TestCase):
         self.tr.user.refresh_from_db()
         pdf = agreement.render(self.tr)
         self.assertIn(b'NotoSans', pdf)
+
+    def test_the_signed_by_line_is_drawn_on_every_page(self):
+        from unittest import mock
+
+        from pyhanko.pdf_utils.reader import PdfFileReader
+
+        for i in range(60):  # enough lines to run onto more pages
+            Expense.objects.create(
+                request=self.tr, category='hotel', description=f'Night {i}', estimated_amount=50, estimated_currency='EUR',
+                approved_amount=50, approved_currency='EUR', actual_amount=50, actual_currency='EUR')
+        signing = agreement.Signing('Zoë Ünal', 'a@b.c', timezone.now(), '1.2.3.4', 'x' * 64)
+        with mock.patch.object(agreement, '_draw_footer', wraps=agreement._draw_footer) as footer:
+            pdf = agreement.render(self.tr, signing)
+        pages = int(PdfFileReader(io.BytesIO(pdf)).root['/Pages']['/Count'])
+        self.assertGreater(pages, 2)
+        self.assertEqual(footer.call_count, pages)
+        # The preview they sign is not signed yet, so it carries no such line.
+        with mock.patch.object(agreement, '_draw_footer') as none:
+            agreement.render(self.tr)
+        self.assertEqual(none.call_count, 0)
 
     def test_the_signed_pdf_embeds_that_font(self):
         self.sign()

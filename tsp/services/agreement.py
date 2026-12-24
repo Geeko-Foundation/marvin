@@ -173,6 +173,25 @@ def _record_story(travel_request, signing, st):
     ]
 
 
+def _draw_footer(canvas, doc, travel_request, signing):
+    """On every page of a signed agreement: who signed, in the signature font, and where we are."""
+    canvas.saveState()
+    width, _ = A4
+    y = 11 * mm
+    canvas.setStrokeColor(colors.lightgrey)
+    canvas.line(20 * mm, y + 7 * mm, width - 20 * mm, y + 7 * mm)
+    canvas.setFont(BODY_FONT, 8)
+    canvas.setFillColor(colors.grey)
+    canvas.drawString(20 * mm, y + 1.2 * mm, 'Signed by')
+    canvas.setFillColor(colors.black)
+    canvas.setFont(signature_font(signing.name), SIGNATURE_FONT_SIZE)
+    canvas.drawString(36 * mm, y, signing.name)
+    canvas.setFont(BODY_FONT, 8)
+    canvas.setFillColor(colors.grey)
+    canvas.drawRightString(width - 20 * mm, y + 1.2 * mm, f'{travel_request.reference} · page {canvas.getPageNumber()}')
+    canvas.restoreState()
+
+
 def render(travel_request, signing: Signing | None = None) -> bytes:
     """
     The agreement as PDF bytes; with ``signing``, followed by the signature record page.
@@ -186,12 +205,17 @@ def render(travel_request, signing: Signing | None = None) -> bytes:
     out = io.BytesIO()
     doc = SimpleDocTemplate(out, pagesize=A4, invariant=1, title=f'Agreement {travel_request.reference}',
                             author=settings.BRAND_ORG_NAME, leftMargin=20 * mm, rightMargin=20 * mm,
-                            topMargin=20 * mm, bottomMargin=20 * mm)
+                            topMargin=20 * mm, bottomMargin=25 * mm)
     st = _styles()
     story = _agreement_story(travel_request, st)
     if signing:
         story += _record_story(travel_request, signing, st)
-    doc.build(story)
+    if signing:
+        def footer(canvas, doc):
+            _draw_footer(canvas, doc, travel_request, signing)
+        doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    else:
+        doc.build(story)
     return out.getvalue()
 
 
