@@ -433,6 +433,42 @@ class HousekeepingTests(LodgingBase):
         self.assertTemplateUsed(response, 'chat/hotel_closed.html')
 
 
+class MessageRetentionTests(LodgingBase):
+    """The privacy policy promises chat is deleted after the event, once payments are done."""
+
+    def setUp(self):
+        super().setUp()
+        self.room = services.open_room(self.event, self.organiser)
+        services.post_system_message(self.room, 'Welcome')
+        self.after = timezone.now().replace(year=self.event.end_date.year, month=self.event.end_date.month,
+                                            day=self.event.end_date.day) + timedelta(days=1)
+
+    def test_messages_stay_while_the_event_is_on(self):
+        services.run_housekeeping(self.after - timedelta(days=2))
+        self.assertTrue(self.room.messages.exists())
+
+    def test_messages_go_after_the_event_and_the_room_stays(self):
+        done = services.run_housekeeping(self.after)
+        self.assertGreater(done['messages_deleted'], 0)
+        self.assertFalse(self.room.messages.exists())
+        self.assertTrue(Room.objects.filter(pk=self.room.pk).exists())
+
+    def test_messages_stay_while_a_payment_is_still_due(self):
+        TravelRequest.objects.filter(user=self.traveller).update(state=RequestState.SUBMITTED_FOR_PAYMENT)
+        services.run_housekeeping(self.after)
+        self.assertTrue(self.room.messages.exists())
+        TravelRequest.objects.filter(user=self.traveller).update(state=RequestState.PAID)
+        services.run_housekeeping(self.after)
+        self.assertFalse(self.room.messages.exists())
+
+    def test_another_events_payment_does_not_hold_these_messages(self):
+        other_event = make_event()
+        TravelRequest.objects.create(
+            user=self.other, event=other_event, description='x', state=RequestState.SUBMITTED_FOR_PAYMENT)
+        services.run_housekeeping(self.after)
+        self.assertFalse(self.room.messages.exists())
+
+
 class ToastTests(LodgingBase):
     def test_django_messages_render_as_toasts(self):
         self.client.force_login(self.organiser)

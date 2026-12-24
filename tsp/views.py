@@ -7,6 +7,7 @@ import time
 from decimal import Decimal, InvalidOperation
 from functools import partial
 
+import markdown
 import requests
 
 from django.conf import settings
@@ -22,9 +23,11 @@ from django.db.models import Count, ProtectedError, Q, Sum, Value
 from django.db.models.functions import Coalesce, NullIf
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
+from django.utils.safestring import mark_safe
 from django.utils.http import url_has_allowed_host_and_scheme, urlsafe_base64_decode
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
@@ -172,6 +175,18 @@ def _client_address(request):
     if forwarded and settings.SECURE_PROXY_SSL_HEADER:
         return forwarded.split(',')[-1].strip()
     return request.META.get('REMOTE_ADDR', '')
+
+
+LEGAL_PAGES = {'terms': 'Terms and conditions', 'privacy': 'Privacy policy'}
+
+
+def legal_page(request, name):
+    """Show one of the legal documents. Public: people read them before they have an account."""
+    if name not in LEGAL_PAGES:
+        raise Http404
+    # The templates are ours and trusted, so the converter's output is marked safe as it is.
+    body = markdown.markdown(render_to_string(f'legal/{name}.md', request=request), extensions=['tables'])
+    return render(request, 'legal/page.html', {'title': LEGAL_PAGES[name], 'body': mark_safe(body)})
 
 
 def login_view(request):

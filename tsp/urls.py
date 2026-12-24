@@ -5,6 +5,8 @@ from tsp import views
 from tsp.forms import NewPasswordForm, PasswordResetRequestForm
 
 urlpatterns = [
+    path('terms/', views.legal_page, {'name': 'terms'}, name='terms'),
+    path('privacy/', views.legal_page, {'name': 'privacy'}, name='privacy'),
     path('login/', views.login_view, name='login'),
     path('logout/', views.logout_view, name='logout'),
     path('password/reset/', auth_views.PasswordResetView.as_view(

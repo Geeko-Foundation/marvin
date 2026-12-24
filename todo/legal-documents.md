@@ -1,6 +1,6 @@
 # TODO: Terms and Privacy Policy
 
-Status: templates drafted, not yet served; chat message deletion not built. Updated 2026-12-06.
+Status: T1 and T2 done (documents served, chat messages deleted); placeholders and retention still open. Updated 2026-12-24.
 
 ## Context
 
@@ -15,15 +15,16 @@ once all payments for it are completed. The code does not do that yet: `chat.Mes
 
 ## Tasks
 
-- [ ] **T1: Delete chat messages after the event once payments are complete.** The legal documents say this
-  happens, so it must.
+- [x] ~~**T1: Delete chat messages after the event once payments are complete.**~~ Done: `delete_finished_messages` in
+  `chat/services.py`, called by `run_housekeeping`. A request still in `submitted_for_payment` holds its event's messages;
+  rooms, members and votes stay (T4). Tests: `MessageRetentionTests`.
   - *Suggestion:* add a step to `run_housekeeping` in `chat/services.py` (the hourly command). For each room whose
     `event.end_date` has passed and whose event has no request in `submitted_for_payment` with an unsettled payment
     (use `SETTLED_PAYMENT_STATUSES` in `tsp/models.py`), delete its `Message` rows. Keep the `Room` row, or delete
     it too after deciding T4. Add a test, and make the admin's read-only message log allow this path.
 
-- [ ] **T2: Serve the documents at `/terms/` and `/privacy/`.** Render each template, convert markdown to HTML, and
-  show it in the base layout, public (no sign-in).
+- [x] ~~**T2: Serve the documents at `/terms/` and `/privacy/`.**~~ Done: `tsp.views.legal_page`, `templates/legal/page.html`,
+  `markdown` added to `pyproject.toml`; linked from the page footer (every page, signed in or out). Tests: `tsp/test_legal.py`.
   - *Suggestion:* add a markdown library to `pyproject.toml`, a small view in `tsp/views` using `render_to_string`
     then the converter, two routes in `tsp/urls.py`, and links in `templates/includes/leftnav.html`, the sign-up
     wizard and the login page. Escape nothing twice: the templates are trusted, so render with the converter only.

@@ -1,0 +1,21 @@
+{% load static %}
+<style>
+  @font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-display: swap;
+    src: url("{% static 'fonts/ibm-plex-mono-latin-400-normal.woff2' %}") format("woff2"); }
+  @font-face { font-family: "IBM Plex Mono"; font-weight: 700; font-display: swap;
+    src: url("{% static 'fonts/ibm-plex-mono-latin-700-normal.woff2' %}") format("woff2"); }
+  .legal { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .legal h1 { font-size: 1.25rem; font-weight: 700; margin-bottom: .5rem; }
+  .legal h2 { font-size: 1.0rem; font-weight: 600; margin: 1.5rem 0 .5rem; }
+  .legal h3 { font-weight: 600; margin: 1rem 0 .25rem; }
+  .legal p, .legal ul, .legal ol { font-size: .75rem; margin: .5rem 0; }
+  .legal ul { list-style: disc; padding-left: 1.5rem; }
+  .legal ol { list-style: decimal; padding-left: 1.5rem; }
+  .legal a { text-decoration: underline; color: var(--color-primary); }
+  .legal table { border-collapse: collapse; margin: .75rem 0; }
+  .legal th, .legal td { border: 1px solid var(--color-base-300); padding: .25rem .5rem; text-align: left; }
+</style>
+<article class="legal bg-base-100 rounded-box shadow p-6 mx-auto" style="max-width:48rem">
+  {{ body }}
+  <p class="mt-6 text-sm"><a href="{% url 'terms' %}">Terms</a> · <a href="{% url 'privacy' %}">Privacy</a>{% if user.is_authenticated %} · <a href="{% url 'dashboard' %}">Back to {{ app_name }}</a>{% else %} · <a href="{% url 'login' %}">Sign in</a>{% endif %}</p>
+</article>

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% comment %}Signed-in pages fill "content"; signed-out ones fill "auth_content". Both show the same document.{% endcomment %}
+{% block content %}{% include "legal/_document.html" %}{% endblock %}
+{% block auth_content %}<div class="p-4 lg:p-6">{% include "legal/_document.html" %}</div>{% endblock %}

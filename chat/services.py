@@ -14,7 +14,7 @@ from channels.layers import get_channel_layer
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.mail import EmailMultiAlternatives
-from django.db import transaction
+from django.db import models, transaction
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
@@ -273,12 +273,25 @@ def schedule_thumbnail(inquiry):
     ).start())
 
 
+def delete_finished_messages(today):
+    """Delete chat messages once the event is over and none of its requests still awaits payment.
+
+    The privacy policy and terms (section 7.3) promise this. Rooms, members and votes stay: T4 in
+    todo/legal-documents.md decides how long those are kept.
+    """
+    unpaid = TravelRequest.objects.filter(
+        event=models.OuterRef('room__event'), state=RequestState.SUBMITTED_FOR_PAYMENT,
+    )
+    messages = Message.objects.filter(room__event__end_date__lt=today).exclude(models.Exists(unpaid))
+    return messages.delete()[0]
+
+
 # --- the clock ------------------------------------------------------------------
 
 def run_housekeeping(now=None):
     """Remind quiet hotels once, give up on them later, and warn as holds run out."""
     now = now or timezone.now()
-    done = {'reminded': 0, 'no_reply': 0, 'warned': 0, 'expired': 0, 'pictures': 0}
+    done = {'reminded': 0, 'no_reply': 0, 'warned': 0, 'expired': 0, 'pictures': 0, 'messages_deleted': 0}
 
     # A safety net for pictures never tried, for instance if the server restarted mid-fetch.
     for inq in LodgingInquiry.objects.filter(thumbnail_checked_at__isnull=True).exclude(hotel_url='')[:10]:
@@ -323,4 +336,5 @@ def run_housekeeping(now=None):
             inq.save(update_fields=['warned_24h'])
             _notice(inq, f'The hold at {inq.hotel_name} ends in under 24 hours.', 'warning')
             done['warned'] += 1
+    done['messages_deleted'] = delete_finished_messages(now.date())
     return done
