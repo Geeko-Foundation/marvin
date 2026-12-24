@@ -122,6 +122,11 @@
         <div class="form-control">
           <label class="label" for="{{ form.event.id_for_label }}"><span class="label-text">Event</span></label>
           {{ form.event }}{{ form.event.errors }}
+          <div aria-live="polite">
+            <div id="already-applied" class="hidden mt-2">
+              <div class="alert alert-warning"><span>You already have a request for this event: <a class="link"></a>. Edit that one, or cancel it before applying again.</span></div>
+            </div>
+          </div>
         </div>
         <div class="form-control">
           <label class="label" for="{{ form.talk_title.id_for_label }}"><span class="label-text">Talk title</span><span class="label-text-alt opacity-60">Optional</span></label>
@@ -198,6 +203,7 @@
 
 {% block extra_js %}
 {{ event_categories|json_script:"event-categories" }}
+{{ applied|json_script:"applied" }}
 {{ payout|json_script:"payout" }}
 <script>
   // Each event offers its own categories, so the choices follow the chosen event.
@@ -212,6 +218,19 @@
     });
   }
   document.querySelector('[name="event"]')?.addEventListener('change', showEventCategories);
+
+  // Said when the event is chosen, not after the whole form is filled in.
+  const appliedByEvent = JSON.parse(document.getElementById('applied').textContent);
+  function showAlreadyApplied() {
+    const existing = appliedByEvent[document.querySelector('[name="event"]')?.value];
+    const note = document.getElementById('already-applied');
+    note.classList.toggle('hidden', !existing);
+    if (!existing) return;
+    const link = note.querySelector('a');
+    link.textContent = existing.reference;
+    link.href = existing.url;
+  }
+  document.querySelector('[name="event"]')?.addEventListener('change', showAlreadyApplied);
 
   document.getElementById('add-expense')?.addEventListener('click', function() {
     const totalForms = document.querySelector('[name$="-TOTAL_FORMS"]');
@@ -327,6 +346,7 @@
     if (eventSelect) eventSelect.value = eventId;
   }
   showEventCategories();
+  showAlreadyApplied();
 
   const checkBtn = document.getElementById('check-account-btn');
   const recreatePanel = document.getElementById('recreate-account-panel');
