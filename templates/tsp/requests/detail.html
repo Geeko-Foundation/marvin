@@ -322,14 +322,13 @@
           <li class="step {% if has_actuals and not missing_docs %}step-primary{% endif %}">Submit for payment</li>
         </ul>
         {% if not has_actuals %}
-        <p class="text-sm opacity-80">Back from the event? Enter what you actually spent.</p>
+        <p class="text-sm opacity-80">Back from the event? Enter what you actually spent, then upload your receipts and sign the agreement.</p>
         <div class="card-actions mt-2">
           <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-primary btn-sm">Update costs</a>
         </div>
         {% elif missing_docs %}
-        <p class="text-sm opacity-80">Still needed: {{ missing_docs|join:", " }}.{% if needs_signature %} You sign the agreement here, with a code from your authenticator app.{% endif %}</p>
+        <p class="text-sm opacity-80">Still needed: {{ missing_docs|join:", " }}. <a href="#documents" class="link">Go to Documents</a>.</p>
         <div class="card-actions mt-2">
-          {% if needs_signature %}<a href="{% url 'agreement_sign' travel_request.pk %}" class="btn btn-primary btn-sm">Review and sign agreement</a>{% endif %}
           <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-outline btn-sm">Update costs</a>
         </div>
         {% else %}
@@ -442,6 +441,17 @@
             });
           })();
         </script>
+        {% if needs_signature %}
+        <div class="border-t border-base-300 mt-6 pt-6" id="sign">
+          <h3 class="font-semibold mb-2">Sign the agreement</h3>
+          {% if missing_docs|length == 1 %}
+          <p class="text-sm opacity-80 mb-3">Last step: read the agreement and sign it with a code from your authenticator app.</p>
+          <a href="{% url 'agreement_sign' travel_request.pk %}" class="btn btn-primary btn-sm">Review and sign agreement</a>
+          {% else %}
+          <p class="text-sm opacity-80">You sign here once your receipt and invoice are uploaded.</p>
+          {% endif %}
+        </div>
+        {% endif %}
         {% endif %}
       </div>
     </div>
