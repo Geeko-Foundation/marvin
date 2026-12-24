@@ -59,6 +59,16 @@
           <button type="submit" class="btn btn-primary btn-sm" {% if use_wise and not item.wise_ready %}disabled title="The requester must finish setting up Wise first"{% endif %}>Process Payment</button>
           {% endif %}
         </form>
+        {% if item.in_batch %}
+        <form method="post" action="{% url 'payments:undo_export' %}"
+              data-confirm="Put {{ item.in_batch.reference }} back in the queue?" data-confirm-action="Put back"
+              data-confirm-detail="Only do this if the file was never uploaded to Wise. If it was, this person could be paid twice.">
+          {% csrf_token %}
+          <input type="hidden" name="object_id" value="{{ item.object_id }}">
+          <input type="hidden" name="gateway_id" value="{{ item.in_batch.gateway_id }}">
+          <button type="submit" class="btn btn-outline btn-sm">File not used</button>
+        </form>
+        {% endif %}
         {% endif %}
       </div>
       {% if item.sending %}
@@ -92,7 +102,9 @@
 <div class="flex flex-wrap items-center gap-2 mt-6">
   <span class="text-sm opacity-70">Pay everything above at once by uploading a batch file to Wise:</span>
   {% for gateway in batch_gateways %}
-  <form method="post" action="{% url 'payments:batch_export' %}" data-download>
+  <form method="post" action="{% url 'payments:batch_export' %}" data-download
+        data-confirm="Export every payment waiting above?" data-confirm-action="Export"
+        data-confirm-detail="Each one then waits for you to mark it paid, once Wise has processed the file.">
     {% csrf_token %}
     <input type="hidden" name="gateway_id" value="{{ gateway.gateway_id }}">
     <button type="submit" class="btn btn-outline btn-sm">Export {{ gateway.label }}</button>

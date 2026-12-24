@@ -106,6 +106,12 @@ class PaymentService:
             record.external_id = result.external_id
             record.status = result.status
             record.metadata = result.metadata
+            if gateway_id == 'wise-csv':
+                # This record replaces the one that held its place in the file, which would
+                # otherwise read as a payment still on its way.
+                placeholder = self._payments_under_way(obj).filter(status='exported')
+                record.metadata = {**placeholder.first().metadata, **record.metadata}
+                placeholder.delete()
             record.save()
             if record.status in {'success', 'completed'}:
                 self.adapter.on_payment_completed(obj, record, user)
@@ -216,6 +222,26 @@ class PaymentService:
                     changed_by=user,
                 )
         return export.content, export.content_type, export.filename
+
+    def undo_export(self, object_id: int, user) -> str:
+        """
+        Put a request from a batch file back in the queue, for a file that was never used.
+
+        Returns the payment reference. Raises ``ValueError`` when it is not in a file.
+        """
+        with transaction.atomic():
+            obj = self.adapter.get_object(object_id)
+            # Locked as a payment locks it, so marking it paid at the same moment waits.
+            obj = type(obj)._default_manager.select_for_update().get(pk=obj.pk)
+            under_way = self._payments_under_way(obj)
+            record = under_way.filter(status='exported').first()
+            if record is None or under_way.exclude(status='exported').exists():
+                raise ValueError('This request is not waiting in a batch file.')
+            reference = record.reference
+            audit('payment.export_undone', user=user, target=reference,
+                  detail=f'{record.amount} {record.currency}, exported {record.created_at:%Y-%m-%d %H:%M} UTC')
+            record.delete()
+        return reference
 
     def send_wise_batch(self, user) -> tuple[list[PaymentRecord], list[str]]:
         """

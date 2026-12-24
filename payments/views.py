@@ -254,6 +254,23 @@ def batch_export(request):
 
 
 @_require_payment_permission
+@require_POST
+def undo_export(request):
+    """Put a request back in the queue when the batch file it was in was never used."""
+    form = ProcessPaymentForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, 'Invalid payment data.')
+        return redirect('payments:dashboard')
+    try:
+        reference = PaymentService().undo_export(form.cleaned_data['object_id'], request.user)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f'{reference} is back in the queue.')
+    return redirect('payments:dashboard')
+
+
+@_require_payment_permission
 def payment_status(request, pk):
     """
     JSON endpoint to refresh and return status for one ``PaymentRecord``.

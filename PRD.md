@@ -553,6 +553,7 @@ The request list (`/requests/`) keeps its Open and Closed tabs and status filter
 | `/payments/process/` | Pay one request |
 | `/payments/send-to-wise/` | Create Wise batch groups for everything waiting |
 | `/payments/batch-export/` | Wise CSV download |
+| `/payments/undo-export/` | Put a request back in the queue when its CSV file was never used |
 | `/payments/<id>/status/` | Refresh one payment's status |
 | `/payments/webhooks/wise/` | Wise webhook (signature checked) |
 | `/payments/gateways/<id>/currencies/` | Supported currencies |
