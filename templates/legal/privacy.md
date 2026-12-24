@@ -1,24 +1,23 @@
 # {{ app_name }} – Privacy Policy
 
-Version 1.0 · Effective `[date]`
+Version {{ terms_version }} · Effective 1st December 2026
 
 This policy explains what personal data **{{ org_name }}** ("**{{ org_name }}**", "**we**", "**us**") collects when you
 use {{ app_name }}, the {{ app_tagline }} (the "**Service**"), why, who we share it with, how long we keep it, and
 your rights.
 
-{{ org_name }} `[legal form, country of registration, registration number and registered address]` is the
-**controller** of the personal data described here. Contact us at `[contact email]`.
-`[Add supervisory authority or data protection registration details if they apply.]`
+{{ org_name }} a company limited by guarantee registered in England and Wales under company number 14662457, with registered office at 102 Fulham Palace Road, London, W6 9PL is the
+**controller** of the personal data described here. Contact us at contact-us [at] geekos.org.
 
 ## 1. What we collect
 
 **Account data.** Your email address, username, first and last name, and a password stored only as a salted hash.
 
-**Profile data.** Phone number and postal address (street, city, state, postal code, country), which we need to pay
-you and to check who is being paid.
+**Profile data.** Phone number and postal address (street, city, state, postal code, country), which we need to pay you and to check who is being paid.
 
-**Banking data.** The payout method and currency you choose, and the identifier of your recipient at Wise, with the
-time it was verified. You enter your bank details to **Wise**; **we do not store your bank account or card numbers**.
+**Banking data.** The payout method and currency you choose, and the identifier of your recipient at Wise, with the time it was verified. You enter your bank details to **Wise**; **we do not store your bank account or card numbers**.
+
+**Agreement to these documents.** The version of the terms you agreed to and when, so we can show what you agreed to and ask again if they change.
 
 **Security data.** Whether your email is confirmed; two-step sign-in details (a secret for your authenticator app and
 hashed backup codes); and your session.
@@ -76,8 +75,8 @@ data protection law that applies]`
   requests, documents and comments, and the profile details needed to review and pay you.
 - **Wise** processes your bank details and payments. It is also an independent controller of the data it collects to
   meet its own legal duties; see Wise's privacy notice.
-- **Hosting and storage:** `[hosting provider and country]`.
-- **Email:** `[how email is sent, and by which provider]`.
+- **Hosting and storage:** i-layer Limited, UK.
+- **Email:** Google and i-layer Limited UK.
 - **Other room members.** People in the same accommodation room see your name and your messages. The quick poll shows
   only totals per hotel, not who voted for what.
 - **Hotels.** We send a hotel the organiser's name, the event, dates, the number of guests and, in the page it
@@ -97,28 +96,27 @@ the same protections for your data).
 
 Travel support involves people and payments across the world. Wise and other providers may process data in other
 countries. Where a transfer needs a safeguard, we rely on an adequacy decision, standard contractual clauses, or
-another lawful mechanism. `[confirm for each provider, and state where the Service is hosted]`
+another lawful mechanism.
 
 ## 5. How long we keep it
 
-- **Account and profile data:** while your account is open. `[state what happens when it is closed]`
-- **Requests, payments and audit log:** `[period]`, because we must keep financial and audit records. We do not
+- **Account and profile data:** while your account is open. When closed we delete your data within 30 days, apart from what is detailed below.
+- **Requests, payments and audit log:** 7 years, because we must keep financial and audit records. We do not
   delete these on request while that duty applies.
-- **Documents (receipts):** `[period]`, normally as long as the related payment records.
-- **Web server and application logs:** `[period]`.
-- **Chat messages:** deleted after the event ends and all payments for it are completed. `[state how soon after]`
-- **Room records** (members, opt-outs, poll picks): `[period]`.
-- **Hotel inquiries:** `[period]`.
+- **Documents (receipts):** 7 years, normally as long as the related payment records.
+- **Web server and application logs:** 30 days.
+- **Chat messages:** deleted after the event ends and all payments for it are completed: 30 days
+- **Room records** (members, opt-outs, poll picks): 30 days.
+- **Hotel inquiries:** 30 days.
 - **Push subscriptions:** until you turn notifications off or your browser removes them.
 
 ## 6. Your rights
 
 You can ask us to: see the data we hold about you; correct it; delete it; restrict or object to how we use it; and
 give you a copy in a portable format. Where we rely on consent (push notifications) you can withdraw it at any time.
-Email `[contact email]`. We will answer within `[period, for example one month]` and may ask you to confirm who you
-are. You can edit most of your data yourself in your profile.
+Email contact-us [at] geekos.org. We will answer within 30 days and may ask you to confirm your identity. You can edit most of your data yourself in your profile.
 
-You can complain to your data protection authority `[name and website]` at any time, though we would like the chance
+You can complain to the [Information Commissioners Office](https://ico.org.uk/), at any time, though we would like the chance
 to put things right first.
 
 ## 7. Cookies and similar technologies
@@ -129,8 +127,7 @@ We use only what the Service needs:
 - a **browser storage entry** that remembers your light or dark theme choice;
 - a **push subscription** only if you turn notifications on.
 
-We do not use advertising or tracking cookies. `[confirm no analytics are added before publication]` Because these
-are strictly necessary, we do not show a cookie banner.
+We do not use advertising cookies. Because these are strictly necessary, we do not show a cookie banner.
 
 ## 8. Security
 
@@ -141,7 +138,7 @@ anything important (see our [Terms and Conditions](/terms/)).
 ## 9. Children
 
 The Service is for people aged 18 or over. We do not knowingly collect data from children; tell us if you think we
-have. `[confirm the minimum age with the programme policy]`
+have. 
 
 ## 10. Changes to this policy
 
@@ -150,6 +147,6 @@ before it takes effect, and update the version and date above.
 
 ## 11. Contact
 
-{{ org_name }}, `[registered address]`. Email: `[contact email]`.
+{{ org_name }}, 102 Fulham Palace Road, London, W6 9PL. Email: contact-us [at] geekos.org.
 
 {{ app_name }} is free software; its source code is at <{{ source_url }}>.

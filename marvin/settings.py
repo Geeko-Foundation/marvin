@@ -144,6 +144,10 @@ LOGIN_URL = 'login'
 # The name authenticator apps show next to the six-digit code.
 OTP_TOTP_ISSUER = env('BRAND_APP_NAME', 'Marvin')
 TWO_FACTOR_ENFORCED = env_bool('TWO_FACTOR_ENFORCED', default=False)
+# The version shown at the top of templates/legal/terms.md and privacy.md. Raise it when either changes
+# in a way people must agree to again; everyone is then asked at their next page (if TERMS_ENFORCED).
+TERMS_VERSION = env('TERMS_VERSION', '1.0')
+TERMS_ENFORCED = env_bool('TERMS_ENFORCED', default=False)
 APP_LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard'
 

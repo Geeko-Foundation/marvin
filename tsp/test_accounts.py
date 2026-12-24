@@ -25,7 +25,7 @@ class EmailConfirmationTests(TestCase):
     def sign_up(self, email='newcomer@example.org'):
         return self.client.post(reverse('signup'), {
             'email': email, 'first_name': 'New', 'last_name': 'Comer',
-            'password1': PASSWORD, 'password2': PASSWORD,
+            'password1': PASSWORD, 'password2': PASSWORD, 'accept_terms': 'on',
         })
 
     def test_signing_up_sends_a_link_and_the_account_waits_for_it(self):
@@ -241,6 +241,7 @@ class EmailAsUsernameTests(TestCase):
         return self.client.post(reverse('signup'), {
             'first_name': 'Ada', 'last_name': 'Lovelace', 'email': email,
             'password1': 'a-long-unusual-passphrase', 'password2': 'a-long-unusual-passphrase',
+            'accept_terms': 'on',
         })
 
     def test_the_email_becomes_the_username(self):

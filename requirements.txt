@@ -13,3 +13,4 @@ psycopg[binary]>=3.2,<4
 django-otp>=1.5,<2
 qrcode>=7.4,<9
 gunicorn>=22,<24
+markdown>=3.6,<4

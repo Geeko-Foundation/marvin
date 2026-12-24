@@ -1,8 +1,8 @@
 # {{ app_name }} – Terms and Conditions
 
-Version 1.0 · Effective `[date]`
+Version {{ terms_version }} · Effective 1st of December 2026
 
-These terms are between you and **{{ org_name }}** `[legal form, country of registration, registration number and registered address]` ("**{{ org_name }}**", "**we**", "**us**").
+These terms are between you and **{{ org_name }}** a company limited by guarantee registered in England and Wales under company number 14662457, with registered office at 102 Fulham Palace Road, London, W6 9PL. ("**{{ org_name }}**", "**we**", "**us**").
 They apply to {{ app_name }}, the {{ app_tagline }} web application, including requesting travel support, reporting
 expenses, uploading documents, receiving payments and everything else you do with it (the "**Service**").
 
@@ -10,7 +10,7 @@ By creating an account or using the Service you agree to these terms. If you do 
 
 ## 1. Who these terms are for
 
-1.1 **Requesters** are people who ask for travel support or reimbursement through the Service.
+1.1 **Requesters** are volunteers or other participants who ask for reimbursement of out-of-pocket travel costs through the Service.
 
 1.2 **Programme members** are committee members, event organisers and finance staff who review, approve and pay
 requests. Some sections below apply to them in particular and say so.
@@ -42,7 +42,7 @@ set by Wise's quote at the time of payment.
 3.2 Keep your password and two-step sign-in secure. You are responsible for activity on your account unless it
 results from our failure to protect the Service.
 
-3.3 Do not share your account. Tell us promptly at `[contact email]` if you think it has been misused.
+3.3 Do not share your account. Tell us promptly at contact-us [at] geekos.org if you think it has been misused.
 
 3.4 You may need to complete your profile and verify a bank recipient with Wise before you can be paid. We may refuse
 or close sign-ups at any time.
@@ -60,13 +60,14 @@ be made in good faith.
 deadlines shown for the event, such as the date by which you must claim. If you miss a deadline, we may refuse or
 reduce the claim.
 
-4.4 **Actual costs.** You are reimbursed for costs you actually incurred, up to the approved amount, and only for
-expense categories the policy allows. You must upload receipts or other proof when asked. We may refuse any cost
-we cannot verify.
+4.4 **Actual costs.** Reimbursements cover genuine out-of-pocket costs you actually incur as a volunteer, up to the
+approved amount, and only for expense categories the policy allows. Reimbursements are not pay or consideration for
+services. You must upload receipts or other proof when asked. We may refuse any cost we cannot verify.
 
-4.5 **Advances.** Where an advance is approved, it is paid before the event. If you do not travel, or your actual
-costs are lower than the advance, you must repay the difference as instructed. We may deduct it from other amounts we
-owe you.
+4.5 **Advances.** Where an advance is approved and paid before the event, if you do not travel, or your actual costs
+are lower than the advance, you must repay the difference within 7 days of notice in the currency instructed.
+Subject to applicable law and any funding restrictions, we may set off amounts you owe under this section against
+other reimbursements we approve for you.
 
 4.6 **Payments.** Payments are made in the currency and by the method shown in the Service, usually through Wise. You
 are responsible for giving correct banking details and for any fees charged by your own bank. We are not responsible
@@ -74,12 +75,20 @@ for a payment delayed or returned because of wrong details, or checks by Wise or
 their own request.
 
 4.7 **Overpayments and misuse.** If we pay you too much, or you receive money based on false or misleading
-information, you must repay it promptly. We may refuse future support and, where appropriate, report fraud.
+information, you must repay it promptly. We may restrict future support and, where appropriate, report suspected fraud.
 
-4.8 **Tax.** You are responsible for any tax that applies to money you receive.
+4.8 **Tax.** You are responsible for any tax or reporting obligations that apply to money you receive under applicable
+law (including HMRC or local tax rules).
 
 4.9 We may cancel or withdraw an approval before payment if the event is cancelled, the budget is withdrawn, or we
 believe these terms or the policy have been broken. Where we reasonably can, we will tell you why.
+
+4.10 **Travel insurance.** You must take out your own travel insurance for every trip supported through the Service,
+before you travel. It should cover at least medical care and repatriation, cancellation and curtailment, and loss
+of or damage to baggage, and it must be valid for your destination and dates. Support from {{ org_name }} is not
+insurance and does not replace it. Insurance premiums are reimbursed only if the policy lists them as an allowed
+expense. We do not arrange, check or take responsibility for your cover, and we are not liable for costs that
+insurance would have covered.
 
 ## 5. Your content
 
@@ -87,8 +96,8 @@ believe these terms or the policy have been broken. Where we reasonably can, we 
 ("**Your Content**").
 
 5.2 You give us a limited, non-exclusive licence to store, process, display and share Your Content with the people
-described in section 6 and the chat rules in section 7.3, only as needed to run the Service, keep it secure, keep the records described in section 10,
-and meet legal obligations.
+described in section 6 and the chat rules in section 7.3, only as needed to run the Service, keep it secure, keep the
+records described in section 10, and meet legal obligations.
 
 5.3 You confirm you have the right to use Your Content and that it does not infringe anyone's rights or break the law.
 
@@ -100,8 +109,8 @@ information. Black out anything unrelated, such as full card numbers.
 ## 6. Who can see what
 
 6.1 Your requests and documents can be seen by you, the committee, finance staff and, for requests to their event,
-that event's organisers. Accommodation chat messages can be seen by everyone in the room. Comments you post can be read by those people. Comments marked as internal notes can be read
-only by programme members, not by you.
+that event's organisers. Accommodation chat messages can be seen by everyone in the room. Comments you post can be read
+by those people. Comments marked as internal notes can be read only by programme members, not by you.
 
 6.2 Programme members must treat what they see as confidential, use it only to run the programme, and use two-step
 sign-in while they hold a role.
@@ -111,16 +120,16 @@ sign-in while they hold a role.
 ## 7. Accommodation and chat
 
 7.1 For some events an organiser may ask hotels about rooms for the group and open a chat room for approved travellers.
-Marvin shows what hotels say, but **{{ app_name }} does not book rooms, take payment for rooms or guarantee anything a
-hotel says.** You book and pay the hotel yourself. A "hold" is a courtesy from the hotel, not a contract, and it may
+{{ app_name }} shows what hotels say, but **{{ app_name }} does not book rooms, take payment for rooms or guarantee anything a hotel says.** You book and pay the hotel yourself. A "hold" is a courtesy from the hotel, not a contract, and it may
 end. An organiser's tick that a hotel "meets the travel policy" is their own judgement, and rates and availability
 may change before you book.
 
 7.2 Staying at the suggested hotel is your choice. Reimbursement still depends on section 4 and the policy.
 
 7.3 You are added to the room for your event automatically and may leave or opt out. Messages in a room can be read by
-everyone in it, are logged while the room exists, and are deleted after the event once all payments for it are completed. Do not post secrets, banking details or
-other people's private information. Be respectful: the rules in section 8 apply to chat.
+everyone in it, are logged while the room exists, and are deleted after the event once all payments for it are completed.
+Do not post secrets, banking details or other people's private information. Be respectful: the rules in section 8 apply
+to chat.
 
 ## 8. Acceptable use
 
@@ -133,7 +142,8 @@ other people's private information. Be respectful: the rules in section 8 apply 
 - access another person's data or act for them without permission.
 
 8.2 We may suspend or remove Your Content, a message, a request or your account if we reasonably believe you have broken this
-section or put the Service or others at risk.
+section or put the Service or others at risk. Where appropriate, we will contact you so you can explain or correct an
+honest mistake.
 
 ## 9. Free software and third parties
 
@@ -146,8 +156,8 @@ exchange rates. We are not responsible for their failures, but where the law req
 
 ## 10. Personal data
 
-10.1 We process personal data as described in our [Privacy Policy](/privacy/), in line with applicable data protection
-law.
+10.1 We process personal data in line with applicable data protection law (including UK GDPR) as described in our
+[Privacy Policy](/privacy/).
 
 10.2 We must keep records of requests, approvals and payments for accounting and audit purposes. That may mean we
 cannot delete some of your data when you ask, or when you close your account.
@@ -175,22 +185,24 @@ any booking you make with a hotel, including one made while a hold is shown. Unt
 12.3 Subject to 12.1, we are not responsible for loss or damage that is not foreseeable, for loss of profit, revenue,
 business, goodwill or anticipated savings, or for indirect or consequential loss.
 
-12.4 Subject to 12.1, our total liability to you for all claims arising from or connected with the Service, whether in
-contract, tort (including negligence) or otherwise, is limited to **the amount approved for the request the claim
-relates to**. `[confirm the cap with a lawyer]`
+12.4 Subject to 12.1, our total aggregate liability to you for all claims arising out of or connected with the Service
+(whether in contract, tort including negligence, breach of statutory duty or otherwise) is limited to the greater of
+**£`[X]`** or **the amount approved for the relevant request**, except that nothing limits your obligation to repay
+advances or overpayments under sections 4.5 and 4.7. 
 
 12.5 We are not responsible for any failure or delay caused by events beyond our reasonable control, including
 cancelled events, travel disruption, exchange rate movements and failures of banks or payment providers.
 
 ## 13. Ending the relationship
 
-13.1 You may close your account at any time by asking us at `[contact email]`. Money you owe us under section 4
+13.1 You may close your account at any time by asking us at `contact-us [at] geekos.org`. Money you owe us under section 4
 stays owed.
 
 13.2 We may suspend or end your account on reasonable notice, or immediately if you seriously or repeatedly break
 these terms or the law, or if continuing would put the Service or others at risk.
 
-13.3 Sections that by their nature should continue (including 4.5, 4.7, 7.3, 10, 11, 12 and 15) continue after the end.
+13.3 Sections that by their nature should continue (including 4.5, 4.7, 4.8, 5.5, the chat conduct rules in 7.3, 10,
+11, 12 and 15) continue after the end.
 
 ## 14. Changes to these terms
 
@@ -198,13 +210,13 @@ these terms or the law, or if continuing would put the Service or others at risk
 you and show a notice in the Service at least 30 days before a change that is reasonably likely to affect your rights
 takes effect, except where the law or security needs a shorter period.
 
-14.2 If you do not accept a change, you may close your account before it takes effect. Using the Service after the
-change takes effect means you accept it.
+14.2 If you do not accept a change, you may close your account before it takes effect. To the extent permitted by
+applicable law, continuing to use the Service after the change takes effect counts as acceptance.
 
 ## 15. General
 
 15.1 These terms, with the {{ app_tagline }} policy and our Privacy Policy, are the whole agreement between us about
-the Service.
+the Service (without affecting the software licence described in section 9.1).
 
 15.2 If any part is found unenforceable, the rest stays in force.
 
@@ -213,10 +225,10 @@ the Service.
 15.4 You may not transfer your rights under these terms without our written consent. We may transfer ours to a
 successor to the programme, if your rights are not reduced.
 
-15.5 These terms and any dispute arising from them are governed by the law of `[governing law]`. The courts of
-`[jurisdiction]` have exclusive jurisdiction, except that if you are a consumer you keep any right to bring
-proceedings in your home courts and to rely on your mandatory consumer rights. `[confirm with a lawyer]`
+15.5 These terms and any non-contractual obligations arising out of them are governed by the law of **England and Wales**.
+The courts of **England and Wales** have exclusive jurisdiction, except that consumers retain any mandatory rights and
+venue protections under applicable law.
 
 ## 16. Contact
 
-{{ org_name }}, `[registered address]`. Email: `[contact email]`.
+{{ org_name }}, 102 Fulham Palace Road, London, W6 9PL, United Kingdom. Email: contact-us [at] i-layer.com.

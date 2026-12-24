@@ -33,7 +33,7 @@ class AccountTests(TestCase):
     def sign_up(self, email='newcomer@example.org', password=PASSWORD):
         return self.client.post(reverse('signup'), {
             'email': email, 'first_name': 'New', 'last_name': 'Comer',
-            'password1': password, 'password2': password,
+            'password1': password, 'password2': password, 'accept_terms': 'on',
         })
 
     def test_a_switched_off_account_cannot_switch_itself_back_on(self):

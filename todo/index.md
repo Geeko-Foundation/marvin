@@ -28,11 +28,11 @@ Maintained by the `todo-docs` skill (`.claude/skills/todo-docs/SKILL.md`).
 | [toasts-app-wide](toasts-app-wide.md) | "Already sending" toast in submit-once | open | Call `marvinToast('info', ...)` from `static/js/submit-once.js` |
 | [toasts-app-wide](toasts-app-wide.md) | Wise bank setup progress toasts | open | Step-by-step info toasts from the progress view |
 | [toasts-app-wide](toasts-app-wide.md) | Tests and CSS rebuild for the toast changes | open | Test each view renders the stack once; rebuild CSS per `css_build/README.md` |
-| [legal-documents](legal-documents.md) | T1: Delete chat messages after the event once payments are complete | open | Add a step to run_housekeeping in chat/services.py; test it |
-| [legal-documents](legal-documents.md) | T2: Serve the documents at /terms/ and /privacy/ | open | Markdown library, a public view, two routes, links in nav and sign-up |
+| ~~[legal-documents](legal-documents.md)~~ | ~~T1: Delete chat messages after the event once payments are complete~~ | done | ~~Added `delete_finished_messages` to run_housekeeping in chat/services.py; tested~~ |
+| ~~[legal-documents](legal-documents.md)~~ | ~~T2: Serve the documents at /terms/ and /privacy/~~ | done | ~~Public `legal_page` view, two routes, `markdown` dependency, links in the page footer~~ |
 | [legal-documents](legal-documents.md) | T3: Fill in the placeholders | open | Grep for bracketed placeholders; lawyer reviews cap and lawful bases |
 | [legal-documents](legal-documents.md) | T4: Decide retention for room records and hotel inquiries | open | None yet, needs a decision on how long to keep them |
-| [legal-documents](legal-documents.md) | T5: Record which version of the terms a user accepted | open | Add terms_version and terms_accepted_at to UserProfile; ask at sign-up |
+| ~~[legal-documents](legal-documents.md)~~ | ~~T5: Record which version of the terms a user accepted~~ | done | ~~Fields on UserProfile, sign-up checkbox, gate that re-asks when TERMS_VERSION changes~~ |
 | [pluggable-bank-providers](pluggable-bank-providers.md) | T1: Decide whether to start (needs a real second adopter) | open | None yet, needs a decision on who the second adopter is and which bank |
 | [pluggable-bank-providers](pluggable-bank-providers.md) | T2: Decide where bank details live | open | None yet, prefer the plug-in holding them over Marvin storing them |
 | ~~[pluggable-bank-providers](pluggable-bank-providers.md)~~ | ~~T3: Write down the rule for contributors, now~~ | done | ~~Added to CONTRIBUTING.md and a new CLAUDE.md~~ |

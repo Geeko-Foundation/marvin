@@ -101,6 +101,9 @@ WISE_API_SANDBOX = env_bool('WISE_API_SANDBOX', default=False)
 # Two-Factor Authentication enforcement
 TWO_FACTOR_ENFORCED = env_bool('TWO_FACTOR_ENFORCED', default=True)
 
+# Ask everyone to agree to the current terms before they carry on.
+TERMS_ENFORCED = env_bool('TERMS_ENFORCED', default=True)
+
 # Live exchange rates fetching
 EXCHANGE_RATES_FETCH = env_bool('EXCHANGE_RATES_FETCH', default=True)
 WISE_BALANCE_FETCH = USE_WISE and env_bool('WISE_BALANCE_FETCH', default=True)

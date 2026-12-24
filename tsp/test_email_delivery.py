@@ -78,6 +78,7 @@ class MailFailureTests(TestCase):
             response = self.client.post(reverse('signup'), {
                 'first_name': 'Ada', 'email': 'ada@example.org',
                 'password1': 'a-long-unusual-passphrase', 'password2': 'a-long-unusual-passphrase',
+                'accept_terms': 'on',
             })
         self.assertContains(response, 'could not send the email')
         self.assertContains(response, 'Send the link again')

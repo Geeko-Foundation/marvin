@@ -12,6 +12,7 @@ def branding(request):
         'app_strapline': settings.BRAND_STRAPLINE,
         'policy_url': settings.BRAND_POLICY_URL,
         'source_url': settings.BRAND_SOURCE_URL,
+        'terms_version': settings.TERMS_VERSION,
         'theme_light': settings.BRAND_THEME_LIGHT,
         'theme_dark': settings.BRAND_THEME_DARK,
     }
