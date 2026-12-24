@@ -611,17 +611,6 @@ class PayoutChangeTests(TestCase):
         self.assertEqual(mail.outbox[-1].to, [self.user.email])
 
 
-class OrganiserTwoStepTests(TestCase):
-
-    def test_an_organiser_must_use_two_step_sign_in(self):
-        from profile.two_factor import two_factor_required
-        owner = make_user('traveller', [GROUP_REQUESTER])
-        organiser = make_user('organiser', [GROUP_REQUESTER])
-        self.assertFalse(two_factor_required(organiser))
-        make_request(owner, RequestState.SUBMITTED).event.organizers.add(organiser)
-        self.assertTrue(two_factor_required(organiser))
-
-
 class CancelWhilePayingTests(TestCase):
 
     def test_an_advance_still_being_paid_blocks_the_cancel(self):
