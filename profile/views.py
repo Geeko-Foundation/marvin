@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
-from django_otp import devices_for_user, match_token
+from django_otp import match_token
 from django_otp import login as otp_login
 from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django_otp.plugins.otp_totp.models import TOTPDevice
@@ -22,7 +22,7 @@ from profile.decorators import get_profile
 from profile.forms import ProfileForm, StaffBankingForm
 from chat.thumbnails import Refused, from_upload, jpeg_response
 from profile.models import NOTIFICATION_KINDS, Avatar
-from profile.two_factor import has_authenticator, two_factor_required
+from profile.two_factor import has_authenticator
 from marvin.mail import send_email
 from tsp.accounts import read_email_change_link, send_email_change_link
 from tsp.forms import PasswordResetRequestForm
@@ -100,7 +100,6 @@ def profile_view(request):
         'banking_form': banking_form,
         'profile': profile,
         'two_factor_on': has_authenticator(request.user),
-        'two_factor_required': two_factor_required(request.user),
         'notification_kinds': [
             (kind, label, kind not in profile.muted_notifications)
             for kind, label, who in NOTIFICATION_KINDS if who & _roles(request.user, profile)
@@ -241,7 +240,6 @@ def two_factor_setup(request):
         'qr_svg': qr.to_string(encoding='unicode'),
         'config_url': device.config_url,
         'secret': base64.b32encode(device.bin_key).decode(),
-        'required': two_factor_required(request.user),
         'next': request.GET.get('next', ''),
         'error': error,
     })
@@ -271,17 +269,3 @@ def two_factor_backup_codes(request):
     return render(request, 'profile/two_factor_backup_codes.html', {
         'codes': _new_backup_codes(request.user), 'next': 'profile',
     })
-
-
-@login_required
-@require_POST
-def two_factor_disable(request):
-    """Turn two-step sign-in off, for those who are not required to use it."""
-    if two_factor_required(request.user):
-        messages.error(request, 'Your role needs two-step sign-in, so it cannot be turned off.')
-        return redirect('profile')
-    for device in devices_for_user(request.user, confirmed=None):
-        device.delete()
-    audit('two_factor.disabled', user=request.user, target=request.user.username)
-    messages.warning(request, 'Two-step sign-in is off. Turn it back on from this page to protect your account.')
-    return redirect('profile')

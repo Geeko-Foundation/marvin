@@ -27,13 +27,13 @@ Sources: `PRD.md` (§3 roles, §6 state machine, §7 features, §9.2 permissions
 
 | Role | How you get it | Two-step sign-in |
 |---|---|---|
-| **Requester** | Automatic on sign-up | Optional |
-| **Event organiser** | Named on one event by the committee; lasts until 90 days after the event ends | Required while active |
+| **Requester** | Automatic on sign-up | Required |
+| **Event organiser** | Named on one event by the committee; lasts until 90 days after the event ends | Required |
 | **TSP Committee** | Django group, set in the Django admin | Required |
 | **Finance** | Django group, set in admin | Required |
 | **Hotel** (outside party) | Receives an emailed link; no account | n/a |
 
-Superusers and staff accounts also need two-step sign-in. People can hold several roles. The one hard rule across roles: **nobody pays their own request**.
+Superusers and staff accounts need two-step sign-in too. People can hold several roles. The one hard rule across roles: **nobody pays their own request**.
 
 ```mermaid
 flowchart LR
@@ -63,10 +63,9 @@ flowchart TD
     L[/login/<br/>one page for the app and the admin/] --> RL{Locked out?}
     RL -->|yes| W[Wait 15 minutes]
     RL -->|no| OK[Password accepted]
-    OK --> NEED{Must use two-step?<br/>committee, finance, staff,<br/>superuser, active organiser}
+    OK --> NEED{Two-step sign-in}
     NEED -->|has an authenticator| V[Enter the 6-digit code<br/>or a backup code]
     NEED -->|none yet| S[Set up: scan QR code,<br/>confirm a code, save backup codes]
-    NEED -->|optional, not set up| D
     V --> D([Dashboard])
     S --> D
     L -.->|forgot password| P[Reset link by email]
@@ -79,7 +78,7 @@ If an account takes 100 failures across addresses, any address that has already 
 but the owner's own clean address can still try. Made-up usernames are not counted.
 
 **Two-step sign-in** (`/profile/two-step/...`): authenticator app (TOTP) plus backup codes.
-When it is required, it can't be turned off from the profile page. When optional, anyone can turn it off.
+Everyone needs it, and it can't be turned off from the profile page.
 Setting it up is allowed even if onboarding is unfinished, so nobody gets bounced between the two.
 
 **Profile** (`/profile/`):

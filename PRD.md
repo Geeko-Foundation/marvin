@@ -103,7 +103,6 @@ The committee can name **organisers** on an event (`Event.organizers`). An organ
 - reads and writes internal notes on those requests
 - is notified of new requests for the event
 - keeps these rights until 90 days after the event ends (`Event.ORGANISER_DAYS_AFTER`)
-- must use two-step sign-in while they hold the role
 
 ### 3.3 Personas
 
@@ -187,7 +186,7 @@ marvin/                      # Project settings and shared utilities
 profile/                     # Identity, groups, onboarding, notifications, 2FA
 ├── models.py                # UserProfile (db_table: tsp_userprofile), notification kinds
 ├── groups.py                # Group definitions and helpers
-├── two_factor.py            # Who must use two-step sign-in, and the middleware
+├── two_factor.py            # The two-step sign-in middleware
 ├── audit_log.py             # AuditLogEntry, the append-only action log
 ├── services/
 │   ├── wise_verification.py # Seven-step Wise recipient verification
@@ -390,7 +389,7 @@ Defined in `tsp/services/state_machine.py`. Each transition writes `StateHistory
 
 - One sign-in page at `/login/` for the app and the admin (`/admin/login/` redirects there).
 - Sign-in attempts are limited per account and per address. In production the counts are shared by all workers and survive deploys. The account owner can still sign in from their own address during an attack.
-- Two-step sign-in (TOTP app and backup codes) is required for the committee, finance and active organisers, and optional for others. Production enforces it (`TWO_FACTOR_ENFORCED`).
+- Two-step sign-in (TOTP app and backup codes) is required for everyone, requesters included, since they receive money. Production enforces it (`TWO_FACTOR_ENFORCED`).
 - Password reset by email; changing the email address needs a link sent to the new address.
 
 **Sign-up (`/signup/`):**
@@ -454,7 +453,7 @@ Lists are paginated. Sections refresh through htmx while nobody is typing in the
 ### 7.8 Profile, Banking & Notifications
 
 - Personal details, email change with confirmation, password change by email link
-- Two-step sign-in setup, backup codes, and turning it off when not required
+- Two-step sign-in setup and backup codes
 - Wise recipient status (account ID, verification date), never raw bank numbers
 - Notification settings: browser push opt-in and muting each kind of alert
 
@@ -544,7 +543,7 @@ The request list (`/requests/`) keeps its Open and Closed tabs and status filter
 | `/profile/notifications/` | Notification settings |
 | `/profile/email/confirm/<token>/` | Confirm a new email address |
 | `/profile/password/` | Email a password change link |
-| `/profile/two-step/setup/`, `/verify/`, `/backup-codes/`, `/off/` | Two-step sign-in |
+| `/profile/two-step/setup/`, `/verify/`, `/backup-codes/` | Two-step sign-in |
 
 ### 8.4 Payment Routes (`/payments/`)
 
@@ -594,7 +593,7 @@ The request list (`/requests/`) keeps its Open and Closed tabs and status filter
 3. **Request visibility** (`tsp.services.request_access`): the single rule behind the request list, request page (`staff_or_owner`) and search, see 7.11
 4. **View decorators**: `login_required`, `group_required(...)`, `staff_or_owner`
 5. **Payment permission callback**: `PAYMENTS_PERMISSION_CHECK = 'profile.permissions.finance_can_process_payments'`
-6. **Two-step middleware** holds users who need it at the code prompt
+6. **Two-step middleware** holds signed-in users at the code prompt
 7. **Rate limits** on sign-in, sign-up and bank detail changes
 
 ### 9.2 Authorization Matrix
@@ -614,7 +613,7 @@ The request list (`/requests/`) keeps its Open and Closed tabs and status filter
 | Reports, audit log | | | ✓ | ✓ |
 | See the Funding screens | | | ✓ | ✓ |
 | Set up, fund and close event accounts, correct the ledger | | | | ✓ |
-| Two-step sign-in | optional | required | required | required |
+| Two-step sign-in | required | required | required | required |
 
 ---
 

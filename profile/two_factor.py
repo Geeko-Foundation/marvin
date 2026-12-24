@@ -6,18 +6,8 @@ from django.urls import Resolver404, resolve
 from django.utils.http import urlencode
 from django_otp import devices_for_user
 
-from profile.decorators import get_profile
-
 # Pages someone part way through signing in can still reach.
 EXEMPT_URL_NAMES = {'two_factor_setup', 'two_factor_verify', 'logout'}
-
-
-def two_factor_required(user):
-    """Anyone who can approve requests or move money has to use it, organisers included."""
-    if user.is_superuser or user.is_staff or get_profile(user).is_committee:
-        return True
-    from tsp.models import Event
-    return Event.organised_by(user).exists()
 
 
 def has_authenticator(user):
@@ -26,7 +16,9 @@ def has_authenticator(user):
 
 class TwoFactorMiddleware:
     """
-    Hold a signed-in user at the code prompt until they pass it.
+    Hold every signed-in user at the code prompt until they pass it.
+
+    Requesters too: they receive money.
 
     Runs after django-otp's middleware, which tells it whether this session
     has already been verified with a code.
@@ -39,12 +31,9 @@ class TwoFactorMiddleware:
         user = request.user
         if (settings.TWO_FACTOR_ENFORCED and user.is_authenticated
                 and not user.is_verified() and not self._exempt(request)):
-            target = 'two_factor_verify' if has_authenticator(user) else (
-                'two_factor_setup' if two_factor_required(user) else None)
-            if target:
-                response = redirect(target)
-                response['Location'] += '?' + urlencode({'next': request.get_full_path()})
-                return response
+            response = redirect('two_factor_verify' if has_authenticator(user) else 'two_factor_setup')
+            response['Location'] += '?' + urlencode({'next': request.get_full_path()})
+            return response
         return self.get_response(request)
 
     @staticmethod
