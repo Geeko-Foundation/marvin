@@ -395,7 +395,7 @@ REQUEST_GRACE_DAYS = int(env('REQUEST_GRACE_DAYS', '7'))
 # Everything a fork needs to change to make this its own.
 
 BRAND_APP_NAME = env('BRAND_APP_NAME', 'Marvin')
-BRAND_ORG_NAME = env('BRAND_ORG_NAME', 'Geeko Foundation')
+BRAND_ORG_NAME = env('BRAND_ORG_NAME', 'DEMO CORPORATION')
 BRAND_TAGLINE = env('BRAND_TAGLINE', 'Travel Support Partner')
 # Marvin's own joke. A fork sets this empty to drop the line.
 BRAND_STRAPLINE = env('BRAND_STRAPLINE', 'Your Travel Assistant')
@@ -440,4 +440,4 @@ nZEgz0BSEh0QxYLITnW1lLokSx/dTianWPFEhMC9BgijempgNXHNfcVirg1lPSyg
 z7KqoKUN0oHqWLr2U1A+7kqrl6O2nx3CKs1bj1hToT1+p4kcMoHXA7kA+VBLUpEs
 VwIDAQAB
 -----END PUBLIC KEY-----"""
-# 
+
