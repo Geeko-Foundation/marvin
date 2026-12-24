@@ -67,6 +67,18 @@ class OneRequestPerEventTests(TestCase):
         self.existing()
         self.assertNotContains(self.client.get(reverse('event_list')), link)
 
+    def test_the_form_knows_which_events_are_taken_before_it_is_filled_in(self):
+        self.existing(RequestState.CANCELLED)
+        self.existing(user=make_requester('other'))
+        self.assertEqual(self.client.get(reverse('request_create')).context['applied'], {})
+        first = self.existing()
+        taken = {str(self.event.pk): {'reference': first.reference, 'url': reverse('request_detail', args=[first.pk])}}
+        self.assertEqual(self.client.get(reverse('request_create')).context['applied'], taken)
+        # Its own event is not a clash while editing it, but another request sees it as taken.
+        self.assertEqual(self.client.get(reverse('request_edit', args=[first.pk])).context['applied'], {})
+        other = self.existing(RequestState.DRAFT, event=make_event())
+        self.assertEqual(self.client.get(reverse('request_edit', args=[other.pk])).context['applied'], taken)
+
     @skipUnlessDBFeature('has_select_for_update')
     def test_applying_locks_the_person_so_a_double_click_makes_one_request(self):
         from django.db import connection

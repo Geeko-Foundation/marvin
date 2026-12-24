@@ -1197,6 +1197,7 @@ def request_create(request):
         'form': form,
         'formset': formset,
         'event_categories': _categories_by_event(form),
+        'applied': _applied_by_event(form),
         'profile': profile,
         'is_edit': False,
         'payout': _payout(profile),
@@ -1315,6 +1316,14 @@ def _categories_by_event(form):
     return {str(event.pk): event.expense_categories() for event in form.fields['event'].queryset}
 
 
+def _applied_by_event(form):
+    """The live request they already have for each event, so the form can say so before it is filled in."""
+    live = TravelRequest.live_for(form.user).exclude(event=form.instance.event_id)
+    return {
+        str(r.event_id): {'reference': r.reference, 'url': reverse('request_detail', args=[r.pk])} for r in live
+    }
+
+
 def _send_back_for_review(travel_request, user):
     """New amounts mean the old approval, and any advance it allowed, no longer apply."""
     travel_request.expenses.update(
@@ -1375,6 +1384,7 @@ def request_edit(request, pk):
         'form': form,
         'formset': formset,
         'event_categories': _categories_by_event(form),
+        'applied': _applied_by_event(form),
         'profile': profile,
         'travel_request': travel_request,
         'is_edit': True,
