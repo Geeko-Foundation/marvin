@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('tsp', '0029_agreementsignature'),
+        ('tsp', '0030_early_claim_allowed'),
     ]
 
     operations = [
