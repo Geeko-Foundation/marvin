@@ -79,3 +79,13 @@ class BatchReviewTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.requests[0].refresh_from_db()
         self.assertEqual(self.requests[0].state, RequestState.SUBMITTED)
+
+    def test_pressing_enter_in_the_note_does_not_approve(self):
+        # A browser presses the form's first submit button on Enter, and does nothing if it is disabled.
+        self.client.force_login(self.committee)
+        page = self.client.get(reverse('dashboard')).content.decode()
+        form = page.split(f'action="{reverse("request_batch_review")}"')[1].split('</form>')[0]
+        first = form.split('<button')[1].split('>')[0]
+        self.assertIn('type="submit"', first)
+        self.assertIn('disabled', first)
+        self.assertNotIn('name="action"', first)

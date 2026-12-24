@@ -496,6 +496,22 @@ class ConsumerTests(TransactionTestCase):
         comm.scope['user'] = user
         return comm
 
+    @override_settings(TWO_FACTOR_ENFORCED=True)
+    async def test_a_member_who_has_not_passed_two_step_is_refused(self):
+        comm = self.communicator(self.member)
+        comm.scope['session'] = {}
+        connected, _ = await comm.connect()
+        self.assertFalse(connected)
+
+    @override_settings(TWO_FACTOR_ENFORCED=True)
+    async def test_a_member_who_passed_two_step_gets_in(self):
+        device = await self.member.staticdevice_set.acreate(name='codes')
+        comm = self.communicator(self.member)
+        comm.scope['session'] = {'otp_device_id': device.persistent_id}
+        connected, _ = await comm.connect()
+        self.assertTrue(connected)
+        await comm.disconnect()
+
     async def test_a_member_gets_history_marked_as_history(self):
         comm = self.communicator(self.member)
         connected, _ = await comm.connect()

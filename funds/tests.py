@@ -470,8 +470,9 @@ class LifecycleViewTests(TestCase):
     def test_bad_amount_is_reported_not_crashed(self):
         self.client.force_login(self.finance)
         account = FundAccount.objects.create(label='J', kind=AccountKind.EVENT, currency='EUR', provider='fake', external_id='j')
-        resp = self.client.post(reverse('funds:fund', args=[account.pk]), {'amount': 'abc'}, follow=True)
-        self.assertContains(resp, 'Enter the amount as a number')
+        for amount in ('abc', '12,50', 'nan'):
+            resp = self.client.post(reverse('funds:fund', args=[account.pk]), {'amount': amount}, follow=True)
+            self.assertContains(resp, 'Enter the amount as a number')
 
     def test_buttons_show_to_finance_only(self):
         account = FundAccount.objects.create(label='J', kind=AccountKind.EVENT, currency='EUR', provider='fake', external_id='j')

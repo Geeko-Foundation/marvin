@@ -29,40 +29,30 @@
 
   <div class="card bg-base-100 shadow-sm mb-6">
     <div class="card-body">
-      <div class="overflow-x-auto">
-        <table class="table table-sm">
-          <thead>
-            <tr>
-              <th>Category</th>
-              <th>Description</th>
-              <th>Approved</th>
-              <th>Actual *</th>
-              <th>Currency</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for form in formset %}
-            <tr>
-              <td>{{ form.instance.get_category_display }}</td>
-              <td>{{ form.instance.description }}</td>
-              <td>{{ form.instance.approved_amount|floatformat:"2g" }} {{ form.instance.approved_currency }}{% with approx=form.instance.approved_in_requested_currency %}{% if approx %}<span class="block text-xs opacity-70">≈ {{ approx|floatformat:"2g" }} {{ form.instance.estimated_currency }}</span>{% endif %}{% endwith %}</td>
-              <td>
-                {{ form.id }}
-                {{ form.actual_amount }}
-                {{ form.actual_amount.errors }}
-              </td>
-              <td>{{ form.actual_currency }}{{ form.actual_currency.errors }}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-          <tfoot>
-            <tr class="font-semibold">
-              <td colspan="2">Approved total</td>
-              <td>{% for currency, amount in travel_request.totals_approved %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
-              <td colspan="2"></td>
-            </tr>
-          </tfoot>
-        </table>
+      <div class="divide-y divide-base-300">
+        {% for form in formset %}
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 py-3">
+          <div>
+            <p class="font-medium">{{ form.instance.get_category_display }}</p>
+            <p class="text-sm">{{ form.instance.description }}</p>
+            <p class="text-sm">Approved: {{ form.instance.approved_amount|floatformat:"2g" }} {{ form.instance.approved_currency }}{% with approx=form.instance.approved_in_requested_currency %}{% if approx %} <span class="text-xs opacity-70">≈ {{ approx|floatformat:"2g" }} {{ form.instance.estimated_currency }}</span>{% endif %}{% endwith %}</p>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            {{ form.id }}
+            <div>
+              <label for="{{ form.actual_amount.id_for_label }}" class="text-sm">Actual cost *<span class="sr-only"> of {{ form.instance.description }}</span></label>
+              {{ form.actual_amount }}
+              {{ form.actual_amount.errors }}
+            </div>
+            <div>
+              <label for="{{ form.actual_currency.id_for_label }}" class="text-sm">Currency<span class="sr-only"> of {{ form.instance.description }}</span></label>
+              {{ form.actual_currency }}
+              {{ form.actual_currency.errors }}
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+        <p class="font-semibold py-3">Approved total: {% for currency, amount in travel_request.totals_approved %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
       </div>
       <p class="text-sm opacity-60 mt-2">
         A receipt in the currency you asked in is converted at the rate saved when

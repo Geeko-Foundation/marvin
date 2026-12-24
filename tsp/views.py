@@ -20,7 +20,7 @@ from django.core.exceptions import PermissionDenied
 from django.core.files.base import ContentFile
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, ProtectedError, Q, Sum, Value
+from django.db.models import Count, OuterRef, ProtectedError, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce, NullIf
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -88,6 +88,7 @@ from tsp.models import (
     Event,
     Expense,
     RequestState,
+    StateHistory,
     TravelRequest,
     request_owing_money,
 )
@@ -115,6 +116,9 @@ def _is_safe_redirect(request, url):
 LOGIN_FAILURE_LIMIT = 10
 LOGIN_ACCOUNT_FAILURE_LIMIT = 100
 LOGIN_LOCK_SECONDS = 15 * 60
+
+# New accounts from one address in an hour. Generous, for a room of people signing up together.
+SIGNUP_LIMIT = 30
 
 RESEND_LIMIT = 3
 RESEND_WINDOW_SECONDS = 24 * 60 * 60
@@ -246,6 +250,7 @@ def login_view(request):
 
 
 @login_required
+@require_POST
 def logout_view(request):
     """End the session and redirect to the login page."""
     logout(request)
@@ -278,7 +283,9 @@ def signup_account(request):
 
     if request.method == 'POST':
         form = SignupAccountForm(request.POST)
-        if form.is_valid():
+        if form.is_valid() and not _under_limit(f'signup:{_client_address(request)}', SIGNUP_LIMIT, 3600):
+            form.add_error(None, 'Too many accounts were created from your network. Try again in an hour.')
+        elif form.is_valid():
             user = form.save()
             user.is_active = False
             user.save(update_fields=['is_active'])
@@ -601,11 +608,19 @@ def _requester_sections(request):
     }
 
 
+def _waiting_for_review(requests):
+    """Submitted requests, longest waiting first. One sent back for review counts from then."""
+    submitted = StateHistory.objects.filter(
+        request=OuterRef('pk'), to_state=RequestState.SUBMITTED,
+    ).order_by('-created_at').values('created_at')[:1]
+    return requests.filter(state=RequestState.SUBMITTED).annotate(
+        submitted_at=Coalesce(Subquery(submitted), 'created_at'),
+    ).select_related('user', 'event').prefetch_related('expenses').order_by('submitted_at')
+
+
 def _committee_sections(request):
     """Dashboard data for the TSP committee."""
-    pending = TravelRequest.objects.filter(
-        state=RequestState.SUBMITTED,
-    ).select_related('user', 'event').prefetch_related('expenses').order_by('created_at')
+    pending = _waiting_for_review(TravelRequest.objects.all())
 
     event_summaries = _event_money()
     # Past events too: support can be asked for after an event.
@@ -659,8 +674,7 @@ def _event_money():
         for travel_request in event.requests.all():
             if travel_request.state == RequestState.PAID:
                 stage = stages['paid']
-                paid = travel_request.settled_payment
-                amounts = [(paid.currency, paid.amount)] if paid else []
+                amounts = travel_request.totals_paid()
             else:
                 name = next((n for n, (states, _) in _MONEY_STAGES.items() if travel_request.state in states), None)
                 if name is None:
@@ -793,8 +807,7 @@ def dashboard(request):
         context['organised'] = [
             {
                 'event': event,
-                'pending': event.requests.filter(state=RequestState.SUBMITTED)
-                                .select_related('user').prefetch_related('expenses').order_by('created_at'),
+                'pending': _waiting_for_review(event.requests.all()),
                 'approved': event.approved_against_budget(),
                 'remaining': event.budget_remaining(),
             }
@@ -963,8 +976,10 @@ def event_edit(request, pk):
         form = form_class(request.POST, instance=event)
         if form.is_valid():
             event = form.save(commit=False)
-            if form_class not in (EventBudgetForm, EventOrganiserForm):
-                # The committee has reviewed it, so it leaves the proposals queue.
+            if event.proposed_by_id and event.accepting_requests:
+                # Opening a proposal accepts it, so its proposer hears about it like any other.
+                if not _tell_proposer(event, accepted=True):
+                    messages.warning(request, 'The proposer could not be emailed. Let them know directly.')
                 event.proposed_by = None
             event.save()
             form.save_m2m()
@@ -1053,7 +1068,7 @@ def event_reject(request, pk):
     name = event.name
     event.delete()
     audit('event.rejected', user=request.user, target=name, detail=reason or 'no reason given')
-    messages.error(request, f'{name} rejected and the proposer has been told.' if emailed else f'{name} rejected.')
+    messages.success(request, f'{name} rejected and the proposer has been told.' if emailed else f'{name} rejected.')
     if not emailed:
         messages.warning(request, 'The proposer could not be emailed. Let them know directly.')
     return _back(request)
@@ -1384,6 +1399,9 @@ def request_submit(request, pk):
     if owing:
         _tell_about_refund(request, owing)
         return redirect('request_detail', pk=pk)
+    if not travel_request.event.is_open_for_requests():
+        messages.error(request, f'{travel_request.event.name} is no longer taking requests.')
+        return redirect('request_detail', pk=pk)
 
     try:
         transition_request(travel_request, RequestState.SUBMITTED, request.user)
@@ -1403,6 +1421,8 @@ def _set_advance(travel_request, data):
     try:
         amount = Decimal(raw)
     except InvalidOperation:
+        return 'The advance amount is not a number.'
+    if not amount.is_finite():
         return 'The advance amount is not a number.'
     currency = data.get('advance_currency', '')
     approved = dict(travel_request.totals_approved())
@@ -1466,6 +1486,8 @@ def _apply_approved_amounts(travel_request, data):
     allowed = {*settings.PAYOUT_CURRENCIES, travel_request.payout_currency()}
     expenses = {str(e.pk): e for e in travel_request.expenses.all()}
     rate_end = exchange_rates.window_end_for(travel_request.event)
+    if any(eid not in data.getlist('expense_id') and e.approved_amount is None for eid, e in expenses.items()):
+        return 'The requester has added an expense since you opened this page. Check it, then approve again.'
     for eid in data.getlist('expense_id'):
         expense = expenses.get(eid)
         if expense is None:
@@ -1485,6 +1507,9 @@ def _apply_approved_amounts(travel_request, data):
         if currency != expense.estimated_currency:
             exchange_rates.ensure_recent()
         exchange_rates.lock_approval_rate(expense, rate_end)
+        if expense.approved_above_request():
+            return (f'{expense.get_category_display()}: no more than the '
+                    f'{expense.estimated_amount} {expense.estimated_currency} asked for can be approved.')
         expense.save(update_fields=[
             'approved_amount', 'approved_currency', 'approval_rate', 'approval_rate_date',
         ])
@@ -1502,6 +1527,13 @@ def _lock_budget(event):
     Event.objects.select_for_update().get(pk=event.pk)
 
 
+def _outside_budget_currency(travel_request):
+    """True when money is approved in a currency the event's budget does not count."""
+    event = travel_request.event
+    return event.budget is not None and any(
+        amount and currency != event.budget_currency for currency, amount in travel_request.totals_approved())
+
+
 def _check_budget(travel_request, data, notes, may_overspend=True):
     """
     Refuse an approval that takes the event past its budget, unless overridden.
@@ -1512,6 +1544,11 @@ def _check_budget(travel_request, data, notes, may_overspend=True):
     can go past it. Returns the notes to record and an error or None.
     """
     event = travel_request.event
+    if not may_overspend and _outside_budget_currency(travel_request):
+        return notes, (
+            f'The budget for {event.name} is in {event.budget_currency}. '
+            f'Approve every line in {event.budget_currency}, or ask the committee to approve it.'
+        )
     remaining = event.budget_remaining()
     if remaining is None or remaining >= 0:
         return notes, None
@@ -1535,7 +1572,7 @@ def _check_budget(travel_request, data, notes, may_overspend=True):
 def request_batch_review(request):
     """Approve or reject several submitted requests in one go."""
     action = request.POST.get('action')
-    ids = request.POST.getlist('request_ids')
+    ids = [i for i in request.POST.getlist('request_ids') if i.isdecimal()]
     # The same rules as a single review, since these notes go into the history too.
     notes_form = RejectForm({'notes': request.POST.get('notes', '')})
     if request.POST.get('notes', '').strip() and not notes_form.is_valid():
@@ -1583,7 +1620,8 @@ def request_batch_review(request):
                         expense.approved_currency = expense.estimated_currency
                         expense.save(update_fields=['approved_amount', 'approved_currency'])
                 remaining = travel_request.event.budget_remaining()
-                if remaining is not None and remaining < 0:
+                if (remaining is not None and remaining < 0) or (
+                        not profile.is_tsp and _outside_budget_currency(travel_request)):
                     # Going over budget needs a deliberate decision, which a
                     # batch cannot record, so it waits for a single review.
                     transaction.set_rollback(True)
@@ -1604,7 +1642,7 @@ def request_batch_review(request):
             else f'{reviewed} request{"s" if reviewed != 1 else ""}'
         )
         if action == 'reject':
-            messages.error(request, f'{which} rejected.')
+            messages.success(request, f'{which} rejected.')
         else:
             messages.success(request, f'{which} approved.')
     if own:
@@ -1616,8 +1654,8 @@ def request_batch_review(request):
     if over_budget:
         messages.warning(
             request,
-            f'Not approved, as they would go over the event budget: {", ".join(over_budget)}. '
-            'Review them one at a time to approve over budget.',
+            f'Not approved, as they would go over the event budget or are not in its currency: {", ".join(over_budget)}. '
+            'Review them one at a time.',
         )
     if not_yours:
         messages.warning(request, f'Left {not_yours} request{"s" if not_yours != 1 else ""} for events you do not organise.')
@@ -1647,7 +1685,7 @@ def request_reject(request, pk):
             transition_request(
                 travel_request, RequestState.REJECTED, request.user, form.cleaned_data['notes'],
             )
-            messages.error(request, 'Request rejected.')
+            messages.success(request, 'Request rejected.')
         except StateTransitionError as e:
             messages.error(request, str(e))
     else:
@@ -1657,9 +1695,11 @@ def request_reject(request, pk):
 
 @login_required
 @require_POST
+@transaction.atomic
 def request_cancel(request, pk):
     """Cancel a request as its owner, the TSP committee, or finance once it waits for payment."""
-    travel_request = get_object_or_404(TravelRequest, pk=pk)
+    # Locked as a payment locks it, so money cannot start moving between the checks and the change.
+    travel_request = get_object_or_404(TravelRequest.objects.select_for_update(), pk=pk)
     profile = get_profile(request.user)
     is_owner = travel_request.user_id == request.user.id
     waits_for_payment = travel_request.state == RequestState.SUBMITTED_FOR_PAYMENT
@@ -1678,7 +1718,7 @@ def request_cancel(request, pk):
 
     try:
         transition_request(travel_request, RequestState.CANCELLED, request.user)
-        messages.error(request, 'Request cancelled.')
+        messages.success(request, 'Request cancelled.')
     except StateTransitionError as e:
         messages.error(request, str(e))
     return redirect('request_detail', pk=pk)
@@ -1759,9 +1799,11 @@ def request_actuals(request, pk):
 
 @login_required
 @require_POST
+@transaction.atomic
 def request_submit_for_payment(request, pk):
     """Move an accepted request to finance queue when all documents are uploaded."""
-    travel_request = get_object_or_404(TravelRequest, pk=pk)
+    # Locked as a payment locks it, so money cannot start moving between the checks and the change.
+    travel_request = get_object_or_404(TravelRequest.objects.select_for_update(), pk=pk)
     if travel_request.user_id != request.user.id:
         raise PermissionDenied
 
@@ -1774,6 +1816,13 @@ def request_submit_for_payment(request, pk):
     if not travel_request.has_all_required_documents():
         missing = ', '.join(travel_request.missing_document_kinds())
         messages.error(request, f'Missing required documents: {missing}')
+        return redirect('request_detail', pk=pk)
+
+    if not travel_request.can_claim_now():
+        messages.error(
+            request,
+            f'Claims open when {travel_request.event.name} starts. The committee can allow yours earlier.',
+        )
         return redirect('request_detail', pk=pk)
 
     if travel_request.event.reimbursement_window_closed():
@@ -1829,9 +1878,36 @@ def request_take_back(request, pk):
 
 
 @login_required
+@group_required(GROUP_TSP)
+@require_POST
+def request_early_claim(request, pk):
+    """The committee lets one requester claim before the event starts, or takes that back."""
+    from profile.services.email_notifications import notify_early_claim_email
+
+    travel_request = get_object_or_404(TravelRequest, pk=pk)
+    if travel_request.user_id == request.user.id:
+        messages.error(request, 'You cannot decide this for your own request. Another committee member has to.')
+        return redirect('request_detail', pk=pk)
+    if travel_request.state not in (RequestState.APPROVED, RequestState.ACCEPTED):
+        messages.error(request, 'Only an approved or accepted request can be claimed early.')
+        return redirect('request_detail', pk=pk)
+    allowed = request.POST.get('allow') == '1'
+    travel_request.early_claim_allowed = allowed
+    travel_request.save(update_fields=['early_claim_allowed', 'updated_at'])
+    audit('request.early_claim_allowed' if allowed else 'request.early_claim_stopped',
+          user=request.user, target=f'request {travel_request.pk}')
+    if allowed:
+        notify_early_claim_email(travel_request)
+    messages.success(request, 'The requester can now claim before the event.' if allowed
+                     else 'The requester has to wait for the event before claiming.')
+    return redirect('request_detail', pk=pk)
+
+
+@login_required
 @require_POST
 def request_advance(request, pk):
     """Ask finance to pay the advance the committee allowed, before the event."""
+    from profile.services.email_notifications import notify_advance_requested_email
     from profile.services.push_notifications import send_push_to_group
 
     travel_request = get_object_or_404(TravelRequest, pk=pk)
@@ -1853,6 +1929,7 @@ def request_advance(request, pk):
         url=reverse('request_detail', args=[pk]),
         exclude_user=request.user,
     )
+    notify_advance_requested_email(travel_request, request.user)
     messages.success(request, 'Advance requested. Finance will pay it before the event.')
     return redirect('request_detail', pk=pk)
 
@@ -1898,8 +1975,10 @@ def request_comment(request, pk, travel_request, profile):
         comment.request = travel_request
         comment.user = request.user
         comment.save()
+        from profile.services.email_notifications import notify_request_comment_email
         from profile.services.push_notifications import notify_request_comment
         notify_request_comment(travel_request, request.user, internal=comment.internal)
+        notify_request_comment_email(travel_request, request.user, internal=comment.internal)
         messages.success(request, 'Comment added.')
     return redirect('request_detail', pk=pk)
 
@@ -2120,8 +2199,9 @@ def reports(request):
         ])
         for req in requests_list:
             payment = req.settled_payment
-            paid = payment.amount if payment else ''
-            paid_currency = payment.currency if payment else ''
+            totals_paid = req.totals_paid()
+            paid = '; '.join(str(amount) for _, amount in totals_paid)
+            paid_currency = '; '.join(currency for currency, _ in totals_paid)
             method = payment.method_label if payment else ''
             # An amount without its currency is not worth exporting.
             approved = '; '.join(f'{amount} {currency}'

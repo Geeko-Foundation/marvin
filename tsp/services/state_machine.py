@@ -1,5 +1,6 @@
 """Travel request lifecycle transitions and audit history."""
 
+from django.db import transaction
 from django.utils import timezone
 
 from profile.audit_log import record
@@ -51,31 +52,37 @@ def transition_request(travel_request, to_state, user, notes=''):
             f'to {RequestState(to_state).label}.'
         )
 
-    travel_request.state = to_state
-    now = timezone.now()
+    with transaction.atomic():
+        # Locked and compared, so two changes at the same moment cannot save over each other.
+        current = type(travel_request).objects.select_for_update().values_list('state', flat=True).get(pk=travel_request.pk)
+        if current != from_state:
+            raise StateTransitionError(
+                f'{travel_request.reference} has just changed to {RequestState(current).label}. Reload the page.')
+        travel_request.state = to_state
+        now = timezone.now()
 
-    if to_state == RequestState.APPROVED:
-        travel_request.approved_at = now
-    elif to_state == RequestState.ACCEPTED:
-        travel_request.accepted_at = now
-        travel_request.accepted_by = user
+        if to_state == RequestState.APPROVED:
+            travel_request.approved_at = now
+        elif to_state == RequestState.ACCEPTED:
+            travel_request.accepted_at = now
+            travel_request.accepted_by = user
 
-    travel_request.save()
+        travel_request.save()
 
-    record(
-        'request.state_change',
-        user=user,
-        target=f'request {travel_request.pk}',
-        detail=f'{from_state} -> {to_state}' + (f': {notes}' if notes else ''),
-    )
+        record(
+            'request.state_change',
+            user=user,
+            target=f'request {travel_request.pk}',
+            detail=f'{from_state} -> {to_state}' + (f': {notes}' if notes else ''),
+        )
 
-    StateHistory.objects.create(
-        request=travel_request,
-        from_state=from_state,
-        to_state=to_state,
-        user=user,
-        notes=notes or None,
-    )
+        StateHistory.objects.create(
+            request=travel_request,
+            from_state=from_state,
+            to_state=to_state,
+            user=user,
+            notes=notes or None,
+        )
 
     from profile.services.push_notifications import notify_request_state_change
     notify_request_state_change(travel_request, from_state, to_state, user, notes)

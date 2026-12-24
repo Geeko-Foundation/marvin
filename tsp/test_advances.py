@@ -42,6 +42,8 @@ class TakeBackTests(TestCase):
     def setUp(self):
         self.owner = make_requester('tbowner')
         self.request = make_request(self.owner, RequestState.SUBMITTED_FOR_PAYMENT, actual='400')
+        self.request.early_claim_allowed = True
+        self.request.save()
 
     def test_the_requester_can_take_it_back_and_resubmit(self):
         self.client.force_login(self.owner)

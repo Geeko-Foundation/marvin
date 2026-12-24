@@ -1,8 +1,10 @@
 import json
 import logging
+import time
 
 from django.conf import settings
 from django.contrib import messages
+from django.core.cache import caches
 from django.core.exceptions import PermissionDenied
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -254,6 +256,23 @@ def batch_export(request):
 
 
 @_require_payment_permission
+@require_POST
+def undo_export(request):
+    """Put a request back in the queue when the batch file it was in was never used."""
+    form = ProcessPaymentForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, 'Invalid payment data.')
+        return redirect('payments:dashboard')
+    try:
+        reference = PaymentService().undo_export(form.cleaned_data['object_id'], request.user)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f'{reference} is back in the queue.')
+    return redirect('payments:dashboard')
+
+
+@_require_payment_permission
 def payment_status(request, pk):
     """
     JSON endpoint to refresh and return status for one ``PaymentRecord``.
@@ -335,6 +354,10 @@ def gateway_currencies(request, gateway_id):
     return JsonResponse({'currencies': gateway.supported_currencies()})
 
 
+# Enough to see that something is wrong, without letting a stranger fill the log.
+UNSIGNED_LOGGED_PER_HOUR = 20
+
+
 def _log_webhook(request, signed):
     """
     Note every delivery in the Wise log, and keep the body of the signed ones.
@@ -343,6 +366,11 @@ def _log_webhook(request, signed):
     log would otherwise hold whatever a stranger chose to send, at any size.
     """
     if not signed:
+        key = f'wise-unsigned:{int(time.time()) // 3600}'
+        limits = caches['limits']
+        limits.add(key, 0, 3600)
+        if limits.incr(key) > UNSIGNED_LOGGED_PER_HOUR:
+            return
         body = {'unsigned': f'{len(request.body)} bytes, not kept'}
     else:
         try:

@@ -317,14 +317,22 @@ def open_account(request, app_label, model, pk):
     return redirect('funds:account', pk=account.pk)
 
 
+def _typed_amount(request):
+    """The amount typed in. A comma is refused, since 12,50 and 1,250 mean different things to different people."""
+    amount = Decimal((request.POST.get('amount') or '').strip())
+    if not amount.is_finite():
+        raise InvalidOperation
+    return amount
+
+
 @finance_required
 @require_POST
 def fund(request, pk):
     account = get_object_or_404(FundAccount, pk=pk, kind=AccountKind.EVENT)
     try:
-        amount = Decimal((request.POST.get('amount') or '').replace(',', ''))
+        amount = _typed_amount(request)
     except InvalidOperation:
-        messages.error(request, 'Enter the amount as a number.')
+        messages.error(request, 'Enter the amount as a number without commas, such as 1250.50.')
         return redirect('funds:account', pk=pk)
     warning = _over_budget_warning(request, account, amount)
     if warning:
@@ -513,9 +521,9 @@ def setup(request, app_label, model, pk):
                 if account is None:
                     raise lifecycle.LifecycleError('Open the event account first.')
                 try:
-                    amount = Decimal((request.POST.get('amount') or '').replace(',', ''))
+                    amount = _typed_amount(request)
                 except InvalidOperation:
-                    raise lifecycle.LifecycleError('Enter the amount as a number.') from None
+                    raise lifecycle.LifecycleError('Enter the amount as a number without commas, such as 1250.50.') from None
                 warning = _over_budget_warning(request, account, amount)
                 if warning:
                     raise lifecycle.LifecycleError(warning)

@@ -71,7 +71,7 @@
             <td>{{ req.user.profile.country|default:"-" }}</td>
             <td><span class="badge {{ req.state|state_badge }} badge-sm whitespace-nowrap">{{ req.get_state_display }}</span></td>
             <td class="whitespace-nowrap">{% for currency, amount in req.totals_approved %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
-            <td class="whitespace-nowrap">{% with paid=req.settled_payment %}{% if paid %}{{ paid.amount|floatformat:"2g" }} {{ paid.currency }}{% else %}-{% endif %}</td>
+            <td class="whitespace-nowrap">{% with paid=req.settled_payment %}{% for currency, amount in req.totals_paid %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% empty %}-{% endfor %}</td>
             <td>{% if paid %}{{ paid.method_label }}{% else %}-{% endif %}{% endwith %}</td>
           </tr>
           {% empty %}

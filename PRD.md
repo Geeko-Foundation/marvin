@@ -426,6 +426,7 @@ Lists are paginated. Sections refresh through htmx while nobody is typing in the
 ### 7.4 Review & Approval
 
 - The committee, or an event's organiser, sets approved amounts per line, starting from the event's share (`approval_percent`)
+- No line can be approved for more than was asked for
 - Approvals that would exceed the event's budget are refused; the committee may override deliberately, and the overage is written into the history
 - The committee may allow an advance at approval
 - Reject requires notes; batch review approves or rejects several requests at once
@@ -435,6 +436,7 @@ Lists are paginated. Sections refresh through htmx while nobody is typing in the
 - The requester accepts on a page with required confirmations
 - After the event they report what each approved line actually cost (`/requests/<id>/actuals/`)
 - If an advance was allowed they can ask finance to pay it before the event; once paid, the final payment is reduced by it, and any amount owed back is shown and settled by finance (`/requests/<id>/settle/`)
+- Claims open when the event starts. The committee can allow one request to claim earlier
 - Claims must be submitted before the event's reimbursement deadline: `reimbursements_open_until`, or `REIMBURSEMENT_WINDOW_DAYS` (default 30) after the event ends
 
 ### 7.6 Comments & Documents
@@ -553,6 +555,7 @@ The request list (`/requests/`) keeps its Open and Closed tabs and status filter
 | `/payments/process/` | Pay one request |
 | `/payments/send-to-wise/` | Create Wise batch groups for everything waiting |
 | `/payments/batch-export/` | Wise CSV download |
+| `/payments/undo-export/` | Put a request back in the queue when its CSV file was never used |
 | `/payments/<id>/status/` | Refresh one payment's status |
 | `/payments/webhooks/wise/` | Wise webhook (signature checked) |
 | `/payments/gateways/<id>/currencies/` | Supported currencies |
@@ -751,7 +754,7 @@ Each kind below can be muted per user. Anything not listed, such as a payment co
 
 ### 11.3 Claim Reminders
 
-`python manage.py send_claim_reminders` emails requesters 14, 7 and 1 days before their reimbursement deadline (`--dry-run`, `--days`). It is meant to run daily from a scheduler.
+`python manage.py send_claim_reminders` emails requesters 14, 7 and 1 days before their reimbursement deadline (`--dry-run`, `--days`). `marvin-housekeeping.service` runs it hourly; each person is reminded once per deadline step.
 
 ---
 
@@ -795,7 +798,6 @@ Each kind below can be muted per user. Anything not listed, such as a payment co
 | Wise funding | Personal-token accounts cannot fund through the API; finance approves payments in Wise |
 | Push needs HTTPS | Browsers require a secure context |
 | Funding calls unproven against Wise | Account details for an event account, converting between balances with a personal token, and statements are not yet proven. Run `funds_sweep --dry-run` and a small supervised transfer first (`todo/event-funds-and-inbound-payments.md`) |
-| Claim reminders need a scheduler | The command does not schedule itself |
 
 ### 14.3 Operations
 
@@ -836,7 +838,7 @@ Each kind below can be muted per user. Anything not listed, such as a payment co
 | Task | Priority |
 |---|---|
 | First production deployment and end-to-end test against Wise | High |
-| Schedule `send_claim_reminders` and `fetch_exchange_rates` | Medium |
+| Schedule `fetch_exchange_rates` | Medium |
 | SSO/OAuth (Keycloak, GitHub) | Medium |
 | S3-compatible document storage | Medium |
 | REST/JSON API | Low |

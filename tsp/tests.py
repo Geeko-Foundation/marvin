@@ -551,6 +551,8 @@ class ActualCostTests(TestCase):
 
     def test_a_request_cannot_go_to_finance_without_actual_costs(self):
         self._expense(600)
+        self.request.early_claim_allowed = True
+        self.request.save()
         for kind in ('receipt', 'invoice', 'signed_form'):
             Document.objects.create(
                 request=self.request, kind=kind, size=9, uploaded_by=self.owner,
