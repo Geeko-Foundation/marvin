@@ -30,6 +30,8 @@
     <h2 class="card-title">Pending Review Queue</h2>
     {% if pending %}
     <form method="post" action="{% url 'request_batch_review' %}">
+    {# Enter presses a form's first submit button. This one is disabled, so Enter in the note does nothing. #}
+    <button type="submit" disabled hidden></button>
       {% csrf_token %}
     <div class="overflow-x-auto">
       <table class="table table-zebra">
