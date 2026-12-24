@@ -95,6 +95,11 @@ class SignupAccountForm(forms.Form):
         label='Confirm password',
         widget=forms.PasswordInput(attrs={'class': INPUT_CLASS, 'autocomplete': 'new-password'}),
     )
+    accept_terms = forms.BooleanField(
+        required=True,
+        error_messages={'required': 'You need to agree to the terms and the privacy policy to create an account.'},
+        widget=forms.CheckboxInput(attrs={'class': 'checkbox checkbox-primary'}),
+    )
 
     def clean_email(self):
         """One account per email, and it has to fit in the username it becomes."""

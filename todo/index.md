@@ -32,7 +32,7 @@ Maintained by the `todo-docs` skill (`.claude/skills/todo-docs/SKILL.md`).
 | ~~[legal-documents](legal-documents.md)~~ | ~~T2: Serve the documents at /terms/ and /privacy/~~ | done | ~~Public `legal_page` view, two routes, `markdown` dependency, links in the page footer~~ |
 | [legal-documents](legal-documents.md) | T3: Fill in the placeholders | open | Grep for bracketed placeholders; lawyer reviews cap and lawful bases |
 | [legal-documents](legal-documents.md) | T4: Decide retention for room records and hotel inquiries | open | None yet, needs a decision on how long to keep them |
-| [legal-documents](legal-documents.md) | T5: Record which version of the terms a user accepted | open | Add terms_version and terms_accepted_at to UserProfile; ask at sign-up |
+| ~~[legal-documents](legal-documents.md)~~ | ~~T5: Record which version of the terms a user accepted~~ | done | ~~Fields on UserProfile, sign-up checkbox, gate that re-asks when TERMS_VERSION changes~~ |
 | [pluggable-bank-providers](pluggable-bank-providers.md) | T1: Decide whether to start (needs a real second adopter) | open | None yet, needs a decision on who the second adopter is and which bank |
 | [pluggable-bank-providers](pluggable-bank-providers.md) | T2: Decide where bank details live | open | None yet, prefer the plug-in holding them over Marvin storing them |
 | ~~[pluggable-bank-providers](pluggable-bank-providers.md)~~ | ~~T3: Write down the rule for contributors, now~~ | done | ~~Added to CONTRIBUTING.md and a new CLAUDE.md~~ |

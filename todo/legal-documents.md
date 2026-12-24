@@ -1,6 +1,6 @@
 # TODO: Terms and Privacy Policy
 
-Status: T1 and T2 done (documents served, chat messages deleted); placeholders and retention still open. Updated 2026-12-24.
+Status: T1, T2 and T5 done; placeholders and retention (T3, T4) still open. Updated 2026-12-24.
 
 ## Context
 
@@ -40,8 +40,10 @@ once all payments for it are completed. The code does not do that yet: `chat.Mes
   - *Suggestion:* none yet, needs a decision on how long to keep them; then delete them in the same housekeeping
     step as T1 and fill in the privacy policy's retention list.
 
-- [ ] **T5: Record which version of the terms a user accepted.** The original policy mentioned this; Marvin does not
-  store it. The signed form only says "I agree to the program terms and conditions".
+- [x] ~~**T5: Record which version of the terms a user accepted.**~~ Done: `terms_version` and `terms_accepted_at` on
+  `UserProfile` (migration `0010`), a required checkbox on sign-up, and a gate in `RequesterOnboardingMiddleware` (`tsp/middleware.py`) that sends
+  anyone on an older version to `/terms/accept/`. Raise `TERMS_VERSION` to ask everyone again. `TERMS_ENFORCED` is on in
+  production only. The privacy policy mentions it. The signed form's wording is unchanged.
   - *Suggestion:* add `terms_version` and `terms_accepted_at` to `UserProfile`, ask at sign-up
     (`templates/tsp/requests/signed_form.html` or the wizard), and re-ask when the version changes. Then mention it
     in the privacy policy again.

@@ -60,6 +60,7 @@ class FormRuleTests(TestCase):
             'username': 'newperson', 'email': 'n@example.org',
             'first_name': '<script>alert(1)</script>', 'last_name': 'Smith',
             'password1': 'a-Long-pass-phrase-9', 'password2': 'a-Long-pass-phrase-9',
+            'accept_terms': 'on',
         })
         from django.contrib.auth.models import User
         self.assertFalse(User.objects.filter(username='newperson').exists())

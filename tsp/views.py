@@ -189,6 +189,24 @@ def legal_page(request, name):
     return render(request, 'legal/page.html', {'title': LEGAL_PAGES[name], 'body': mark_safe(body)})
 
 
+@login_required
+def terms_accept(request):
+    """Ask someone who has not agreed to the current terms to do so, then send them on."""
+    profile = get_profile(request.user)
+    target = request.POST.get('next') or request.GET.get('next') or ''
+    if not url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        target = reverse('dashboard')
+    if profile.has_accepted_terms():
+        return redirect(target)
+    error = False
+    if request.method == 'POST':
+        if request.POST.get('accept_terms'):
+            profile.accept_terms()
+            return redirect(target)
+        error = True
+    return render(request, 'tsp/terms_accept.html', {'next': target, 'error': error})
+
+
 def login_view(request):
     """Authenticate with email (or older username) and password; honor ``next``."""
     if request.user.is_authenticated:
@@ -260,6 +278,7 @@ def signup_account(request):
             user = form.save()
             user.is_active = False
             user.save(update_fields=['is_active'])
+            get_profile(user).accept_terms()
             sent = send_activation_email(request, user)
             return render(request, 'tsp/signup/check_email.html', {
                 'email': user.email, 'wizard_step': 1, 'send_failed': not sent,

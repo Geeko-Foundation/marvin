@@ -1,6 +1,6 @@
 # {{ app_name }} – Privacy Policy
 
-Version 1.0 · Effective 1st December 2026
+Version {{ terms_version }} · Effective 1st December 2026
 
 This policy explains what personal data **{{ org_name }}** ("**{{ org_name }}**", "**we**", "**us**") collects when you
 use {{ app_name }}, the {{ app_tagline }} (the "**Service**"), why, who we share it with, how long we keep it, and
@@ -16,6 +16,8 @@ your rights.
 **Profile data.** Phone number and postal address (street, city, state, postal code, country), which we need to pay you and to check who is being paid.
 
 **Banking data.** The payout method and currency you choose, and the identifier of your recipient at Wise, with the time it was verified. You enter your bank details to **Wise**; **we do not store your bank account or card numbers**.
+
+**Agreement to these documents.** The version of the terms you agreed to and when, so we can show what you agreed to and ask again if they change.
 
 **Security data.** Whether your email is confirmed; two-step sign-in details (a secret for your authenticator app and
 hashed backup codes); and your session.

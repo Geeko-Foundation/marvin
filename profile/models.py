@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from marvin.audit import AuditModel
 
@@ -63,6 +64,9 @@ class UserProfile(AuditModel):
     banking_currency = models.CharField(max_length=3, default='EUR')
     wise_account_id = models.PositiveIntegerField(blank=True, null=True)
     wise_recipient_verified_at = models.DateTimeField(blank=True, null=True)
+    # The terms version this person last agreed to, and when. Empty until they have.
+    terms_version = models.CharField(max_length=20, blank=True)
+    terms_accepted_at = models.DateTimeField(blank=True, null=True)
 
     class Meta:
         db_table = 'tsp_userprofile'
@@ -169,6 +173,16 @@ class UserProfile(AuditModel):
         if self.requires_wise_banking and not self.is_wise_recipient_ready():
             return 'signup_banking'
         return None
+
+    def has_accepted_terms(self) -> bool:
+        """True when they have agreed to the version of the terms now in force."""
+        return self.terms_version == settings.TERMS_VERSION
+
+    def accept_terms(self) -> None:
+        """Record that they agreed to the current terms, now."""
+        self.terms_version = settings.TERMS_VERSION
+        self.terms_accepted_at = timezone.now()
+        self.save(update_fields=['terms_version', 'terms_accepted_at'])
 
     def banking_summary(self) -> str:
         """Human-readable Wise recipient summary for templates and status checks."""

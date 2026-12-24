@@ -1,7 +1,10 @@
-"""Redirect requestors through onboarding until profile and Wise setup are complete."""
+"""Redirect people to agree to the terms, and requestors through onboarding until profile and Wise setup are complete."""
 
+from urllib.parse import quote
+
+from django.conf import settings
 from django.shortcuts import redirect
-from django.urls import Resolver404, resolve
+from django.urls import Resolver404, resolve, reverse
 
 from profile.decorators import get_profile
 from profile.services.wise_verification import verification_state
@@ -23,6 +26,10 @@ ONBOARDING_URL_NAMES = {
     'check_wise_account',
     'login',
     'logout',
+    # The documents themselves, and the page that asks for agreement to them.
+    'terms',
+    'privacy',
+    'terms_accept',
     # Two-step sign-in comes first: its middleware sends people here, so
     # sending them back to onboarding would bounce between the two forever.
     'two_factor_setup',
@@ -74,6 +81,12 @@ class RequesterOnboardingMiddleware:
         """Enforce onboarding before passing the request to downstream views."""
         if not _is_exempt(request):
             profile = get_profile(request.user)
+            # Everyone, whatever their role, agrees to the current terms first.
+            if settings.TERMS_ENFORCED and not profile.has_accepted_terms():
+                target = reverse('terms_accept')
+                if request.method == 'GET':
+                    target += '?next=' + quote(request.get_full_path())
+                return redirect(target)
             # Committee and finance users often hold Requester too. Sending them
             # through the payout wizard would block their review work, so the
             # requirement is enforced when they create or submit a request.

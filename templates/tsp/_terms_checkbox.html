@@ -1,0 +1,5 @@
+<label class="label cursor-pointer justify-start gap-3">
+  <input type="checkbox" name="accept_terms" value="on" class="checkbox checkbox-primary" required{% if checked %} checked{% endif %}>
+  <span class="label-text">I agree to the <a class="link" href="{% url 'terms' %}" target="_blank" rel="noopener">terms and conditions</a>
+    and have read the <a class="link" href="{% url 'privacy' %}" target="_blank" rel="noopener">privacy policy</a></span>
+</label>

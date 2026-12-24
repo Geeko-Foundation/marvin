@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block title %}Terms and privacy policy{% endblock %}
+
+{% block content %}
+<div class="max-w-lg mx-auto">
+  <div class="card bg-base-100 shadow-xl">
+    <div class="card-body">
+      <h1 class="text-3xl font-bold">Before you carry on</h1>
+      <p class="text-sm opacity-70">
+        {{ app_name }} has terms and a privacy policy (version {{ terms_version }}). Please read them and agree to carry on.
+      </p>
+      <form method="post" class="grid gap-4 mt-2">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        {% include "tsp/_terms_checkbox.html" with checked=False %}
+        {% if error %}<div class="alert alert-error" role="alert"><span>You need to agree to carry on.</span></div>{% endif %}
+        <button type="submit" class="btn btn-primary w-full">Agree and continue</button>
+      </form>
+      <form method="post" action="{% url 'logout' %}" class="text-center">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-link btn-sm">Sign out instead</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
