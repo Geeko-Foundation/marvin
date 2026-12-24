@@ -486,7 +486,9 @@
           </form>
           {% endif %}
 
-          {% if not travel_request.state == 'accepted' or travel_request.user_id != user.id %}
+          {% if not travel_request.has_been_approved %}
+          <button type="button" class="btn btn-sm btn-outline" disabled aria-describedby="print-form-note">Print Form</button>
+          {% elif travel_request.state != 'accepted' or travel_request.user_id != user.id %}
           <a href="{% url 'request_form' travel_request.pk %}" class="btn btn-sm btn-outline" target="_blank">Print Form</a>
           {% endif %}
           {% if travel_request.state == 'draft' or travel_request.state == 'submitted' or travel_request.state == 'approved' or travel_request.state == 'accepted' or travel_request.state == 'submitted_for_payment' %}
@@ -499,6 +501,9 @@
           {% endif %}
           {% endif %}
         </div>
+        {% if not travel_request.has_been_approved %}
+        <p id="print-form-note" class="text-sm opacity-80">The form can be printed once the request is approved.</p>
+        {% endif %}
       </div>
     </div>
 

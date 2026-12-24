@@ -361,6 +361,13 @@ class TravelRequest(AuditModel):
         """True while the request is still in draft or submitted (pre-review edit)."""
         return self.state in (RequestState.DRAFT, RequestState.SUBMITTED)
 
+    def has_been_approved(self):
+        """Approved and still going ahead, so its amounts are ones worth printing and signing."""
+        return self.state in (
+            RequestState.APPROVED, RequestState.ACCEPTED,
+            RequestState.SUBMITTED_FOR_PAYMENT, RequestState.PAID,
+        )
+
     def _open_payments(self, purpose):
         return self.payments.filter(purpose=purpose).exclude(status__in=['failed', 'cancelled'])
 
