@@ -1502,6 +1502,9 @@ def _apply_approved_amounts(travel_request, data):
         if currency != expense.estimated_currency:
             exchange_rates.ensure_recent()
         exchange_rates.lock_approval_rate(expense, rate_end)
+        if expense.approved_above_request():
+            return (f'{expense.get_category_display()}: no more than the '
+                    f'{expense.estimated_amount} {expense.estimated_currency} asked for can be approved.')
         expense.save(update_fields=[
             'approved_amount', 'approved_currency', 'approval_rate', 'approval_rate_date',
         ])
@@ -1801,6 +1804,13 @@ def request_submit_for_payment(request, pk):
         messages.error(request, f'Missing required documents: {missing}')
         return redirect('request_detail', pk=pk)
 
+    if not travel_request.can_claim_now():
+        messages.error(
+            request,
+            f'Claims open when {travel_request.event.name} starts. The committee can allow yours earlier.',
+        )
+        return redirect('request_detail', pk=pk)
+
     if travel_request.event.reimbursement_window_closed():
         messages.error(
             request,
@@ -1850,6 +1860,32 @@ def request_take_back(request, pk):
             notes='Taken back from the payment queue to edit.',
         )
     messages.success(request, 'Taken back. Fix your costs or documents, then submit for payment again.')
+    return redirect('request_detail', pk=pk)
+
+
+@login_required
+@group_required(GROUP_TSP)
+@require_POST
+def request_early_claim(request, pk):
+    """The committee lets one requester claim before the event starts, or takes that back."""
+    from profile.services.email_notifications import notify_early_claim_email
+
+    travel_request = get_object_or_404(TravelRequest, pk=pk)
+    if travel_request.user_id == request.user.id:
+        messages.error(request, 'You cannot decide this for your own request. Another committee member has to.')
+        return redirect('request_detail', pk=pk)
+    if travel_request.state not in (RequestState.APPROVED, RequestState.ACCEPTED):
+        messages.error(request, 'Only an approved or accepted request can be claimed early.')
+        return redirect('request_detail', pk=pk)
+    allowed = request.POST.get('allow') == '1'
+    travel_request.early_claim_allowed = allowed
+    travel_request.save(update_fields=['early_claim_allowed', 'updated_at'])
+    audit('request.early_claim_allowed' if allowed else 'request.early_claim_stopped',
+          user=request.user, target=f'request {travel_request.pk}')
+    if allowed:
+        notify_early_claim_email(travel_request)
+    messages.success(request, 'The requester can now claim before the event.' if allowed
+                     else 'The requester has to wait for the event before claiming.')
     return redirect('request_detail', pk=pk)
 
 

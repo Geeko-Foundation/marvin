@@ -333,12 +333,16 @@
           <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-outline btn-sm">Update costs</a>
         </div>
         {% else %}
-
+        {% if not travel_request.can_claim_now %}
+        <p class="text-sm opacity-80">Everything is in. You can submit once the event starts on {{ travel_request.event.start_date|date:"j M Y" }}. The committee can allow it earlier.</p>
+        {% endif %}
         <div class="card-actions mt-2">
+          {% if travel_request.can_claim_now %}
           <form method="post" action="{% url 'request_submit_for_payment' travel_request.pk %}">
             {% csrf_token %}
             <button type="submit" class="btn btn-success btn-sm">Submit for payment</button>
           </form>
+          {% endif %}
           <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-outline btn-sm">Update costs</a>
         </div>
         {% endif %}
@@ -457,6 +461,17 @@
             {% csrf_token %}
             <button type="submit" class="btn btn-sm btn-info">Request Advance of {{ travel_request.advance_amount|floatformat:"2g" }} {{ travel_request.advance_currency }}</button>
           </form>
+          {% endif %}
+          {% if profile.is_tsp and travel_request.user_id != user.id %}
+          {% if travel_request.state == 'approved' or travel_request.state == 'accepted' %}
+          {% if travel_request.early_claim_allowed or not travel_request.can_claim_now %}
+          <form method="post" action="{% url 'request_early_claim' travel_request.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="allow" value="{% if travel_request.early_claim_allowed %}0{% else %}1{% endif %}">
+            <button type="submit" class="btn btn-sm btn-outline">{% if travel_request.early_claim_allowed %}Stop Early Claim{% else %}Allow Early Claim{% endif %}</button>
+          </form>
+          {% endif %}
+          {% endif %}
           {% endif %}
           {% if travel_request.can_take_back_from_payment and travel_request.user_id == user.id %}
           <form method="post" action="{% url 'request_take_back' travel_request.pk %}">

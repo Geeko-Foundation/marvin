@@ -185,6 +185,7 @@ The button is refused unless all of these hold:
 
 - every required document is uploaded: receipt, invoice and signed form;
 - every approved line has an **actual cost** reported;
+- the event has started, or the committee has allowed an early claim;
 - the claim window is still open (`reimbursements_open_until`, or 30 days after the event);
 - no advance payment is still on its way. Wait until the advance has arrived.
 
@@ -477,10 +478,10 @@ Things that happen without anyone clicking.
 | What | When | Effect |
 |---|---|---|
 | `manage.py lodging_housekeeping` | Hourly (`marvin-housekeeping.timer`) | Reminds quiet hotels, marks "no reply", warns rooms 24h and 6h before a hold ends, marks holds expired, fetches missing hotel pictures |
-| `manage.py send_claim_reminders` | Meant to run daily from a scheduler | Emails requesters 14, 7 and 1 days before their claim deadline (`--dry-run`, `--days`) |
+| `manage.py send_claim_reminders` | Hourly, from `marvin-housekeeping.service` | Emails requesters 14, 7 and 1 days before their claim deadline (`--dry-run`, `--days`) |
 | `manage.py fetch_exchange_rates` | Scheduled | Stores daily reference rates (ECB via Frankfurter). Guidance only; Wise's quote decides what is paid |
 | Wise webhook `/payments/webhooks/wise/` | When Wise changes a transfer's state | Signature-checked. Updates payment status; a returned payment puts the request back in the payment queue |
 | Queue visits | When finance opens the queue | Refreshes the status of a few transfers |
 
-There is only a timer in the repo for housekeeping. The claim reminders and exchange rates need a scheduler
-set up on the server.
+The housekeeping timer in the repo also sends the claim reminders. Exchange rates need a scheduler set up on the
+server.

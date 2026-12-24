@@ -100,3 +100,14 @@ def notify_advance_requested_email(travel_request: TravelRequest, actor: User) -
                   f'{travel_request.advance_currency} to be paid before the event.'),
         travel_request=travel_request,
     )
+
+
+def notify_early_claim_email(travel_request: TravelRequest) -> None:
+    """Tell the requester they need not wait for the event."""
+    send_to(
+        [travel_request.user],
+        subject=f'You can claim early for travel request {travel_request.reference}',
+        headline=(f'The committee allows you to claim your costs before {travel_request.event.name} starts. '
+                  'Enter what you spent and upload your documents to submit the claim.'),
+        travel_request=travel_request,
+    )

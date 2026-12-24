@@ -53,6 +53,7 @@ class BatchExportTests(TestCase):
         advance = make_request(self.owner, RequestState.ACCEPTED, actual='500')
         advance.advance_amount, advance.advance_currency = Decimal('300'), 'EUR'
         advance.advance_requested_at = timezone.now()
+        advance.early_claim_allowed = True
         advance.save()
         self.service.export_batch('wise-csv', self.finance)
         self.service.process_payment(advance.pk, 'wise-csv', self.finance)
