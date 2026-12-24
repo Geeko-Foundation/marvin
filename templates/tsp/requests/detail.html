@@ -439,8 +439,6 @@
       </div>
     </div>
 
-    {# Without Print Form, some viewers have nothing to do here, so they get no empty card. #}
-    {% if travel_request.has_been_approved or travel_request.user_id == user.id and travel_request.is_editable_by_requester or profile.is_tsp and travel_request.state == 'draft' %}
     <div class="card bg-base-100 shadow-sm">
       <div class="card-body">
         <h2 class="card-title text-lg">Actions</h2>
@@ -473,9 +471,11 @@
           <a href="{% url 'request_accept_page' travel_request.pk %}" class="btn btn-sm btn-warning">Accept Request</a>
           {% endif %}
 
-          {% if travel_request.has_been_approved %}{% if travel_request.state != 'accepted' or travel_request.user_id != user.id %}
+          {% if not travel_request.has_been_approved %}
+          <button type="button" class="btn btn-sm btn-outline" disabled aria-describedby="print-form-note">Print Form</button>
+          {% elif travel_request.state != 'accepted' or travel_request.user_id != user.id %}
           <a href="{% url 'request_form' travel_request.pk %}" class="btn btn-sm btn-outline" target="_blank">Print Form</a>
-          {% endif %}{% endif %}
+          {% endif %}
           {% if travel_request.state == 'draft' or travel_request.state == 'submitted' or travel_request.state == 'approved' or travel_request.state == 'accepted' or travel_request.state == 'submitted_for_payment' %}
           {# A request under review has its own Reject, so the committee is not offered both. #}
           {% if travel_request.user_id == user.id or profile.is_tsp and travel_request.state != 'submitted' or profile.is_finance and travel_request.state == 'submitted_for_payment' %}
@@ -486,9 +486,11 @@
           {% endif %}
           {% endif %}
         </div>
+        {% if not travel_request.has_been_approved %}
+        <p id="print-form-note" class="text-sm opacity-80">The form can be printed once the request is approved.</p>
+        {% endif %}
       </div>
     </div>
-    {% endif %}
 
     <div class="card bg-base-100 shadow-sm">
       <div class="card-body">
