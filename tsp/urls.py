@@ -70,6 +70,8 @@ urlpatterns = [
     path('requests/<int:pk>/documents/<int:doc_id>/delete/', views.request_document_delete,
          name='request_document_delete'),
     path('requests/<int:pk>/form/', views.request_form_printable, name='request_form'),
+    path('requests/<int:pk>/agreement/', views.agreement_sign, name='agreement_sign'),
+    path('requests/<int:pk>/agreement/preview.pdf', views.agreement_preview, name='agreement_preview'),
     path('documents/<int:doc_id>/download/', views.document_download, name='document_download'),
     path('reports/', views.reports, name='reports'),
     path('audit-log/', views.audit_log, name='audit_log'),

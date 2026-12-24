@@ -148,6 +148,10 @@ TWO_FACTOR_ENFORCED = env_bool('TWO_FACTOR_ENFORCED', default=False)
 # in a way people must agree to again; everyone is then asked at their next page (if TERMS_ENFORCED).
 TERMS_VERSION = env('TERMS_VERSION', '1.0')
 TERMS_ENFORCED = env_bool('TERMS_ENFORCED', default=False)
+# PEM text that seals each signed agreement. Make a pair with `manage.py make_signing_cert`.
+# In .env a newline is written as \n. Unset, signing is switched off rather than skipped.
+AGREEMENT_SIGNING_KEY = env('AGREEMENT_SIGNING_KEY').replace('\\n', '\n')
+AGREEMENT_SIGNING_CERT = env('AGREEMENT_SIGNING_CERT').replace('\\n', '\n')
 APP_LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard'
 
@@ -391,7 +395,7 @@ REQUEST_GRACE_DAYS = int(env('REQUEST_GRACE_DAYS', '7'))
 # Everything a fork needs to change to make this its own.
 
 BRAND_APP_NAME = env('BRAND_APP_NAME', 'Marvin')
-BRAND_ORG_NAME = env('BRAND_ORG_NAME', 'Geeko Foundation')
+BRAND_ORG_NAME = env('BRAND_ORG_NAME', 'DEMO CORPORATION')
 BRAND_TAGLINE = env('BRAND_TAGLINE', 'Travel Support Partner')
 # Marvin's own joke. A fork sets this empty to drop the line.
 BRAND_STRAPLINE = env('BRAND_STRAPLINE', 'Your Travel Assistant')
@@ -436,4 +440,4 @@ nZEgz0BSEh0QxYLITnW1lLokSx/dTianWPFEhMC9BgijempgNXHNfcVirg1lPSyg
 z7KqoKUN0oHqWLr2U1A+7kqrl6O2nx3CKs1bj1hToT1+p4kcMoHXA7kA+VBLUpEs
 VwIDAQAB
 -----END PUBLIC KEY-----"""
-# 
+
