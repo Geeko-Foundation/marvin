@@ -41,6 +41,8 @@
         </div>
         {% if not item.sending %}
         <form method="post" action="{% url 'payments:process' %}" class="flex flex-wrap gap-2 items-end"
+              data-confirm="{% if item.in_batch %}Mark {{ item.title }} as paid?{% else %}Pay {{ item.title }}?{% endif %}" data-confirm-action="{% if item.in_batch %}Mark paid{% else %}Pay{% endif %}" data-confirm-safe
+              data-confirm-detail="{% for currency, amount in item.totals %}{{ amount|floatformat:'2g' }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}"
               hx-post="{% url 'payments:process' %}" hx-target="#pay-{{ item.object_id }}" hx-swap="outerHTML"
               hx-disabled-elt="find button[type=submit]"
               hx-on::after-request="if (event.detail.successful) this.remove()">
@@ -51,7 +53,7 @@
           <input type="hidden" name="gateway_id" value="{{ item.in_batch.gateway_id }}">
           <button type="submit" class="btn btn-primary btn-sm">Mark Batch Paid</button>
           {% else %}
-          <select name="gateway_id" class="select select-bordered select-sm">
+          <select name="gateway_id" aria-label="Payment method for {{ item.title }}" class="select select-bordered select-sm">
             {% for gateway in gateways %}
             <option value="{{ gateway.gateway_id }}">{{ gateway.label }}</option>
             {% endfor %}
@@ -61,7 +63,7 @@
         </form>
         {% if item.in_batch %}
         <form method="post" action="{% url 'payments:undo_export' %}"
-              data-confirm="Put {{ item.in_batch.reference }} back in the queue?" data-confirm-action="Put back"
+              data-confirm="Put {{ item.in_batch.reference }} back in the queue?" data-confirm-action="Put back" data-confirm-safe
               data-confirm-detail="Only do this if the file was never uploaded to Wise. If it was, this person could be paid twice.">
           {% csrf_token %}
           <input type="hidden" name="object_id" value="{{ item.object_id }}">
@@ -92,7 +94,9 @@
   {% endfor %}
 </div>
 {% if can_send_to_wise %}
-<form method="post" action="{% url 'payments:send_wise_batch' %}" class="flex flex-wrap items-center gap-3 mt-6 p-4 bg-base-100 rounded-box shadow-sm">
+<form method="post" action="{% url 'payments:send_wise_batch' %}" class="flex flex-wrap items-center gap-3 mt-6 p-4 bg-base-100 rounded-box shadow-sm"
+      data-confirm="Send every payment waiting above to Wise?" data-confirm-action="Send to Wise" data-confirm-safe
+      data-confirm-detail="The transfers are made in Wise as one batch. Money leaves once you fund it there.">
   {% csrf_token %}
   <span class="text-sm flex-1">Send every payment waiting above to Wise as one batch, then fund it in Wise with a couple of clicks.</span>
   <button type="submit" class="btn btn-primary btn-sm">Send to Wise as a batch</button>
@@ -103,7 +107,7 @@
   <span class="text-sm opacity-70">Pay everything above at once by uploading a batch file to Wise:</span>
   {% for gateway in batch_gateways %}
   <form method="post" action="{% url 'payments:batch_export' %}" data-download
-        data-confirm="Export every payment waiting above?" data-confirm-action="Export"
+        data-confirm="Export every payment waiting above?" data-confirm-action="Export" data-confirm-safe
         data-confirm-detail="Each one then waits for you to mark it paid, once Wise has processed the file.">
     {% csrf_token %}
     <input type="hidden" name="gateway_id" value="{{ gateway.gateway_id }}">

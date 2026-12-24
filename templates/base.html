@@ -15,7 +15,7 @@
   <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 btn btn-primary btn-sm">Skip to content</a>
   {# The navigation is hidden when printing, not the page, so printed pages keep their content. #}
   <div class="drawer lg:drawer-open">
-    <input id="sidebar-drawer" type="checkbox" class="drawer-toggle" />
+    <input id="sidebar-drawer" type="checkbox" class="drawer-toggle" tabindex="-1" aria-hidden="true" autocomplete="off">
     <div class="drawer-content flex flex-col">
 
       {% include "includes/topnav.html" %}
@@ -52,7 +52,7 @@
       <p class="py-3 text-sm opacity-70" data-confirm-detail hidden></p>
       <div class="modal-action">
         {# Focus starts on the safe choice, so Enter does not confirm by accident. #}
-        <form method="dialog"><button class="btn btn-ghost" autofocus>Keep it</button></form>
+        <form method="dialog"><button class="btn btn-ghost" autofocus>Go back</button></form>
         <button type="button" class="btn btn-error" data-confirm-accept>Confirm</button>
       </div>
     </div>
@@ -67,6 +67,7 @@
     </div>
   </dialog>
   {% load static %}
+  <script src="{% static 'js/menu.js' %}"></script>
   <script src="{% static 'js/confirm.js' %}"></script>
   <script src="{% static 'js/document-viewer.js' %}"></script>
   <script src="{% static 'js/submit-once.js' %}"></script>

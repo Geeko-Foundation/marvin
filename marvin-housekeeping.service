@@ -20,6 +20,9 @@ ExecStart=/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py lodgi
 ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py funds_reconcile --if-due
 ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py funds_pool process
 
+# Claim deadlines: each person is reminded once at 14, 7 and 1 days, however often this runs.
+ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py send_claim_reminders
+
 # Pictures are fetched with short timeouts, so a run is normally seconds. This only stops
 # one that hangs from lasting until the next run starts.
 TimeoutStartSec=300

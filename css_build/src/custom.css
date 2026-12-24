@@ -74,3 +74,19 @@
 
 /* daisyUI labels never wrap, so a long label or hint ran past a phone screen. */
 .label { white-space: normal; flex-wrap: wrap; }
+
+/* On a phone these tables become one block per row, each value beside its column's name,
+   instead of running off the side of the screen. */
+@media (width < 40rem) {
+  :is(.table-stack, table[data-stack]) {
+    &, & tbody, & tfoot, & tr { display: block; }
+    & thead { display: none; }
+    & tr { padding-block: .5rem; }
+    & :is(td, th) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding-block: .25rem; }
+    & [data-label]:not([data-label=""])::before { content: attr(data-label); font-weight: 600; }
+  }
+}
+
+/* Quiet text still has to reach 4.5:1 on every surface, in both themes. */
+.opacity-50, .opacity-60 { opacity: .75; }
+.stat-title, .stat-desc { color: color-mix(in oklab, var(--color-base-content) 75%, transparent); }

@@ -12,9 +12,8 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.urls import reverse
 
-from profile.groups import GROUP_FINANCE, GROUP_TSP
 from profile.models import muted
-from profile.services.recipients import state_change_recipients
+from profile.services.recipients import comment_recipients, state_change_recipients
 from tsp.models import RequestState, TravelRequest
 
 logger = logging.getLogger('marvin.webpush')
@@ -132,42 +131,11 @@ def notify_request_state_change(
 
 def notify_request_comment(travel_request: TravelRequest, actor: User, internal: bool = False) -> None:
     """Notify the other party when a comment is added to a travel request."""
+    name = actor.get_full_name() or actor.username
     label = _request_label(travel_request)
-    url = _request_url(travel_request)
-
-    if internal:
-        # Tell everyone who can read internal notes: the committee, finance and
-        # the event's organisers. Never the requester, even one on the committee.
-        from django.contrib.auth.models import User as UserModel
-
-        readers = UserModel.objects.filter(groups__name__in=[GROUP_TSP, GROUP_FINANCE])
-        organisers = [u.pk for u in travel_request.event.organizers.all()
-                      if travel_request.event.is_organised_by(u)]
-        readers = (readers | UserModel.objects.filter(pk__in=organisers)).exclude(
-            pk__in=[actor.pk, travel_request.user_id],
-        ).distinct()
-        for user in readers:
-            send_push_to_user(
-                user,
-                kind='internal_note',
-                head='New internal note',
-                body=f'{actor.get_full_name() or actor.username} added an internal note on {label}.',
-                url=url,
-            )
-        return
-
-    if actor.pk == travel_request.user_id:
-        send_push_to_group(
-            GROUP_TSP,
-            kind='comment', head='New comment',
-            body=f'{actor.get_full_name() or actor.username} commented on {label}.',
-            url=url,
-            exclude_user=actor,
-        )
-    else:
-        send_push_to_user(
-            travel_request.user,
-            kind='comment', head='New comment',
-            body=f'{actor.get_full_name() or actor.username} commented on {label}.',
-            url=url,
-        )
+    head, body, kind = (
+        ('New internal note', f'{name} added an internal note on {label}.', 'internal_note') if internal
+        else ('New comment', f'{name} commented on {label}.', 'comment')
+    )
+    for user in comment_recipients(travel_request, actor, internal):
+        send_push_to_user(user, kind=kind, head=head, body=body, url=_request_url(travel_request))

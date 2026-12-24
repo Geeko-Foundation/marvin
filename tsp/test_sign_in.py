@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from profile.groups import GROUP_FINANCE, GROUP_REQUESTER
-from tsp.tests import make_user
+from tsp.tests import make_requester, make_user
 
 
 def link_in(message):
@@ -195,3 +195,20 @@ class AccountTests(TestCase):
         for _ in range(5):
             self.client.post(reverse('signup_resend'), {'email': 'newcomer@example.org'})
         self.assertEqual(len(mail.outbox), 1 + 3)
+
+
+class EmailFloodTests(TestCase):
+    def test_password_links_to_one_address_are_limited(self):
+        from tsp.views import RESEND_LIMIT, limits
+        limits.clear()
+        user = make_requester('floodowner')
+        user.email = 'flood@example.org'
+        user.save()
+        for _ in range(RESEND_LIMIT + 3):
+            self.client.post(reverse('password_reset'), {'email': user.email})
+        self.assertEqual(len(mail.outbox), RESEND_LIMIT)
+
+    def test_a_plain_link_does_not_sign_anyone_out(self):
+        self.client.force_login(make_requester('linkowner'))
+        self.assertEqual(self.client.get(reverse('logout')).status_code, 405)
+        self.assertIn('_auth_user_id', self.client.session)

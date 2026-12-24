@@ -1,8 +1,10 @@
 import json
 import logging
+import time
 
 from django.conf import settings
 from django.contrib import messages
+from django.core.cache import caches
 from django.core.exceptions import PermissionDenied
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -352,6 +354,10 @@ def gateway_currencies(request, gateway_id):
     return JsonResponse({'currencies': gateway.supported_currencies()})
 
 
+# Enough to see that something is wrong, without letting a stranger fill the log.
+UNSIGNED_LOGGED_PER_HOUR = 20
+
+
 def _log_webhook(request, signed):
     """
     Note every delivery in the Wise log, and keep the body of the signed ones.
@@ -360,6 +366,11 @@ def _log_webhook(request, signed):
     log would otherwise hold whatever a stranger chose to send, at any size.
     """
     if not signed:
+        key = f'wise-unsigned:{int(time.time()) // 3600}'
+        limits = caches['limits']
+        limits.add(key, 0, 3600)
+        if limits.incr(key) > UNSIGNED_LOGGED_PER_HOUR:
+            return
         body = {'unsigned': f'{len(request.body)} bytes, not kept'}
     else:
         try:

@@ -596,6 +596,14 @@ class TravelRequest(AuditModel):
         records = [p for p in self.payments.all() if p.status != 'exported']
         return max(records, key=lambda p: p.created_at, default=None)
 
+    def totals_paid(self):
+        """``[(currency, amount)]`` for everything paid, the advance included."""
+        totals = {}
+        for payment in self.payments.all():
+            if payment.status in SETTLED_PAYMENT_STATUSES:
+                totals[payment.currency] = totals.get(payment.currency, Decimal('0')) + payment.amount
+        return sorted(totals.items())
+
     @property
     def settled_payment(self):
         """The latest payment that actually went through, for totals and reports."""

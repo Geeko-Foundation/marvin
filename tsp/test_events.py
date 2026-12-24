@@ -7,7 +7,7 @@ from django.urls import reverse
 from profile.groups import GROUP_FINANCE, GROUP_REQUESTER, GROUP_TSP
 from tsp.models import Event, Expense, RequestState, TravelRequest
 from tsp.test_advances import make_request
-from tsp.tests import make_event, make_requester, make_user
+from tsp.tests import make_committee, make_event, make_requester, make_user
 
 
 class EventRulesTests(TestCase):
@@ -160,10 +160,10 @@ class ProposedQueueTests(TestCase):
         self.assertEqual(event.proposed_by, proposer)
         self.client.force_login(make_user('chair', [GROUP_TSP]))
         self.assertIn(event, self.client.get(reverse('dashboard')).context['proposed_events'])
-        # Saving it once reviewed takes it off the queue, whether or not it is opened yet.
+        # Opening it takes it off the queue.
         self.client.post(reverse('event_edit', args=[event.pk]), {
             'name': event.name, 'location': event.location, 'start_date': event.start_date,
-            'end_date': event.end_date, 'approval_percent': '100',
+            'end_date': event.end_date, 'approval_percent': '100', 'accepting_requests': 'on',
         })
         self.assertNotIn(event, self.client.get(reverse('dashboard')).context['proposed_events'])
 
@@ -208,3 +208,22 @@ class BudgetByFinanceTests(TestCase):
     def test_a_requester_cannot_edit_an_event(self):
         response = self.edit(make_user('someone', [GROUP_REQUESTER]), {'budget': '1'})
         self.assertEqual(response.status_code, 403)
+
+
+class ProposalEditTests(TestCase):
+    def test_editing_a_proposal_keeps_it_waiting_and_opening_it_tells_the_proposer(self):
+        from django.core import mail
+        event = make_event()
+        event.proposed_by, event.accepting_requests = make_requester('editproposer'), False
+        event.proposed_by.email = 'editproposer@example.org'
+        event.proposed_by.save()
+        event.save()
+        self.client.force_login(make_committee('editchair'))
+        data = {'name': 'Renamed', 'location': event.location, 'start_date': event.start_date,
+                'end_date': event.end_date, 'approval_percent': '100', 'budget_currency': 'EUR'}
+        self.client.post(reverse('event_edit', args=[event.pk]), data)
+        event.refresh_from_db()
+        self.assertEqual((event.name, event.proposed_by_id is None, len(mail.outbox)), ('Renamed', False, 0))
+        self.client.post(reverse('event_edit', args=[event.pk]), {**data, 'accepting_requests': 'on'})
+        event.refresh_from_db()
+        self.assertEqual((event.proposed_by, len(mail.outbox)), (None, 1))

@@ -1,9 +1,9 @@
       <!--top nav bar -->
       <div class="navbar bg-base-100 shadow-sm px-4 lg:px-6 no-print">
         <div class="flex-none lg:hidden">
-          <label for="sidebar-drawer" class="btn btn-square btn-ghost">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="inline-block w-5 h-5 stroke-current"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
-          </label>
+          <button type="button" class="btn btn-square btn-ghost" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar" data-menu-open>
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true" class="inline-block w-5 h-5 stroke-current"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+          </button>
         </div>
         <div class="flex-1 flex items-center gap-2">
           <a href="{% url 'dashboard' %}" class="text-2xl font-bold text-primary lg:hidden">{{ app_name }}</a>
@@ -27,7 +27,7 @@
           <ul id="account-menu" popover class="menu menu-sm p-2 shadow bg-base-100 rounded-box w-52 account-menu">
               <li class="menu-title flex flex-col gap-0.5"><span>{{ user.get_full_name|default:user.username }}</span><span class="font-normal normal-case opacity-70">{{ profile.role_label|default:"User" }}</span></li>
               <li><a href="{% url 'profile' %}">Profile</a></li>
-              <li><a href="{% url 'logout' %}">Sign out</a></li>
+              <li><form method="post" action="{% url 'logout' %}" class="p-0">{% csrf_token %}<button type="submit" class="w-full text-start px-3 py-1.5">Sign out</button></form></li>
             </ul>
         </div>
       </div>

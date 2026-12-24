@@ -30,12 +30,13 @@ class TravelRequestPayableAdapter(PayableAdapter):
 
     def get_queue(self):
         """Travel requests awaiting reimbursement, or an advance before the event."""
-        # One in a batch file stays listed, so finance can mark it paid or take it back out.
+        # One in a batch file stays listed, so finance can mark it paid or take it back out. So does
+        # one being sent: the service refuses to pay it twice, and lets it go if the send never finished.
         open_advance = PaymentRecord.objects.filter(
             content_type=ContentType.objects.get_for_model(TravelRequest),
             object_id=OuterRef('pk'),
             purpose='advance',
-        ).exclude(status__in=['failed', 'cancelled', 'exported'])
+        ).exclude(status__in=['failed', 'cancelled', 'exported', 'sending'])
         return TravelRequest.objects.filter(
             Q(state=RequestState.SUBMITTED_FOR_PAYMENT)
             | Q(state=RequestState.ACCEPTED, advance_requested_at__isnull=False)
