@@ -1,0 +1,186 @@
+import io
+from datetime import date
+from decimal import Decimal
+
+from django.contrib.auth.models import User
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django_otp.oath import totp
+from django_otp.plugins.otp_totp.models import TOTPDevice
+
+from profile.audit_log import AuditLogEntry
+from tsp.models import AgreementSignature, Document, DocumentKind, Event, Expense, RequestState, TravelRequest
+from tsp.services import agreement
+from tsp.tests import make_requester
+
+KEY, CERT = agreement.make_self_signed('Test Org', days=30)
+
+
+def code(device):
+    return str(totp(device.bin_key, device.step, device.t0, device.digits, device.drift)).zfill(device.digits)
+
+
+@override_settings(AGREEMENT_SIGNING_KEY=KEY, AGREEMENT_SIGNING_CERT=CERT, TERMS_VERSION='1.0')
+class AgreementTests(TestCase):
+    def setUp(self):
+        self.user = make_requester('signer')
+        self.user.first_name, self.user.last_name = 'Zoë', 'Ünal'
+        self.user.save()
+        event = Event.objects.create(name='Conf', location='Berlin', start_date=date(2099, 5, 1), end_date=date(2099, 5, 3))
+        self.tr = TravelRequest.objects.create(user=self.user, event=event, state=RequestState.ACCEPTED, description='Trip')
+        self.expense = Expense.objects.create(
+            request=self.tr, category='flight', description='Flight', estimated_amount=600, estimated_currency='EUR',
+            approved_amount=600, approved_currency='EUR', actual_amount=Decimal('412.50'), actual_currency='EUR')
+        self.device = TOTPDevice.objects.create(user=self.user, name='Authenticator app', confirmed=True)
+        self.client.force_login(self.user)
+        self.url = reverse('agreement_sign', args=[self.tr.pk])
+
+    def sign(self, **overrides):
+        shown = agreement.digest(agreement.render(self.tr))
+        data = {'shown_sha256': shown, 'agree': 'on', 'token': code(self.device)}
+        data.update(overrides)
+        return self.client.post(self.url, data)
+
+    # --- the document -----------------------------------------------------------------
+
+    def test_the_same_request_gives_the_same_bytes_so_the_hash_means_something(self):
+        self.assertEqual(agreement.render(self.tr), agreement.render(self.tr))
+
+    def test_the_preview_is_a_pdf_only_the_requester_can_open(self):
+        url = reverse('agreement_preview', args=[self.tr.pk])
+        response = self.client.get(url)
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+        self.assertTrue(response.content.startswith(b'%PDF-'))
+        make_requester('other')
+        self.client.login(username='other', password='x')
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_the_name_is_set_in_the_signature_font_at_twelve_points(self):
+        style = agreement._styles()['signature']
+        self.assertEqual((style.fontName, style.fontSize), ('CedarvilleCursive', 12))
+
+    def test_a_name_the_signature_font_cannot_draw_falls_back_rather_than_going_blank(self):
+        self.assertEqual(agreement.signature_font('Zoë Ünal'), 'CedarvilleCursive')
+        self.assertEqual(agreement.signature_font('Иванова'), 'NotoSans-Italic')
+
+    def test_greek_and_cyrillic_names_print_with_the_embedded_font(self):
+        User.objects.filter(pk=self.user.pk).update(first_name='Σοφία', last_name='Иванова')
+        self.tr.user.refresh_from_db()
+        pdf = agreement.render(self.tr)
+        self.assertIn(b'NotoSans', pdf)
+
+    def test_the_signed_pdf_embeds_that_font(self):
+        self.sign()
+        self.assertIn(b'Cedarville', Document.objects.get(request=self.tr).file.read())
+
+    # --- signing ----------------------------------------------------------------------
+
+    def test_a_right_code_files_a_sealed_signed_form_with_its_record(self):
+        response = self.sign()
+        self.assertRedirects(response, reverse('request_detail', args=[self.tr.pk]) + '#documents',
+                             fetch_redirect_response=False)
+        document = Document.objects.get(request=self.tr, kind=DocumentKind.SIGNED_FORM)
+        pdf = document.file.read()
+        self.assertTrue(pdf.startswith(b'%PDF-'))
+        self.assertIn(b'/ByteRange', pdf)  # sealed
+        signature = AgreementSignature.objects.get(document=document)
+        self.assertEqual(signature.user, self.user)
+        self.assertEqual(signature.terms_version, '1.0')
+        self.assertEqual(signature.content_sha256, agreement.digest(agreement.render(self.tr)))
+        self.assertTrue(AuditLogEntry.objects.filter(action='agreement.signed').exists())
+        self.assertTrue(self.tr.has_all_required_documents() or self.tr.missing_document_kinds() == ['Receipt', 'Invoice'])
+
+    def test_the_seal_breaks_if_the_file_is_changed(self):
+        from pyhanko.keys import load_certs_from_pemder_data
+        from pyhanko.pdf_utils.reader import PdfFileReader
+        from pyhanko.sign.validation import validate_pdf_signature
+        from pyhanko_certvalidator import ValidationContext
+
+        self.sign()
+        pdf = Document.objects.get(request=self.tr).file.read()
+        context = ValidationContext(trust_roots=list(load_certs_from_pemder_data(CERT.encode())))
+
+        def intact(data):
+            reader = PdfFileReader(io.BytesIO(data))
+            return validate_pdf_signature(reader.embedded_signatures[0], context).intact
+
+        self.assertTrue(intact(pdf))
+        # The text is compressed, so change a byte the seal covers that is not.
+        self.assertFalse(intact(pdf.replace(b'ReportLab', b'ReportLaB', 1)))
+
+    def test_a_wrong_code_signs_nothing(self):
+        response = self.sign(token='000000')
+        self.assertContains(response, 'did not work', status_code=400)
+        self.assertFalse(Document.objects.filter(kind=DocumentKind.SIGNED_FORM).exists())
+
+    def test_the_box_must_be_ticked(self):
+        self.assertContains(self.sign(agree=''), 'Tick the box', status_code=400)
+        self.assertFalse(AgreementSignature.objects.exists())
+
+    def test_it_refuses_if_what_they_were_shown_is_not_what_is_now_on_file(self):
+        self.assertContains(self.sign(shown_sha256='0' * 64), 'changed while you were reading', status_code=400)
+        self.assertFalse(AgreementSignature.objects.exists())
+
+    def test_without_an_authenticator_there_is_nothing_to_sign_with(self):
+        self.device.delete()
+        self.assertContains(self.client.get(self.url), 'Set one up')
+        self.assertFalse(AgreementSignature.objects.exists())
+
+    @override_settings(AGREEMENT_SIGNING_KEY='', AGREEMENT_SIGNING_CERT='')
+    def test_without_a_certificate_it_says_so_and_files_nothing(self):
+        self.assertContains(self.sign(), 'not set up on this server', status_code=400)
+        self.assertFalse(Document.objects.filter(kind=DocumentKind.SIGNED_FORM).exists())
+
+    def test_only_the_requester_signs_and_only_while_accepted(self):
+        make_requester('other')
+        self.client.login(username='other', password='x')
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.client.login(username='signer', password='x')
+        TravelRequest.objects.filter(pk=self.tr.pk).update(state=RequestState.SUBMITTED_FOR_PAYMENT)
+        self.assertRedirects(self.client.get(self.url), reverse('request_detail', args=[self.tr.pk]),
+                             fetch_redirect_response=False)
+
+    def test_actual_costs_must_be_in_first(self):
+        Expense.objects.filter(pk=self.expense.pk).update(actual_amount=None)
+        self.assertRedirects(self.client.get(self.url), reverse('request_detail', args=[self.tr.pk]),
+                             fetch_redirect_response=False)
+
+    # --- when the costs change --------------------------------------------------------
+
+    def test_changing_the_costs_voids_the_signature(self):
+        self.sign()
+        self.assertEqual(agreement.void(self.tr), 1)
+        self.assertFalse(Document.objects.filter(kind=DocumentKind.SIGNED_FORM).exists())
+        self.assertFalse(AgreementSignature.objects.exists())
+
+    def test_saving_new_actual_costs_voids_it(self):
+        self.sign()
+        data = {'expenses-TOTAL_FORMS': '1', 'expenses-INITIAL_FORMS': '1', 'expenses-MIN_NUM_FORMS': '0',
+                'expenses-MAX_NUM_FORMS': '1000', 'expenses-0-id': str(self.expense.pk),
+                'expenses-0-request': str(self.tr.pk), 'expenses-0-actual_amount': '300',
+                'expenses-0-actual_currency': 'EUR'}
+        self.client.post(reverse('request_actuals', args=[self.tr.pk]), data)
+        self.expense.refresh_from_db()
+        self.assertEqual(self.expense.actual_amount, Decimal('300'))
+        self.assertFalse(AgreementSignature.objects.exists())
+        self.assertFalse(Document.objects.filter(kind=DocumentKind.SIGNED_FORM).exists())
+
+    def test_saving_the_same_costs_again_keeps_it(self):
+        self.sign()
+        data = {'expenses-TOTAL_FORMS': '1', 'expenses-INITIAL_FORMS': '1', 'expenses-MIN_NUM_FORMS': '0',
+                'expenses-MAX_NUM_FORMS': '1000', 'expenses-0-id': str(self.expense.pk),
+                'expenses-0-request': str(self.tr.pk), 'expenses-0-actual_amount': '412.50',
+                'expenses-0-actual_currency': 'EUR'}
+        self.client.post(reverse('request_actuals', args=[self.tr.pk]), data)
+        self.assertTrue(AgreementSignature.objects.exists())
+
+    def test_a_signature_for_other_figures_stops_the_submit(self):
+        self.sign()
+        Expense.objects.filter(pk=self.expense.pk).update(actual_amount=Decimal('1.00'))
+        response = self.client.post(reverse('request_submit_for_payment', args=[self.tr.pk]))
+        self.assertRedirects(response, reverse('request_detail', args=[self.tr.pk]), fetch_redirect_response=False)
+        self.assertFalse(AgreementSignature.objects.exists())
+
+    def test_a_signed_form_can_no_longer_be_uploaded_by_hand(self):
+        from tsp.forms import DocumentUploadForm
+        self.assertNotIn(DocumentKind.SIGNED_FORM, [k for k, _ in DocumentUploadForm().fields['kind'].choices])

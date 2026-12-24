@@ -148,6 +148,10 @@ TWO_FACTOR_ENFORCED = env_bool('TWO_FACTOR_ENFORCED', default=False)
 # in a way people must agree to again; everyone is then asked at their next page (if TERMS_ENFORCED).
 TERMS_VERSION = env('TERMS_VERSION', '1.0')
 TERMS_ENFORCED = env_bool('TERMS_ENFORCED', default=False)
+# PEM text that seals each signed agreement. Make a pair with `manage.py make_signing_cert`.
+# In .env a newline is written as \n. Unset, signing is switched off rather than skipped.
+AGREEMENT_SIGNING_KEY = env('AGREEMENT_SIGNING_KEY').replace('\\n', '\n')
+AGREEMENT_SIGNING_CERT = env('AGREEMENT_SIGNING_CERT').replace('\\n', '\n')
 APP_LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard'
 

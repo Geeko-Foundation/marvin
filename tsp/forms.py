@@ -21,6 +21,7 @@ from tsp.models import (
     OPTIONAL_EXPENSE_CATEGORIES,
     Comment,
     Document,
+    DocumentKind,
     Event,
     Expense,
     ExpenseCategory,
@@ -528,6 +529,11 @@ class DocumentUploadForm(forms.ModelForm):
                 'accept': '.pdf,.png,.jpg,.jpeg',
             }),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The signed form is made by signing the agreement in Marvin, not by uploading a file.
+        self.fields['kind'].choices = [c for c in self.fields['kind'].choices if c[0] != DocumentKind.SIGNED_FORM]
 
     def clean_file(self):
         uploaded = self.cleaned_data.get('file')
