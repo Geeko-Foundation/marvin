@@ -39,3 +39,28 @@ def state_change_recipients(travel_request: TravelRequest, from_state: str | Non
     else:
         users = []
     return list({user.pk: user for user in users}.values())
+
+
+def comment_recipients(travel_request: TravelRequest, actor, internal: bool) -> list[User]:
+    """
+    The other party to a comment.
+
+    An internal note goes to everyone who can read it: the committee, finance and the
+    event's organisers. Never the requester, even one on the committee.
+    """
+    if internal:
+        event = travel_request.event
+        users = _group(GROUP_TSP, actor.pk) + _group(GROUP_FINANCE, actor.pk) + [
+            user for user in event.organizers.exclude(pk=actor.pk) if event.is_organised_by(user)
+        ]
+        users = [user for user in users if user.pk != travel_request.user_id]
+    elif actor.pk == travel_request.user_id:
+        users = _group(GROUP_TSP, actor.pk)
+    else:
+        users = [travel_request.user]
+    return list({user.pk: user for user in users}.values())
+
+
+def advance_recipients(actor) -> list[User]:
+    """Finance, who pay it."""
+    return _group(GROUP_FINANCE, actor.pk)

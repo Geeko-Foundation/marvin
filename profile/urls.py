@@ -12,5 +12,4 @@ urlpatterns = [
     path('two-step/setup/', views.two_factor_setup, name='two_factor_setup'),
     path('two-step/verify/', views.two_factor_verify, name='two_factor_verify'),
     path('two-step/backup-codes/', views.two_factor_backup_codes, name='two_factor_backup_codes'),
-    path('two-step/off/', views.two_factor_disable, name='two_factor_disable'),
 ]

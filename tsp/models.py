@@ -324,6 +324,8 @@ class TravelRequest(AuditModel):
     advance_amount = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
     advance_currency = models.CharField(max_length=3, blank=True, null=True)
     advance_requested_at = models.DateTimeField(blank=True, null=True)
+    # The committee's permission to claim before the event has started.
+    early_claim_allowed = models.BooleanField(default=False)
     # The tightest claim reminder already sent, in days left, so none repeats.
     claim_reminder_days = models.PositiveSmallIntegerField(blank=True, null=True)
     # When finance confirmed an overpaid advance came back.
@@ -361,6 +363,13 @@ class TravelRequest(AuditModel):
         """True while the request is still in draft or submitted (pre-review edit)."""
         return self.state in (RequestState.DRAFT, RequestState.SUBMITTED)
 
+    def has_been_approved(self):
+        """Approved and still going ahead, so its amounts are ones worth printing and signing."""
+        return self.state in (
+            RequestState.APPROVED, RequestState.ACCEPTED,
+            RequestState.SUBMITTED_FOR_PAYMENT, RequestState.PAID,
+        )
+
     def _open_payments(self, purpose):
         return self.payments.filter(purpose=purpose).exclude(status__in=['failed', 'cancelled'])
 
@@ -388,6 +397,10 @@ class TravelRequest(AuditModel):
         # Filtered in Python, like payment below, so a list that prefetched payments asks nothing more.
         records = [p for p in self.payments.all() if p.purpose == 'advance' and p.status in SETTLED_PAYMENT_STATUSES]
         return max(records, key=lambda p: p.created_at, default=None)
+
+    def can_claim_now(self):
+        """Claims open when the event starts, or earlier where the committee allows it."""
+        return self.early_claim_allowed or self.event.start_date <= timezone.now().date()
 
     def can_request_advance(self):
         return (
@@ -598,6 +611,14 @@ class TravelRequest(AuditModel):
         records = [p for p in self.payments.all() if p.status != 'exported']
         return max(records, key=lambda p: p.created_at, default=None)
 
+    def totals_paid(self):
+        """``[(currency, amount)]`` for everything paid, the advance included."""
+        totals = {}
+        for payment in self.payments.all():
+            if payment.status in SETTLED_PAYMENT_STATUSES:
+                totals[payment.currency] = totals.get(payment.currency, Decimal('0')) + payment.amount
+        return sorted(totals.items())
+
     @property
     def settled_payment(self):
         """The latest payment that actually went through, for totals and reports."""
@@ -641,6 +662,13 @@ class Expense(AuditModel):
 
     def __str__(self):
         return f'{self.get_category_display()}: {self.estimated_amount} {self.estimated_currency}'
+
+    def approved_above_request(self):
+        """True when more is approved than was asked for. Rates move a little daily, so a converted amount gets 1%."""
+        converted = self.approved_in_requested_currency()
+        if converted is not None:
+            return converted > self.estimated_amount * Decimal('1.01')
+        return self.approved_currency == self.estimated_currency and self.approved_amount > self.estimated_amount
 
     def approved_in_requested_currency(self):
         """The approved amount converted back at the locked rate, or None."""

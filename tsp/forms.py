@@ -619,6 +619,11 @@ class PasswordResetRequestForm(PasswordResetForm):
         self.fields['email'].widget.attrs.update({'class': INPUT_CLASS, 'autocomplete': 'email'})
 
     def send_mail(self, *args, **kwargs):
+        from tsp.views import RESEND_LIMIT, RESEND_WINDOW_SECONDS, _under_limit
+
+        # Without a limit anyone could fill someone else's inbox. The page reads the same either way.
+        if not _under_limit(f'password-reset:{args[4].lower()}', RESEND_LIMIT, RESEND_WINDOW_SECONDS):
+            return
         try:
             super().send_mail(*args, **kwargs)
         except Exception:

@@ -19,7 +19,7 @@
   {% for item in state_counts %}
   <a class="stat bg-base-100 rounded-box shadow-sm hover:bg-base-200"
      href="{% url 'reports' %}?status={{ item.state }}">
-    <div class="stat-title">{{ item.state|title }}</div>
+    <div class="stat-title">{{ item.state|state_label }}</div>
     <div class="stat-value text-lg">{{ item.count }}</div>
   </a>
   {% endfor %}
@@ -30,6 +30,8 @@
     <h2 class="card-title">Pending Review Queue</h2>
     {% if pending %}
     <form method="post" action="{% url 'request_batch_review' %}">
+    {# Enter presses a form's first submit button. This one is disabled, so Enter in the note does nothing. #}
+    <button type="submit" disabled hidden></button>
       {% csrf_token %}
     <div class="overflow-x-auto">
       <table class="table table-zebra">
@@ -51,7 +53,7 @@
             <td><a href="{% url 'request_detail' req.pk %}" class="link link-primary font-medium">{{ req.reference }}</a></td>
             <td>{{ req.user.get_full_name|default:req.user.username }}</td>
             <td>{{ req.event.name }}</td>
-            <td>{{ req.created_at|date }}</td>
+            <td>{{ req.submitted_at|date }}</td>
             <td>{% for currency, amount in req.totals_estimated %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
             <td><a href="{% url 'request_detail' req.pk %}" class="btn btn-primary btn-sm">Review</a></td>
           </tr>

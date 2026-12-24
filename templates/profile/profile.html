@@ -95,7 +95,7 @@
 
 
   {% if form.non_field_errors %}
-  <div class="alert alert-error mb-4">
+  <div role="alert" class="alert alert-error mb-4">
     {% for error in form.non_field_errors %}<span>{{ error }}</span>{% endfor %}
   </div>
   {% endif %}
@@ -157,12 +157,6 @@
         {% csrf_token %}
         <button type="submit" class="btn btn-outline btn-sm">New backup codes</button>
       </form>
-      {% if not two_factor_required %}
-      <form method="post" action="{% url 'two_factor_disable' %}" data-confirm="Turn off two-step sign-in?" data-confirm-detail="Your password alone will be enough to sign in." data-confirm-action="Turn off">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-ghost btn-sm">Turn off</button>
-      </form>
-      {% endif %}
     </div>
     {% else %}
     <p class="text-sm opacity-70">Two-step sign-in asks for a code from your phone as well as your password, so a stolen password is not enough.</p>

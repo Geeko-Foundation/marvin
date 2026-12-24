@@ -1,6 +1,7 @@
 from decimal import Decimal
 from unittest import mock
 
+from django.core.cache import caches
 from django.test import TestCase
 from django.urls import reverse
 
@@ -166,6 +167,7 @@ class WiseLogTests(TestCase):
         self.assertIn('slow', WiseLogEntry.objects.get().response_body['error'])
 
     def test_webhooks_are_recorded_signed_or_not(self):
+        caches['limits'].clear()  # other tests post unsigned webhooks too, and only so many are logged
         self.client.post(reverse('payments:wise_webhook'), data=b'{"data": {"resource": {"id": 9}}}',
                          content_type='application/json')
         entry = WiseLogEntry.objects.get(kind=WiseLogEntry.WEBHOOK)

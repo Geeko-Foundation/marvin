@@ -15,6 +15,9 @@
     <p class="opacity-60">{{ travel_request.event.name }} · {{ travel_request.event.location }}</p>
     <p class="text-sm opacity-60">Requester: {{ travel_request.user.get_full_name|default:travel_request.user.username }}</p>
   </div>
+  {% if travel_request.state == 'approved' and travel_request.user_id == user.id %}
+  <a href="{% url 'request_accept_page' travel_request.pk %}" class="btn btn-warning">Accept Request</a>
+  {% endif %}
 </div>
 
 {% stay_request_card travel_request %}
@@ -107,7 +110,7 @@
       <div class="card-body">
         <h2 class="card-title text-lg">Expenses</h2>
         <div class="overflow-x-auto">
-          <table class="table table-sm">
+          <table class="table table-sm table-stack">
             <thead>
               <tr>
                 <th>Category</th>
@@ -125,11 +128,11 @@
             <tbody>
               {% for expense in travel_request.expenses.all %}
               <tr>
-                <td>{{ expense.get_category_display }}</td>
-                <td>{{ expense.description }}</td>
-                <td>{{ expense.estimated_amount|floatformat:"2g" }} {{ expense.estimated_currency }}</td>
+                <td data-label="Category">{{ expense.get_category_display }}</td>
+                <td data-label="Description">{{ expense.description }}</td>
+                <td data-label="Estimated">{{ expense.estimated_amount|floatformat:"2g" }} {{ expense.estimated_currency }}</td>
                 {% if travel_request.state != 'draft' and travel_request.state != 'submitted' %}
-                <td>
+                <td data-label="Approved">
                   {% if expense.approved_amount %}{{ expense.approved_amount|floatformat:"2g" }} {{ expense.approved_currency }}{% else %}-{% endif %}
                   {% with approx=expense.approved_in_requested_currency %}
                   {% if approx %}
@@ -142,8 +145,8 @@
                 </td>
                 {% endif %}
                 {% if travel_request.total_actual %}
-                <td>{% if expense.actual_amount %}{{ expense.actual_amount|floatformat:"2g" }} {{ expense.actual_currency }}{% else %}-{% endif %}</td>
-                <td>
+                <td data-label="Actual">{% if expense.actual_amount %}{{ expense.actual_amount|floatformat:"2g" }} {{ expense.actual_currency }}{% else %}-{% endif %}</td>
+                <td data-label="Payable">
                   {% if expense.has_currency_mismatch %}
                   <span class="badge badge-warning badge-sm">finance to settle</span>
                   {% else %}
@@ -157,13 +160,13 @@
             <tfoot>
               <tr class="font-semibold">
                 <td colspan="2">Total</td>
-                <td>{% for currency, amount in travel_request.totals_estimated %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+                <td data-label="Estimated">{% for currency, amount in travel_request.totals_estimated %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
                 {% if travel_request.state != 'draft' and travel_request.state != 'submitted' %}
-                <td>{% for currency, amount in travel_request.totals_approved %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+                <td data-label="Approved">{% for currency, amount in travel_request.totals_approved %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
                 {% endif %}
                 {% if travel_request.total_actual %}
-                <td>{% for currency, amount in travel_request.totals_actual %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
-                <td>{% for currency, amount in travel_request.totals_payable %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+                <td data-label="Actual">{% for currency, amount in travel_request.totals_actual %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+                <td data-label="Payable">{% for currency, amount in travel_request.totals_payable %}{{ amount|floatformat:"2g" }} {{ currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
                 {% endif %}
               </tr>
             </tfoot>
@@ -187,7 +190,7 @@
         <div class="divider">{% if profile.is_tsp %}Committee review{% else %}Organiser review{% endif %}</div>
         {# Enter in an amount field submits the form, so approving always asks first. #}
         <form method="post" action="{% url 'request_approve' travel_request.pk %}"
-              data-confirm="Approve {{ travel_request.reference }}?" data-confirm-action="Approve"
+              data-confirm="Approve {{ travel_request.reference }}?" data-confirm-action="Approve" data-confirm-safe
               data-confirm-detail="The amounts above are approved and {{ travel_request.user.get_full_name|default:travel_request.user.username }} is told. To leave a comment without approving, use Comments below.">
           {% csrf_token %}
           <label class="flex flex-wrap items-center gap-3 mb-3 p-3 bg-base-200 rounded-box text-sm">
@@ -211,8 +214,8 @@
               </span>
               <input type="number" name="approved_amount_{{ expense.pk }}" step="0.01"
                      value="{% for option in line.options %}{% if option.selected %}{{ option.amount }}{% endif %}{% endfor %}"
-                     class="input input-bordered input-sm w-32" placeholder="Amount" data-amount>
-              <select name="approved_currency_{{ expense.pk }}" class="select select-bordered select-sm w-24" data-currency>
+                     class="input input-bordered input-sm w-32" placeholder="Amount" aria-label="Approved amount for {{ expense.description }}" data-amount>
+              <select name="approved_currency_{{ expense.pk }}" class="select select-bordered select-sm w-24" aria-label="Approved currency for {{ expense.description }}" data-currency>
                 {% for option in line.options %}
                 <option value="{{ option.code }}" data-amount="{{ option.amount }}" data-full="{{ option.full }}"{% if option.selected %} selected{% endif %}>{{ option.code }}</option>
                 {% endfor %}
@@ -246,9 +249,9 @@
               Advance before the event (optional)
               <span class="block opacity-70">For people who can't front the costs. Leave empty for none.</span>
             </span>
-            <input type="number" name="advance_amount" step="0.01" min="0"
+            <input type="number" name="advance_amount" step="0.01" min="0" aria-label="Advance amount"
                    class="input input-bordered input-sm w-32" placeholder="Amount">
-            <select name="advance_currency" class="select select-bordered select-sm w-24">
+            <select name="advance_currency" aria-label="Advance currency" class="select select-bordered select-sm w-24">
               {% for code in payout_currencies %}<option value="{{ code }}">{{ code }}</option>{% endfor %}
             </select>
           </div>
@@ -279,7 +282,7 @@
               });
             });
           </script>
-          <textarea name="notes" class="textarea textarea-bordered w-full mb-3" rows="2" placeholder="Approval notes, sent with the approval (optional)"></textarea>
+          <textarea name="notes" class="textarea textarea-bordered w-full mb-3" rows="2" aria-label="Approval notes" placeholder="Approval notes, sent with the approval (optional)"></textarea>
           {% with left=travel_request.event.budget_remaining %}
           {% if left is not None %}
           <p class="text-sm mb-2">
@@ -302,7 +305,7 @@
         <div class="divider text-xs opacity-60">or reject it</div>
         <form method="post" action="{% url 'request_reject' travel_request.pk %}">
           {% csrf_token %}
-          <textarea name="notes" class="textarea textarea-bordered w-full mb-2" rows="2" placeholder="Rejection reason (required)" required></textarea>
+          <textarea name="notes" class="textarea textarea-bordered w-full mb-2" rows="2" aria-label="Rejection reason" placeholder="Rejection reason (required)" required></textarea>
           <button type="submit" class="btn btn-error btn-outline btn-sm">Reject Request</button>
         </form>
         {% endif %}
@@ -330,12 +333,16 @@
           <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-outline btn-sm">Update costs</a>
         </div>
         {% else %}
-
+        {% if not travel_request.can_claim_now %}
+        <p class="text-sm opacity-80">Everything is in. You can submit once the event starts on {{ travel_request.event.start_date|date:"j M Y" }}. The committee can allow it earlier.</p>
+        {% endif %}
         <div class="card-actions mt-2">
+          {% if travel_request.can_claim_now %}
           <form method="post" action="{% url 'request_submit_for_payment' travel_request.pk %}">
             {% csrf_token %}
             <button type="submit" class="btn btn-success btn-sm">Submit for payment</button>
           </form>
+          {% endif %}
           <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-outline btn-sm">Update costs</a>
         </div>
         {% endif %}
@@ -365,7 +372,7 @@
                   {% if can_open_documents %}
                   <a href="{% url 'document_download' doc.pk %}" target="_blank" rel="noopener" class="link link-primary"
                      {% if doc.viewer_kind %}data-doc-view="{{ doc.viewer_kind }}" data-doc-name="{{ doc.original_name }}"{% endif %}>View</a>
-                  <a href= class="link link-primary">Download</a>
+                  <a href="{% url 'document_download' doc.pk %}?download=1" class="link link-primary">Download</a>
                   {% endif %}
                   {% if travel_request.user_id == user.id and travel_request.state != 'submitted_for_payment' and travel_request.state != 'paid' %}
                   <form method="post" action="{% url 'request_document_delete' travel_request.pk doc.pk %}"
@@ -455,6 +462,17 @@
             <button type="submit" class="btn btn-sm btn-info">Request Advance of {{ travel_request.advance_amount|floatformat:"2g" }} {{ travel_request.advance_currency }}</button>
           </form>
           {% endif %}
+          {% if profile.is_tsp and travel_request.user_id != user.id %}
+          {% if travel_request.state == 'approved' or travel_request.state == 'accepted' %}
+          {% if travel_request.early_claim_allowed or not travel_request.can_claim_now %}
+          <form method="post" action="{% url 'request_early_claim' travel_request.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="allow" value="{% if travel_request.early_claim_allowed %}0{% else %}1{% endif %}">
+            <button type="submit" class="btn btn-sm btn-outline">{% if travel_request.early_claim_allowed %}Stop Early Claim{% else %}Allow Early Claim{% endif %}</button>
+          </form>
+          {% endif %}
+          {% endif %}
+          {% endif %}
           {% if travel_request.can_take_back_from_payment and travel_request.user_id == user.id %}
           <form method="post" action="{% url 'request_take_back' travel_request.pk %}">
             {% csrf_token %}
@@ -467,11 +485,10 @@
             <button type="submit" class="btn btn-sm btn-primary">Submit for Review</button>
           </form>
           {% endif %}
-          {% if travel_request.state == 'approved' and travel_request.user_id == user.id %}
-          <a href="{% url 'request_accept_page' travel_request.pk %}" class="btn btn-sm btn-warning">Accept Request</a>
-          {% endif %}
 
-          {% if not travel_request.state == 'accepted' or travel_request.user_id != user.id %}
+          {% if not travel_request.has_been_approved %}
+          <button type="button" class="btn btn-sm btn-outline" disabled aria-describedby="print-form-note">Print Form</button>
+          {% elif travel_request.state != 'accepted' or travel_request.user_id != user.id %}
           <a href="{% url 'request_form' travel_request.pk %}" class="btn btn-sm btn-outline" target="_blank">Print Form</a>
           {% endif %}
           {% if travel_request.state == 'draft' or travel_request.state == 'submitted' or travel_request.state == 'approved' or travel_request.state == 'accepted' or travel_request.state == 'submitted_for_payment' %}
@@ -484,6 +501,9 @@
           {% endif %}
           {% endif %}
         </div>
+        {% if not travel_request.has_been_approved %}
+        <p id="print-form-note" class="text-sm opacity-80">The form can be printed once the request is approved.</p>
+        {% endif %}
       </div>
     </div>
 

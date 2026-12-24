@@ -77,7 +77,7 @@ class TermsGateTests(TestCase):
             self.assertEqual(self.client.get(reverse(name)).status_code, 200, name)
 
     def test_they_can_still_sign_out(self):
-        self.assertRedirects(self.client.get(reverse('logout')), reverse('login'), fetch_redirect_response=False)
+        self.assertRedirects(self.client.post(reverse('logout')), reverse('login'), fetch_redirect_response=False)
 
     def test_agreeing_records_it_and_returns_them_to_where_they_were(self):
         response = self.client.post(reverse('terms_accept'), {'accept_terms': 'on', 'next': reverse('request_list')})

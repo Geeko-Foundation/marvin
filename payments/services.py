@@ -106,6 +106,12 @@ class PaymentService:
             record.external_id = result.external_id
             record.status = result.status
             record.metadata = result.metadata
+            if gateway_id == 'wise-csv':
+                # This record replaces the one that held its place in the file, which would
+                # otherwise read as a payment still on its way.
+                placeholder = self._payments_under_way(obj).filter(status='exported')
+                record.metadata = {**placeholder.first().metadata, **record.metadata}
+                placeholder.delete()
             record.save()
             if record.status in {'success', 'completed'}:
                 self.adapter.on_payment_completed(obj, record, user)
@@ -119,6 +125,15 @@ class PaymentService:
 
     def _sending_record(self, obj, gateway_id: str, payment_request: PaymentRequest, user) -> PaymentRecord:
         """A record that holds the payment's place while the gateway is called."""
+        earlier = PaymentRecord.objects.filter(
+            content_type=ContentType.objects.get_for_model(obj), object_id=obj.pk,
+            purpose=self.adapter.payment_purpose(obj))
+        # Only one that never finished can still be here. This payment replaces it.
+        earlier.filter(status='sending', external_id=None).update(status='failed')
+        # Wise answers a repeated id with the transfer it already has, so paying again
+        # after one failed or was cancelled needs an id of its own.
+        payment_request.metadata['earlier_transfers'] = earlier.filter(
+            status__in=['failed', 'cancelled'], external_id__isnull=False).count()
         return PaymentRecord.objects.create(
             content_type=ContentType.objects.get_for_model(obj),
             object_id=obj.pk,
@@ -217,6 +232,26 @@ class PaymentService:
                 )
         return export.content, export.content_type, export.filename
 
+    def undo_export(self, object_id: int, user) -> str:
+        """
+        Put a request from a batch file back in the queue, for a file that was never used.
+
+        Returns the payment reference. Raises ``ValueError`` when it is not in a file.
+        """
+        with transaction.atomic():
+            obj = self.adapter.get_object(object_id)
+            # Locked as a payment locks it, so marking it paid at the same moment waits.
+            obj = type(obj)._default_manager.select_for_update().get(pk=obj.pk)
+            under_way = self._payments_under_way(obj)
+            record = under_way.filter(status='exported').first()
+            if record is None or under_way.exclude(status='exported').exists():
+                raise ValueError('This request is not waiting in a batch file.')
+            reference = record.reference
+            audit('payment.export_undone', user=user, target=reference,
+                  detail=f'{record.amount} {record.currency}, exported {record.created_at:%Y-%m-%d %H:%M} UTC')
+            record.delete()
+        return reference
+
     def send_wise_batch(self, user) -> tuple[list[PaymentRecord], list[str]]:
         """
         Put everything waiting into Wise batch groups for finance to fund in Wise.
@@ -272,18 +307,24 @@ class PaymentService:
         if gateway is None:
             return record
         result = gateway.get_status(record.external_id)
-        was_settled = record.status in {'success', 'completed'}
-        if result.status != 'unknown':
-            record.status = result.status
-        record.metadata.update(result.metadata)
-        record.save()
-        obj = record.content_object
-        if obj is None:
-            return record
-        if record.status in {'success', 'completed'}:
-            self.adapter.on_payment_completed(obj, record, record.processed_by)
-        elif was_settled and record.status == 'failed':
-            audit('payment.returned', user=record.processed_by, target=f'{record.gateway_id} {record.reference}',
-                  detail=f'{record.amount} {record.currency}, {record.metadata.get("transfer_status", "failed")}')
-            self.adapter.on_payment_returned(obj, record)
+        with transaction.atomic():
+            # Read again under a lock: a webhook and the page can ask at the same moment, and
+            # the slower answer must not undo or repeat what the faster one did.
+            record.refresh_from_db(from_queryset=PaymentRecord.objects.select_for_update())
+            was_settled = record.status in {'success', 'completed'}
+            if was_settled and result.status == 'processing':
+                return record
+            if result.status != 'unknown':
+                record.status = result.status
+            record.metadata.update(result.metadata)
+            record.save()
+            obj = record.content_object
+            if obj is None:
+                return record
+            if record.status in {'success', 'completed'}:
+                self.adapter.on_payment_completed(obj, record, record.processed_by)
+            elif was_settled and record.status == 'failed':
+                audit('payment.returned', user=record.processed_by, target=f'{record.gateway_id} {record.reference}',
+                      detail=f'{record.amount} {record.currency}, {record.metadata.get("transfer_status", "failed")}')
+                self.adapter.on_payment_returned(obj, record)
         return record

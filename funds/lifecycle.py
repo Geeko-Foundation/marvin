@@ -119,8 +119,9 @@ def open_account(owner, *, provider_id: str, currency: str, name: str = '') -> F
         raise LifecycleError(f'{provider.label} cannot open accounts. Add the account by hand in the admin.')
     owner_type = ContentType.objects.get_for_model(owner)
     with transaction.atomic():
-        # Lock the host row's slot by taking a lock on any existing accounts for it.
-        existing = list(FundAccount.objects.select_for_update().filter(
+        # The owner is locked, since before the first account there is no account row to lock.
+        type(owner)._default_manager.select_for_update().get(pk=owner.pk)
+        existing = list(FundAccount.objects.filter(
             kind=AccountKind.EVENT, is_active=True, owner_type=owner_type, owner_id=owner.pk))
         if existing:
             raise LifecycleError(f'{owner} already has an open account ({existing[0].label}).')

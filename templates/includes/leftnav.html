@@ -2,8 +2,9 @@
     <!-- leftnav-->
     <div class="drawer-side z-40 no-print">
       <label for="sidebar-drawer" aria-label="close sidebar" class="drawer-overlay"></label>
-      <aside class="bg-base-100 w-64 flex flex-col" style="height:100dvh">
+      <aside id="sidebar" class="bg-base-100 w-64 flex flex-col" style="height:100dvh">
         <div class="p-4 border-b border-base-300">
+          <button type="button" class="btn btn-ghost btn-sm btn-square float-right lg:hidden" aria-label="Close menu" data-menu-close>✕</button>
           <h2 class="text-4xl font-bold text-primary">
               <a href="{% url 'dashboard' %}">{{ app_name }}</a></h2>
           <p class="text-sm opacity-60">{{ app_tagline }}</p>
@@ -14,9 +15,15 @@
           </a>
           {% endif %}
         </div>
+        {# The top bar has no room for its search box on a phone. #}
+        <search class="p-4 pb-0 md:hidden">
+          <form method="get" action="{% url 'search' %}">
+            <input type="search" name="q" value="{{ request.GET.q }}" placeholder="Search..." aria-label="Search" class="input input-sm w-full">
+          </form>
+        </search>
         <nav aria-label="Main" style="flex:1 1 auto;min-height:0;overflow-y:auto">
         <ul class="menu w-full p-4 gap-1">
-          <li><a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"{% if request.resolver_match.url_name == 'dashboard' %} aria-current="page"{% endif %}>
+          <li><a href="{% url 'dashboard' %}" class="{% if request.resolver_match.view_name == 'dashboard' %}active{% endif %}"{% if request.resolver_match.view_name == 'dashboard' %} aria-current="page"{% endif %}>
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
             Dashboard
           </a></li>

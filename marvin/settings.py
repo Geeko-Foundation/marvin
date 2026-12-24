@@ -296,7 +296,6 @@ WISE_SOURCE_CURRENCY = env('WISE_SOURCE_CURRENCY', 'EUR')
 
 # Wise signs webhook bodies with an RSA key it publishes per environment.
 # Without the key nothing delivered can be trusted, so the endpoint refuses.
-WISE_WEBHOOK_PUBLIC_KEY = env('WISE_WEBHOOK_PUBLIC_KEY', '').replace('\\n', '\n')
 
 # Show the Wise balance on the finance dashboard. Off here so tests never call Wise.
 WISE_BALANCE_FETCH = USE_WISE and env_bool('WISE_BALANCE_FETCH', default=False)
@@ -416,22 +415,19 @@ MAILERS = {
         'OPTIONS': {
             'host': env('EMAIL_HOST', 'localhost'),
             'port': env('EMAIL_PORT', 25),
-            'use_tls': env('EMAIL_TLS', 'False'),
+            'use_tls': env_bool('EMAIL_TLS', default=True),
             'username': env('EMAIL_HOST_USER', ''),
             'password': env('EMAIL_HOST_PASSWORD', ''),
         },
     },
 }
-# The sender is a setting of its own; the SMTP mailer refuses it as an option.
-DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL', 'webmaster@localhost')
-
 # The From address of every email. It is a setting of its own, not a mailer option.
 DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL', 'webmaster@localhost')
 
 # Where links in notification emails point.
 SITE_BASE_URL = env('SITE_BASE_URL', env('WEBPUSH_APP_BASE_URL', 'http://127.0.0.1:8000'))
 # wise sandbox
-WISE_WEBHOOK_PUBLIC_KEY = """-----BEGIN PUBLIC KEY-----
+WISE_WEBHOOK_PUBLIC_KEY = env('WISE_WEBHOOK_PUBLIC_KEY').replace('\\n', '\n') or """-----BEGIN PUBLIC KEY-----
 MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwpb91cEYuyJNQepZAVfP
 ZIlPZfNUefH+n6w9SW3fykqKu938cR7WadQv87oF2VuT+fDt7kqeRziTmPSUhqPU
 ys/V2Q1rlfJuXbE+Gga37t7zwd0egQ+KyOEHQOpcTwKmtZ81ieGHynAQzsn1We3j

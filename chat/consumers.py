@@ -4,6 +4,9 @@ from asgiref.sync import async_to_sync
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from channels.layers import get_channel_layer
+from django.conf import settings
+from django_otp import DEVICE_ID_SESSION_KEY
+from django_otp.models import Device
 
 from .models import Message, Room
 from .people import MARVIN, person
@@ -15,7 +18,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
         self.room_id = self.scope["url_route"]["kwargs"]["room_id"]
         self.group = f"chat_{self.room_id}"
 
-        if not self.user.is_authenticated or not await self.may_join():
+        if not self.user.is_authenticated or not await self.passed_two_step() or not await self.may_join():
             await self.close(code=4403)
             return
 
@@ -64,6 +67,15 @@ class ChatConsumer(AsyncWebsocketConsumer):
         await self.close(code=4410)
 
     # --- database helpers -------------------------------------------------
+    @database_sync_to_async
+    def passed_two_step(self):
+        """The page is held back by TwoFactorMiddleware, which a socket does not go through."""
+        if not settings.TWO_FACTOR_ENFORCED:
+            return True
+        device_id = self.scope["session"].get(DEVICE_ID_SESSION_KEY)
+        device = device_id and Device.from_persistent_id(device_id)
+        return bool(device) and device.user_id == self.user.pk
+
     @database_sync_to_async
     def may_join(self):
         return Room.objects.filter(

@@ -88,12 +88,14 @@ def transaction_id_for(payment_request: PaymentRequest, account_id: int) -> str:
     Wise returns the transfer it already has when it sees an id again. The id
     covers who is paid, how much and in which currency, so a changed amount or
     account makes a new transfer instead of reusing the old one. The site's
-    address keeps two instances that share a Wise account apart.
+    address keeps two instances that share a Wise account apart. A payment
+    made again after an earlier transfer failed gets a new id.
     """
     amount = Decimal(str(payment_request.amount)).quantize(Decimal('0.01'))
     key = '|'.join((
         settings.SITE_BASE_URL, payment_request.reference, str(account_id),
         str(amount), payment_request.currency,
+        *([str(earlier)] if (earlier := payment_request.metadata.get('earlier_transfers')) else []),
     ))
     return str(uuid.uuid5(uuid.NAMESPACE_URL, key))
 

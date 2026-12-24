@@ -27,13 +27,13 @@ Sources: `PRD.md` (§3 roles, §6 state machine, §7 features, §9.2 permissions
 
 | Role | How you get it | Two-step sign-in |
 |---|---|---|
-| **Requester** | Automatic on sign-up | Optional |
-| **Event organiser** | Named on one event by the committee; lasts until 90 days after the event ends | Required while active |
+| **Requester** | Automatic on sign-up | Required |
+| **Event organiser** | Named on one event by the committee; lasts until 90 days after the event ends | Required |
 | **TSP Committee** | Django group, set in the Django admin | Required |
 | **Finance** | Django group, set in admin | Required |
 | **Hotel** (outside party) | Receives an emailed link; no account | n/a |
 
-Superusers and staff accounts also need two-step sign-in. People can hold several roles. The one hard rule across roles: **nobody pays their own request**.
+Superusers and staff accounts need two-step sign-in too. People can hold several roles. The one hard rule across roles: **nobody pays their own request**.
 
 ```mermaid
 flowchart LR
@@ -63,10 +63,9 @@ flowchart TD
     L[/login/<br/>one page for the app and the admin/] --> RL{Locked out?}
     RL -->|yes| W[Wait 15 minutes]
     RL -->|no| OK[Password accepted]
-    OK --> NEED{Must use two-step?<br/>committee, finance, staff,<br/>superuser, active organiser}
+    OK --> NEED{Two-step sign-in}
     NEED -->|has an authenticator| V[Enter the 6-digit code<br/>or a backup code]
     NEED -->|none yet| S[Set up: scan QR code,<br/>confirm a code, save backup codes]
-    NEED -->|optional, not set up| D
     V --> D([Dashboard])
     S --> D
     L -.->|forgot password| P[Reset link by email]
@@ -79,7 +78,7 @@ If an account takes 100 failures across addresses, any address that has already 
 but the owner's own clean address can still try. Made-up usernames are not counted.
 
 **Two-step sign-in** (`/profile/two-step/...`): authenticator app (TOTP) plus backup codes.
-When it is required, it can't be turned off from the profile page. When optional, anyone can turn it off.
+Everyone needs it, and it can't be turned off from the profile page.
 Setting it up is allowed even if onboarding is unfinished, so nobody gets bounced between the two.
 
 **Profile** (`/profile/`):
@@ -186,6 +185,7 @@ The button is refused unless all of these hold:
 
 - every required document is uploaded: receipt, invoice and signed form;
 - every approved line has an **actual cost** reported;
+- the event has started, or the committee has allowed an early claim;
 - the claim window is still open (`reimbursements_open_until`, or 30 days after the event);
 - no advance payment is still on its way. Wait until the advance has arrived.
 
@@ -478,10 +478,10 @@ Things that happen without anyone clicking.
 | What | When | Effect |
 |---|---|---|
 | `manage.py lodging_housekeeping` | Hourly (`marvin-housekeeping.timer`) | Reminds quiet hotels, marks "no reply", warns rooms 24h and 6h before a hold ends, marks holds expired, fetches missing hotel pictures |
-| `manage.py send_claim_reminders` | Meant to run daily from a scheduler | Emails requesters 14, 7 and 1 days before their claim deadline (`--dry-run`, `--days`) |
+| `manage.py send_claim_reminders` | Hourly, from `marvin-housekeeping.service` | Emails requesters 14, 7 and 1 days before their claim deadline (`--dry-run`, `--days`) |
 | `manage.py fetch_exchange_rates` | Scheduled | Stores daily reference rates (ECB via Frankfurter). Guidance only; Wise's quote decides what is paid |
 | Wise webhook `/payments/webhooks/wise/` | When Wise changes a transfer's state | Signature-checked. Updates payment status; a returned payment puts the request back in the payment queue |
 | Queue visits | When finance opens the queue | Refreshes the status of a few transfers |
 
-There is only a timer in the repo for housekeeping. The claim reminders and exchange rates need a scheduler
-set up on the server.
+The housekeeping timer in the repo also sends the claim reminders. Exchange rates need a scheduler set up on the
+server.

@@ -86,10 +86,13 @@ jobs:
       - name: The app starts with only those
         run: python manage.py check
 
-  # The stylesheet is built by Tailwind and committed. A template that uses a
-  # new class without a rebuild looks broken in production but passes tests.
+  # The stylesheet is built by Tailwind and committed, since the deploy has no
+  # Node. A pull request only has to build. On master the result is committed
+  # here, so branches never need to carry it and cannot conflict over it.
   css-built:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v4
@@ -104,5 +107,15 @@ jobs:
           npm --prefix css_build run build
           cp css_build/target/styles.css static/css/styles.css
 
-      - name: The committed stylesheet matches
-        run: git diff --exit-code static/css/styles.css || (echo "Rebuild the stylesheet as css_build/README.md describes and commit static/css/styles.css." && exit 1)
+      # A push made with the workflow's own token does not start another run.
+      - name: Commit it on master
+        if: github.event_name == 'push'
+        run: |
+          git diff --quiet static/css/styles.css css_build/target/styles.css && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Rebuild the stylesheet" static/css/styles.css css_build/target/styles.css
+          git push origin HEAD:master && exit 0
+          # Master moved on while this ran: the run for the newer push rebuilds it.
+          git fetch origin master
+          test "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA"

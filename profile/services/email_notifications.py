@@ -12,7 +12,7 @@ from django.urls import reverse
 
 from marvin.mail import absolute_url, send_email
 from profile.models import muted
-from profile.services.recipients import state_change_recipients
+from profile.services.recipients import advance_recipients, comment_recipients, state_change_recipients
 from tsp.models import RequestState, TravelRequest
 
 
@@ -74,4 +74,40 @@ def notify_request_state_change_email(
         recipients,
         kind=to_state, subject=f'Travel request {travel_request.reference} for {travel_request.event.name} {subject}',
         headline=headline, travel_request=travel_request, notes=notes if keep_notes else '',
+    )
+
+
+def notify_request_comment_email(travel_request: TravelRequest, actor: User, internal: bool = False) -> None:
+    """Email the people the push goes to. The words stay on the site, behind the sign-in."""
+    name = actor.get_full_name() or actor.username
+    what = 'internal note' if internal else 'comment'
+    send_to(
+        comment_recipients(travel_request, actor, internal),
+        kind='internal_note' if internal else 'comment',
+        subject=f'New {what} on travel request {travel_request.reference}',
+        headline=f'{name} added {"an" if internal else "a"} {what}. Open the request to read it.',
+        travel_request=travel_request,
+    )
+
+
+def notify_advance_requested_email(travel_request: TravelRequest, actor: User) -> None:
+    """Email finance that an advance is waiting to be paid."""
+    send_to(
+        advance_recipients(actor),
+        kind=RequestState.SUBMITTED_FOR_PAYMENT,
+        subject=f'Advance requested for travel request {travel_request.reference}',
+        headline=(f'The requester has asked for the advance of {travel_request.advance_amount} '
+                  f'{travel_request.advance_currency} to be paid before the event.'),
+        travel_request=travel_request,
+    )
+
+
+def notify_early_claim_email(travel_request: TravelRequest) -> None:
+    """Tell the requester they need not wait for the event."""
+    send_to(
+        [travel_request.user],
+        subject=f'You can claim early for travel request {travel_request.reference}',
+        headline=(f'The committee allows you to claim your costs before {travel_request.event.name} starts. '
+                  'Enter what you spent and upload your documents to submit the claim.'),
+        travel_request=travel_request,
     )

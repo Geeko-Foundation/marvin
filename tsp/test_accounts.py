@@ -5,12 +5,11 @@ from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django_otp.oath import totp
-from django_otp.plugins.otp_static.models import StaticDevice
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from profile.models import UserProfile
 from profile.groups import GROUP_FINANCE, GROUP_REQUESTER, GROUP_TSP
-from tsp.tests import make_user
+from tsp.tests import make_requester, make_user
 
 PASSWORD = 'a-Long-pass-phrase-9'
 
@@ -81,7 +80,7 @@ class PasswordChangeTests(TestCase):
 
 @override_settings(TWO_FACTOR_ENFORCED=True)
 class TwoStepSignInTests(TestCase):
-    """Staff need a code from their phone as well as their password."""
+    """Everyone needs a code from their phone as well as their password."""
 
     def code(self, device):
         return str(totp(device.bin_key, device.step, device.t0, device.digits, device.drift)).zfill(device.digits)
@@ -139,25 +138,17 @@ class TwoStepSignInTests(TestCase):
                              fetch_redirect_response=False)
         self.assertEqual(TOTPDevice.objects.filter(user=committee).count(), 1)
 
-    def test_requesters_choose_for_themselves_and_staff_cannot_turn_it_off(self):
-        requester = make_user('otprequester', [GROUP_REQUESTER])
-        self.client.force_login(requester)
+    def test_a_requester_has_to_set_it_up_too(self):
+        requester = make_requester('otprequester')
+        self.set_up_two_step(requester)
         self.assertEqual(self.client.get(reverse('dashboard')).status_code, 200)
-        self.set_up_two_step_optional(requester)
-        self.client.post(reverse('two_factor_disable'))
-        self.assertFalse(TOTPDevice.objects.filter(user=requester).exists())
-        self.assertFalse(StaticDevice.objects.filter(user=requester).exists())
 
-        finance = make_user('otpkeeps', [GROUP_FINANCE])
-        self.set_up_two_step(finance)
-        self.client.post(reverse('two_factor_disable'))
-        self.assertTrue(TOTPDevice.objects.filter(user=finance).exists())
-
-    def set_up_two_step_optional(self, user):
-        self.client.get(reverse('two_factor_setup'))
-        device = TOTPDevice.objects.get(user=user)
-        self.client.post(reverse('two_factor_setup'), {'token': self.code(device)})
-        self.assertTrue(TOTPDevice.objects.get(user=user).confirmed)
+    def test_a_requester_sets_it_up_before_finishing_their_profile(self):
+        # Onboarding also redirects; the two must not send them back and forth.
+        requester = User.objects.create_user('otpnewcomer', password='x')
+        self.set_up_two_step(requester)
+        self.assertRedirects(self.client.get(reverse('dashboard')), reverse('signup_profile'),
+                             fetch_redirect_response=False)
 
 
 class IncompleteAddressTests(TestCase):

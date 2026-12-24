@@ -62,6 +62,7 @@ urlpatterns = [
     path('requests/<int:pk>/accept/confirm/', views.request_accept, name='request_accept'),
     path('requests/<int:pk>/actuals/', views.request_actuals, name='request_actuals'),
     path('requests/<int:pk>/submit-for-payment/', views.request_submit_for_payment, name='request_submit_for_payment'),
+    path('requests/<int:pk>/early-claim/', views.request_early_claim, name='request_early_claim'),
     path('requests/<int:pk>/take-back/', views.request_take_back, name='request_take_back'),
     path('requests/<int:pk>/advance/', views.request_advance, name='request_advance'),
     path('requests/<int:pk>/settle/', views.request_settle, name='request_settle'),
