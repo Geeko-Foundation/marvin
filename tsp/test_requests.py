@@ -184,7 +184,7 @@ class ReimbursementFlowTests(TestCase):
         expense.actual_amount, expense.actual_currency = Decimal('480'), 'EUR'
         expense.save()
         page = self.client.get(reverse('request_detail', args=[travel_request.pk]))
-        self.assertContains(page, 'Print signed form')
+        self.assertContains(page, 'Review and sign agreement')
 
     def test_the_signed_form_shows_actual_costs(self):
         travel_request = make_request(self.owner, RequestState.ACCEPTED, actual='480')

@@ -17,6 +17,7 @@ from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import caches
 from django.core.exceptions import PermissionDenied
+from django.core.files.base import ContentFile
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, OuterRef, ProtectedError, Q, Subquery, Sum, Value
@@ -31,6 +32,7 @@ from django.utils.safestring import mark_safe
 from django.utils.http import url_has_allowed_host_and_scheme, urlsafe_base64_decode
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
+from django_otp import devices_for_user, match_token
 from django_tables2 import RequestConfig
 
 from marvin.validators import spreadsheet_safe
@@ -80,7 +82,9 @@ from chat.thumbnails import Refused, from_upload, jpeg_response
 from tsp.models import (
     EventPicture,
     SETTLED_PAYMENT_STATUSES,
+    AgreementSignature,
     Document,
+    DocumentKind,
     Event,
     Expense,
     RequestState,
@@ -89,7 +93,7 @@ from tsp.models import (
     request_owing_money,
 )
 from tsp.payables import TravelRequestPayableAdapter
-from tsp.services import exchange_rates, request_access
+from tsp.services import agreement, exchange_rates, request_access
 from tsp.services.state_machine import (
     StateTransitionError,
     create_request_with_history,
@@ -1301,6 +1305,7 @@ def request_detail(request, pk, travel_request, profile):
         'comment_form': comment_form,
         'doc_form': doc_form,
         'missing_docs': travel_request.missing_document_kinds(),
+        'needs_signature': 'Signed Form' in travel_request.missing_document_kinds(),
         'has_actuals': travel_request.has_all_actual_amounts(),
     })
 
@@ -1778,6 +1783,9 @@ def request_actuals(request, pk):
         formset = ExpenseActualFormSet(request.POST, instance=travel_request, queryset=queryset)
         if formset.is_valid():
             formset.save()
+            # A signed agreement states the old costs, so it has to be signed again.
+            if formset.has_changed() and agreement.void(travel_request, request.user):
+                messages.warning(request, 'You changed the costs, so the agreement needs signing again.')
             messages.success(request, 'Actual costs saved.')
             return redirect(reverse('request_detail', args=[pk]) + '#reimbursement')
     else:
@@ -1798,6 +1806,12 @@ def request_submit_for_payment(request, pk):
     travel_request = get_object_or_404(TravelRequest.objects.select_for_update(), pk=pk)
     if travel_request.user_id != request.user.id:
         raise PermissionDenied
+
+    # An agreement signed for other figures than today's is no agreement at all.
+    if any(not agreement.is_current(s, travel_request) for s in travel_request.agreement_signatures.all()):
+        agreement.void(travel_request, request.user)
+        messages.error(request, 'The agreement no longer matches your request. Sign it again.')
+        return redirect('request_detail', pk=pk)
 
     if not travel_request.has_all_required_documents():
         missing = ', '.join(travel_request.missing_document_kinds())
@@ -2288,3 +2302,97 @@ def audit_log(request):
         'entries': _paginate(request, entries, 50),
         'query': query,
     })
+
+
+# --- the reimbursement agreement: read it, tick the box, enter an authenticator code -----------
+
+def _own_request(request, pk):
+    """The request, if it is theirs; only the requester signs their own agreement."""
+    travel_request = get_object_or_404(TravelRequest, pk=pk)
+    if travel_request.user_id != request.user.id:
+        raise PermissionDenied
+    return travel_request
+
+
+def _cannot_sign_yet(travel_request):
+    """A reason they cannot sign yet, or ``None``."""
+    if travel_request.state != RequestState.ACCEPTED:
+        return 'The agreement is signed after you accept the approval, and before the request goes to finance.'
+    if not travel_request.has_all_actual_amounts():
+        return 'Report what each approved expense actually cost first, so the agreement shows what you spent.'
+    return None
+
+
+@login_required
+@xframe_options_sameorigin
+def agreement_preview(request, pk):
+    """The agreement as PDF, generated now. It is never a stored upload."""
+    travel_request = _own_request(request, pk)
+    return HttpResponse(agreement.render(travel_request), content_type='application/pdf',
+                        headers={'Content-Disposition': f'inline; filename="{travel_request.reference}-agreement.pdf"',
+                                 'Cache-Control': 'private, no-store'})
+
+
+@login_required
+def agreement_sign(request, pk):
+    """Show the agreement, and on POST check the box, hash and authenticator code, then seal and file it."""
+    travel_request = _own_request(request, pk)
+    detail = reverse('request_detail', args=[pk])
+    reason = _cannot_sign_yet(travel_request)
+    if reason:
+        messages.error(request, reason)
+        return redirect(detail)
+    if any(agreement.is_current(s, travel_request) for s in travel_request.agreement_signatures.all()):
+        messages.info(request, 'You have already signed this agreement.')
+        return redirect(detail + '#documents')
+
+    shown = agreement.digest(agreement.render(travel_request))
+    has_authenticator = any(devices_for_user(request.user, confirmed=True))
+    error = None
+    if request.method == 'POST':
+        token = request.POST.get('token', '').replace(' ', '')
+        if request.POST.get('shown_sha256') != shown:
+            error = 'The agreement changed while you were reading it. Please read it again.'
+        elif not request.POST.get('agree'):
+            error = 'Tick the box to agree.'
+        elif not has_authenticator:
+            error = 'Set up your authenticator app first.'
+        elif match_token(request.user, token) is None:
+            error = 'That code did not work. Wait for a new one and try again.'
+        else:
+            try:
+                _seal_and_file(request, travel_request, shown)
+            except agreement.NotConfigured:
+                error = 'Signing is not set up on this server yet. Ask an administrator.'
+            else:
+                messages.success(request, 'Agreement signed. It is under your documents.')
+                return redirect(detail + '#documents')
+
+    return render(request, 'tsp/requests/agreement.html', {
+        'travel_request': travel_request, 'shown_sha256': shown, 'consent': agreement.consent_text(),
+        'error': error, 'has_authenticator': has_authenticator,
+    }, status=400 if error else 200)
+
+
+@transaction.atomic
+def _seal_and_file(request, travel_request, content_sha256):
+    """Seal the agreement and file it as the request's signed form."""
+    user = request.user
+    signing = agreement.Signing(
+        name=user.get_full_name() or user.username, email=user.email, signed_at=timezone.now(),
+        ip_address=_client_address(request), agreement_sha256=content_sha256,
+    )
+    final = agreement.seal(agreement.render(travel_request, signing))
+    document = Document(
+        request=travel_request, kind=DocumentKind.SIGNED_FORM, original_name=f'{travel_request.reference}-agreement.pdf',
+        mimetype='application/pdf', size=len(final), uploaded_by=user,
+    )
+    document.file.save(document.original_name, ContentFile(final), save=False)
+    document.save()
+    AgreementSignature.objects.create(
+        request=travel_request, document=document, user=user, signed_at=signing.signed_at,
+        ip_address=signing.ip_address or None, content_sha256=content_sha256,
+        terms_version=settings.TERMS_VERSION, consent_text=agreement.consent_text(),
+    )
+    audit('agreement.signed', user=user, target=f'request {travel_request.pk}',
+          detail=f'sha256 {content_sha256}; terms {settings.TERMS_VERSION}; ip {signing.ip_address}')

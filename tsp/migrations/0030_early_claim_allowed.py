@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('tsp', '0028_event_picture_at_eventpicture'),
+        ('tsp', '0029_agreementsignature'),
     ]
 
     operations = [

@@ -75,13 +75,19 @@ class MultiUploadTests(TestCase):
         from django.core.files.uploadedfile import SimpleUploadedFile
         return SimpleUploadedFile(name, b'%PDF-1.4 test', content_type='application/pdf')
 
-    def test_three_documents_go_up_together(self):
+    def test_two_documents_go_up_together_and_the_signed_form_comes_from_signing(self):
         self.client.post(reverse('request_document_upload', args=[self.request.pk]), {
             'kind': 'receipt', 'file': self.pdf('r.pdf'),
             'kind_1': 'invoice', 'file_1': self.pdf('i.pdf'),
-            'kind_2': 'signed_form', 'file_2': self.pdf('s.pdf'),
         })
-        self.assertEqual(self.request.missing_document_kinds(), [])
+        self.assertEqual(self.request.missing_document_kinds(), ['Signed Form'])
+
+    def test_a_signed_form_cannot_be_uploaded_by_hand(self):
+        self.client.post(reverse('request_document_upload', args=[self.request.pk]), {
+            'kind': 'receipt', 'file': self.pdf('r.pdf'),
+            'kind_1': 'signed_form', 'file_1': self.pdf('s.pdf'),
+        })
+        self.assertEqual(self.request.documents.count(), 0)
 
     def test_one_document_still_works(self):
         self.client.post(reverse('request_document_upload', args=[self.request.pk]),
