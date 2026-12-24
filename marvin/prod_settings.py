@@ -112,6 +112,8 @@ WISE_BALANCE_FETCH = USE_WISE and env_bool('WISE_BALANCE_FETCH', default=True)
 REQUEST_GRACE_DAYS = int(env('REQUEST_GRACE_DAYS', '14'))
 # request number start
 REQUEST_NUMBER_START = 1000
+# brand org name - used in certs
+BRAND_ORG_NAME = env('BRAND_ORG_NAME', 'Geeko Foundation UK')
 
 # ==============================================================================
 # LOGGING

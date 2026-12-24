@@ -324,9 +324,9 @@
           <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-primary btn-sm">Update costs</a>
         </div>
         {% elif missing_docs %}
-        <p class="text-sm opacity-80">Upload: {{ missing_docs|join:", " }}.</p>
+        <p class="text-sm opacity-80">Still needed: {{ missing_docs|join:", " }}.{% if needs_signature %} You sign the agreement here, with a code from your authenticator app.{% endif %}</p>
         <div class="card-actions mt-2">
-          <a href="{% url 'request_form' travel_request.pk %}" class="btn btn-primary btn-sm" target="_blank">Print signed form</a>
+          {% if needs_signature %}<a href="{% url 'agreement_sign' travel_request.pk %}" class="btn btn-primary btn-sm">Review and sign agreement</a>{% endif %}
           <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-outline btn-sm">Update costs</a>
         </div>
         {% else %}

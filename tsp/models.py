@@ -791,6 +791,27 @@ class Document(AuditModel):
         return f'{self.get_kind_display()}: {self.original_name}'
 
 
+class AgreementSignature(models.Model):
+    """
+    The record behind a signed agreement PDF: who approved it, when, and the hash of what they saw.
+
+    It goes when the document does, which is how a signature is voided if the costs change.
+    """
+
+    request = models.ForeignKey(TravelRequest, on_delete=models.CASCADE, related_name='agreement_signatures')
+    document = models.OneToOneField(Document, on_delete=models.CASCADE, related_name='signature')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    signed_at = models.DateTimeField()
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    # SHA-256 of the unsigned agreement PDF the requester was shown.
+    content_sha256 = models.CharField(max_length=64)
+    terms_version = models.CharField(max_length=20)
+    consent_text = models.TextField()
+
+    def __str__(self):
+        return f'{self.request.reference} signed by {self.user} at {self.signed_at:%Y-%m-%d %H:%M}'
+
+
 class EventPicture(models.Model):
     """The picture on an event's card: a JPEG made from what was uploaded, never the upload itself."""
 
