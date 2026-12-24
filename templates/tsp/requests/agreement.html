@@ -12,6 +12,15 @@
   <iframe src="{% url 'agreement_preview' travel_request.pk %}" title="The reimbursement agreement for {{ travel_request.reference }}"
           class="w-full rounded-box border border-base-300 bg-base-100" style="height:65vh"></iframe>
 
+  {% if receipt_notes %}
+  <div class="alert alert-warning" role="status">
+    <div>
+      <p class="font-semibold">About your receipts in this file</p>
+      <ul class="list-disc ml-5 text-sm">{% for line in receipt_notes %}<li>{{ line }}</li>{% endfor %}</ul>
+    </div>
+  </div>
+  {% endif %}
+
   <form method="post" class="card bg-base-100 shadow p-6 grid gap-4">
     {% csrf_token %}
     <input type="hidden" name="shown_sha256" value="{{ shown_sha256 }}">

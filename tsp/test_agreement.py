@@ -202,6 +202,26 @@ class AgreementTests(TestCase):
         self.assertRedirects(response, reverse('request_detail', args=[self.tr.pk]), fetch_redirect_response=False)
         self.assertFalse(AgreementSignature.objects.exists())
 
+    def test_signing_attaches_receipts_csv_and_files_a_separate_copy_that_a_void_removes(self):
+        from django.core.files.base import ContentFile
+        from pypdf import PdfReader
+        data = b'%PDF-1.4\n'  # unreadable on purpose: it is still a row, flagged
+        Document.objects.create(
+            request=self.tr, kind=DocumentKind.RECEIPT, file=ContentFile(data, name='r.pdf'), original_name='r.pdf',
+            mimetype='application/pdf', size=len(data), uploaded_by=self.user, label_values='Total: 9.99\nCurrency: EUR')
+        self.sign()
+        signed = Document.objects.get(request=self.tr, kind=DocumentKind.SIGNED_FORM)
+        embedded = PdfReader(io.BytesIO(signed.file.read())).attachments['receipts.csv'][0]
+        copy = Document.objects.get(request=self.tr, kind=DocumentKind.RECEIPT_DATA)
+        self.assertEqual(copy.file.read(), embedded)
+        self.assertIn(b'9.99', embedded)
+        self.assertEqual(agreement.void(self.tr), 1)
+        self.assertFalse(Document.objects.filter(kind=DocumentKind.RECEIPT_DATA).exists())
+
+    def test_receipts_csv_cannot_be_uploaded_by_hand_either(self):
+        from tsp.forms import DocumentUploadForm
+        self.assertNotIn(DocumentKind.RECEIPT_DATA, [k for k, _ in DocumentUploadForm().fields['kind'].choices])
+
     def test_a_signed_form_can_no_longer_be_uploaded_by_hand(self):
         from tsp.forms import DocumentUploadForm
         self.assertNotIn(DocumentKind.SIGNED_FORM, [k for k, _ in DocumentUploadForm().fields['kind'].choices])

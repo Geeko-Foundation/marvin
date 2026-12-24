@@ -87,6 +87,8 @@ class DocumentKind(models.TextChoices):
     RECEIPT = 'receipt', 'Receipt'
     INVOICE = 'invoice', 'Invoice'
     SIGNED_FORM = 'signed_form', 'Signed Form'
+    # Made by Marvin when the agreement is signed (receipts.csv); never uploaded by hand.
+    RECEIPT_DATA = 'receipt_data', 'Receipt data'
 
 
 class Event(AuditModel):
@@ -796,6 +798,10 @@ class Document(AuditModel):
     mimetype = models.CharField(max_length=100)
     size = models.PositiveIntegerField()
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    # The expense line this receipt backs, so its actual cost prints beneath it in the agreement.
+    expense = models.ForeignKey('Expense', on_delete=models.SET_NULL, null=True, blank=True, related_name='documents')
+    # What came with the upload, as ASCII ``label: value`` lines (Total, Currency, Date...). See receipts.parse_pairs.
+    label_values = models.TextField(blank=True, default='')
 
     class Meta:
         ordering = ['-created_at']
