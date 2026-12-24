@@ -365,7 +365,7 @@
                   {% if can_open_documents %}
                   <a href="{% url 'document_download' doc.pk %}" target="_blank" rel="noopener" class="link link-primary"
                      {% if doc.viewer_kind %}data-doc-view="{{ doc.viewer_kind }}" data-doc-name="{{ doc.original_name }}"{% endif %}>View</a>
-                  <a href= class="link link-primary">Download</a>
+                  <a href="{% url 'document_download' doc.pk %}?download=1" class="link link-primary">Download</a>
                   {% endif %}
                   {% if travel_request.user_id == user.id and travel_request.state != 'submitted_for_payment' and travel_request.state != 'paid' %}
                   <form method="post" action="{% url 'request_document_delete' travel_request.pk doc.pk %}"
