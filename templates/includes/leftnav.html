@@ -1,18 +1,20 @@
+   {% load static %}
     <!-- leftnav-->
     <div class="drawer-side z-40 no-print">
       <label for="sidebar-drawer" aria-label="close sidebar" class="drawer-overlay"></label>
-      <aside class="bg-base-100 w-64 min-h-full">
+      <aside class="bg-base-100 w-64 flex flex-col" style="height:100dvh">
         <div class="p-4 border-b border-base-300">
-          <h2 class="text-2xl font-bold text-primary"><a href="{% url 'dashboard' %}">{{ app_name }}</a></h2>
+          <h2 class="text-4xl font-bold text-primary">
+              <a href="{% url 'dashboard' %}">{{ app_name }}</a></h2>
           <p class="text-sm opacity-60">{{ app_tagline }}</p>
           {% if user.is_authenticated %}
           <a href="{% url 'profile' %}" class="block mt-3 text-sm">
-            <span class="font-medium">{{ user.get_full_name|default:user.username }}</span>
+            <span class="font-medium">Welcome {{ user.get_full_name|default:user.username }}</span>
             <span class="badge {{ profile.group_badge_class }} badge-sm ml-1">{{ profile.role_label }}</span>
           </a>
           {% endif %}
         </div>
-        <nav aria-label="Main">
+        <nav aria-label="Main" style="flex:1 1 auto;min-height:0;overflow-y:auto">
         <ul class="menu w-full p-4 gap-1">
           <li><a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"{% if request.resolver_match.url_name == 'dashboard' %} aria-current="page"{% endif %}>
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
@@ -38,7 +40,7 @@
             New Request
           </a></li>
           {% endif %}
-          {% if profile.is_committee %}<li class="divider my-1 text-xs opacity-60" style="flex-flow:row nowrap;align-items:center" role="presentation">Back office</li>{% endif %}
+          {% if profile.is_committee %}<li class="divider divider-start my-1 text-xs opacity-60" style="flex-flow:row nowrap;align-items: center" role="presentation">Back office</li>{% endif %}
           {% if profile.is_finance %}
           <li><a href="{% url 'payments:dashboard' %}" class="{% if request.resolver_match.app_name == 'payments' %}active{% endif %}"{% if request.resolver_match.app_name == 'payments' %} aria-current="page"{% endif %}>
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
@@ -79,6 +81,31 @@
           {% endif %}
         </ul>
         </nav>
+        <div class="mt-auto p-4 bg-base-100 border-t border-base-300" style="position:sticky;bottom:0">
+          <button type="button" aria-haspopup="dialog" aria-label="About {{ app_name }}"
+                  onclick="document.getElementById('about-dialog').showModal()">
+            <img src="{% static 'img/marvin.svg' %}" alt="" class="inline-block mr-2 h-24">
+          </button>
+        </div>
       </aside>
+      <dialog id="about-dialog" class="modal" closedby="any" aria-labelledby="about-dialog-title">
+        <div class="modal-box max-w-lg flex gap-4 items-start">
+          <img src="{% static 'img/geeko-logo.png' %}" alt="Geeko Foundation" class="w-20 shrink-0">
+          <div class="grow">
+          <h1 id="about-dialog-title" class="font-semibold text-lg">About {{ app_name }}</h1>
+          <p class="py-2 text-sm opacity-70">{{ app_tagline }}</p>
+          <dl class="text-sm grid gap-1" style="grid-template-columns:auto 1fr;column-gap:1rem">
+            <dt class="font-medium">Author</dt><dd>Geeko Foundation</dd>
+            <dt class="font-medium">Copyright</dt><dd>&copy; {% now "Y" %} Geeko Foundation</dd>
+            <dt class="font-medium">License</dt>
+            <dd>Free software under the <a class="link" href="https://www.gnu.org/licenses/agpl-3.0.html" rel="license" target="_blank">GNU AGPL v3</a></dd>
+            <dt class="font-medium">Source</dt><dd><a class="link" href="{{ source_url }}" target="_blank" rel="noopener">{{ source_url }}</a></dd>
+          </dl>
+          <div class="modal-action">
+            <form method="dialog"><button class="btn" autofocus>Close</button></form>
+          </div>
+          </div>
+        </div>
+      </dialog>
     </div>
 <!--end leftnav -->
