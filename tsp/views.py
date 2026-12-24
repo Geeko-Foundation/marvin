@@ -1497,6 +1497,13 @@ def _lock_budget(event):
     Event.objects.select_for_update().get(pk=event.pk)
 
 
+def _outside_budget_currency(travel_request):
+    """True when money is approved in a currency the event's budget does not count."""
+    event = travel_request.event
+    return event.budget is not None and any(
+        amount and currency != event.budget_currency for currency, amount in travel_request.totals_approved())
+
+
 def _check_budget(travel_request, data, notes, may_overspend=True):
     """
     Refuse an approval that takes the event past its budget, unless overridden.
@@ -1507,6 +1514,11 @@ def _check_budget(travel_request, data, notes, may_overspend=True):
     can go past it. Returns the notes to record and an error or None.
     """
     event = travel_request.event
+    if not may_overspend and _outside_budget_currency(travel_request):
+        return notes, (
+            f'The budget for {event.name} is in {event.budget_currency}. '
+            f'Approve every line in {event.budget_currency}, or ask the committee to approve it.'
+        )
     remaining = event.budget_remaining()
     if remaining is None or remaining >= 0:
         return notes, None
@@ -1578,7 +1590,8 @@ def request_batch_review(request):
                         expense.approved_currency = expense.estimated_currency
                         expense.save(update_fields=['approved_amount', 'approved_currency'])
                 remaining = travel_request.event.budget_remaining()
-                if remaining is not None and remaining < 0:
+                if (remaining is not None and remaining < 0) or (
+                        not profile.is_tsp and _outside_budget_currency(travel_request)):
                     # Going over budget needs a deliberate decision, which a
                     # batch cannot record, so it waits for a single review.
                     transaction.set_rollback(True)
@@ -1611,8 +1624,8 @@ def request_batch_review(request):
     if over_budget:
         messages.warning(
             request,
-            f'Not approved, as they would go over the event budget: {", ".join(over_budget)}. '
-            'Review them one at a time to approve over budget.',
+            f'Not approved, as they would go over the event budget or are not in its currency: {", ".join(over_budget)}. '
+            'Review them one at a time.',
         )
     if not_yours:
         messages.warning(request, f'Left {not_yours} request{"s" if not_yours != 1 else ""} for events you do not organise.')
