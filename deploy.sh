@@ -102,7 +102,7 @@ main() {
 
     # --- check before touching anything running ----------------------------------------
     say "Checking the configuration"
-    "$VENV_PYTHON" manage.py check
+    "$VENV_PYTHON" manage.py check --deploy
 
     say "Applying database migrations"
     "$VENV_PYTHON" manage.py migrate --noinput

@@ -255,6 +255,7 @@ python manage.py migrate              # Apply database migrations
 python manage.py seed_data            # Load demo fixture + set password "demo"
 python manage.py seed_data --force    # Flush DB and reload demo data
 python manage.py check                # Validate project configuration
+python manage.py check --deploy       # The same plus what a live site needs, such as the signing key
 python manage.py funds_reconcile      # Compare the ledger with the provider (see Funding)
 python manage.py runserver            # Start dev server
 ```
@@ -313,6 +314,7 @@ There are two settings modules:
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web push keys |
 | `WEBPUSH_APP_BASE_URL` | Public site URL for notification links |
 | `TWO_FACTOR_ENFORCED` | Require two-step sign-in (on in production) |
+| `AGREEMENT_SIGNING_KEY`, `AGREEMENT_SIGNING_CERT` | Seal the signed agreements. `python manage.py make_signing_cert` prints both lines (required in production: without them nobody can submit a claim) |
 
 ## PostgreSQL
 
@@ -347,7 +349,7 @@ DJANGO_SETTINGS_MODULE=marvin.ci_settings python manage.py test
 
    Railway's host, port and database name differ from the defaults, so all five are needed here.
 4. Attach a volume (for example at `/data`) and set `MEDIA_ROOT=/data/media`, or uploaded receipts and forms are lost on each deploy.
-5. Set `DJANGO_SECRET_KEY`, `ALLOWED_HOSTS`, `SITE_BASE_URL`, the email variables, `WISE_API_TOKEN` and the VAPID keys. Do not rely on the defaults in `marvin/settings.py`.
+5. Set `DJANGO_SECRET_KEY`, `ALLOWED_HOSTS`, `SITE_BASE_URL`, the email variables, `WISE_API_TOKEN`, the VAPID keys and the two lines `python manage.py make_signing_cert` prints. Do not rely on the defaults in `marvin/settings.py`.
 6. Set the start command to `python manage.py collectstatic --noinput && python manage.py migrate && python manage.py createcachetable && uvicorn marvin.asgi:application --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips='*'`. Production serves static files through a manifest, so pages fail to render if `collectstatic` has not run. The cache table holds the sign-in limits, so nobody can sign in without it; running the command again is harmless. Keep `--workers 1` unless `REDIS_URL` is set (a Redis server for the chat, see `chat/SETUP.md`): without it the chat keeps its live connections in memory, so a second worker would split the rooms. Uvicorn, not Gunicorn, serves the chat's WebSockets. Leave `loaddata` out: on a lasting database it would reset every record in the fixture on each deploy.
 7. Load the starting data once, from the service's shell: `python manage.py loaddata tsp/fixtures/initial.json`.
 8. Two-step sign-in is enforced in production, so every user sets it up at their first sign in.

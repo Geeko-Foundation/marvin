@@ -3,7 +3,8 @@ from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.core.checks import run_checks
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from django_otp.oath import totp
@@ -225,3 +226,20 @@ class AgreementTests(TestCase):
     def test_a_signed_form_can_no_longer_be_uploaded_by_hand(self):
         from tsp.forms import DocumentUploadForm
         self.assertNotIn(DocumentKind.SIGNED_FORM, [k for k, _ in DocumentUploadForm().fields['kind'].choices])
+
+
+class SigningKeyCheckTests(SimpleTestCase):
+    """Without the key nobody can submit a claim, so a deploy has to stop before it reaches people."""
+
+    def stopped(self, key, cert):
+        with override_settings(AGREEMENT_SIGNING_KEY=key, AGREEMENT_SIGNING_CERT=cert):
+            return 'tsp.E001' in [message.id for message in run_checks(include_deployment_checks=True)]
+
+    def test_a_deploy_stops_without_a_working_key(self):
+        self.assertTrue(self.stopped('', ''))
+        self.assertTrue(self.stopped(KEY, 'pasted wrongly'))
+        self.assertFalse(self.stopped(KEY, CERT))
+
+    @override_settings(AGREEMENT_SIGNING_KEY='', AGREEMENT_SIGNING_CERT='')
+    def test_everyday_checks_do_not_ask_for_it(self):
+        self.assertNotIn('tsp.E001', [message.id for message in run_checks()])

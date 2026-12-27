@@ -245,6 +245,7 @@ uv run python manage.py runserver
 - a persistent volume for `MEDIA_ROOT`
 - start command: `python manage.py collectstatic --noinput && python manage.py migrate && python manage.py createcachetable && uvicorn marvin.asgi:application --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips='*'`
 - `createcachetable` makes the `marvin_limits` table that holds sign-in limits; without it nobody can sign in
+- `AGREEMENT_SIGNING_KEY` and `AGREEMENT_SIGNING_CERT` in `.env`, made once with `python manage.py make_signing_cert`; without them nobody can sign or submit a claim. `manage.py check --deploy` fails, so `deploy.sh` stops
 
 ---
 
