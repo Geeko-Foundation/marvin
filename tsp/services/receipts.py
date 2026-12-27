@@ -3,7 +3,7 @@ Uploaded receipts, laid out on the pages that follow the agreement.
 
 Each image or PDF page keeps its real size where that is known, is shrunk only when it is too big
 for a page, and is never enlarged. Small ones share a page. The uploaded files are only read.
-Each receipt gets its file name and actual cost printed beneath it, and the things a person should
+Each receipt gets its file name, its total and what it was for printed beneath it, and the things a person should
 know about (files left out, sizes guessed, receipts shrunk a lot) are collected in a ``Report``.
 
 Images are drawn by reportlab. PDF pages are placed afterwards with pypdf, as vector, where
@@ -112,16 +112,16 @@ def receipt_id(document):
 
 
 def _caption(document, page, pages):
-    """The ID and file name first; the cost goes on a file's first page only, so it is not counted twice."""
+    """The ID and file name first; the amount goes on a file's first page only, so it is not counted twice."""
     text = f'{receipt_id(document)} · {document.original_name}'
     if pages > 1:
         text += f' (page {page} of {pages})'
     if page > 1:
         return text
-    expense = document.expense
-    if expense and expense.actual_amount is not None:
-        return f'{text} · {expense.description}: {_money(expense.actual_amount, expense.actual_currency)}'
-    return f'{text} · cost not linked'
+    # The receipt's own total, as in receipts.csv, because several receipts can back one cost.
+    row, expense = _row(document, Report()), document.expense
+    amount = _money(Decimal(row['Total']), row['Currency']) if row['Total'] else 'no total'
+    return f'{text} · {expense.description}: {amount}' if expense else f'{text} · {amount}, cost not linked'
 
 
 def _image_dpi(im):
