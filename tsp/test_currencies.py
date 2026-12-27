@@ -5,6 +5,7 @@ from django.apps import apps
 from django.test import TestCase
 from django.urls import reverse
 
+from payments.models import PaymentRecord
 from profile.groups import GROUP_FINANCE, GROUP_REQUESTER
 from tsp.models import (
     Event,
@@ -136,6 +137,15 @@ class MixedCurrencyTests(TestCase):
             list(response.context['total_approved']),
             [('EUR', Decimal('250.00')), ('USD', Decimal('3.00'))],
         )
+
+    def test_total_paid_counts_an_advance_before_the_request_is_paid(self):
+        PaymentRecord.objects.create(
+            content_object=self.request, gateway_id='manual-transfer', amount=Decimal('200.00'), currency='EUR',
+            recipient_name='x', recipient_email='x@example.org', reference='TSP', purpose='advance', status='completed',
+        )
+        self.client.force_login(make_user('advfinance', [GROUP_FINANCE]))
+        response = self.client.get(reverse('reports'))
+        self.assertEqual(list(response.context['total_paid']), [('EUR', Decimal('200.00'))])
 
     def test_the_csv_export_carries_the_currency(self):
         self._expense(Decimal('250.00'), 'EUR')

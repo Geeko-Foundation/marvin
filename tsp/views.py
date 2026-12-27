@@ -2191,7 +2191,8 @@ def reports(request):
     total_paid = sorted(
         PaymentRecord.objects.filter(
             content_type=travel_request_ct,
-            object_id__in=qs.filter(state=RequestState.PAID).values_list('pk', flat=True),
+            # Whatever the state, since an advance is paid before the request is.
+            object_id__in=qs.values_list('pk', flat=True),
             status__in=SETTLED_PAYMENT_STATUSES,
         )
         .values('currency')
