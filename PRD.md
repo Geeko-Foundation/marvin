@@ -444,7 +444,7 @@ Lists are paginated. Sections refresh through htmx while nobody is typing in the
 
 - Comment thread on each request; reviewers and finance can add **internal notes** the requester never sees
 - Document upload with kind, and deletion of a mistaken upload
-- Receipt, invoice and signed form are all required before submitting for payment
+- A receipt, an invoice and the signed agreement are all required before submitting for payment. The agreement is signed in Marvin after the uploads (7.12)
 
 ### 7.7 Events
 
@@ -488,9 +488,12 @@ When several apply the strongest is given: mine, then committee, then finance, t
 
 The request list (`/requests/`) keeps its Open and Closed tabs and status filter. A requester gets one "My requests" table. Anyone who can see other people's requests gets two sortable tables, "My requests" and "Requests", and the second has a "Your role" column with the reason. Each table sorts and pages on its own.
 
-### 7.12 Printable Reimbursement Form
+### 7.12 Reimbursement Agreement
 
-`/requests/<id>/form/` renders the agreement with approved expenses for printing and signing.
+- The requester signs in Marvin (`/requests/<id>/agreement/`), as the last step before submitting for payment: they read the agreement as a PDF with the actual costs and the uploaded receipts, tick the box and type a code from their authenticator app
+- Marvin adds a signature record page, seals the PDF with the organisation's certificate and files it with the documents. A signed form cannot be uploaded by hand
+- Changing the actual costs afterwards removes the signed agreement, so it has to be signed again
+- `/requests/<id>/form/` is a printable copy, not something to sign
 
 ---
 
@@ -533,7 +536,8 @@ The request list (`/requests/`) keeps its Open and Closed tabs and status filter
 | `/requests/<id>/settle/` | Finance | Close a request the advance covered, or record a refund |
 | `/requests/<id>/comments/` | Owner, reviewers, finance | Comment or internal note |
 | `/requests/<id>/documents/`, `/documents/<doc_id>/delete/` | Owner, reviewers, finance | Upload, delete |
-| `/requests/<id>/form/` | Owner, reviewers, finance | Printable form |
+| `/requests/<id>/agreement/`, `/agreement/preview.pdf` | Owner | Read and sign the agreement |
+| `/requests/<id>/form/` | Owner, reviewers, finance | Printable copy |
 | `/documents/<id>/download/` | Owner, reviewers, finance | Download |
 | `/reports/` | Committee, finance | Reports (`?format=csv`) |
 | `/audit-log/` | Committee, finance | Audit log |

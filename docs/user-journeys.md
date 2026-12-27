@@ -130,7 +130,7 @@ stateDiagram-v2
 | `draft` | Requester | Finish and submit |
 | `submitted` | Committee / organiser | Review |
 | `approved` | Requester | Accept (or change amounts, which sends it back to review) |
-| `accepted` | Requester | Add actual costs and documents, optionally ask for an advance, submit for payment |
+| `accepted` | Requester | Add actual costs and documents, optionally ask for an advance, sign the agreement, submit for payment |
 | `submitted_for_payment` | Finance | Pay |
 | `paid`, `rejected`, `cancelled` | nobody | Finished |
 
@@ -173,8 +173,9 @@ flowchart TD
     ADV --> EVT
     ACC --> EVT[Attend the event]
     EVT --> ACT[Report actual costs per line<br/>/requests/id/actuals/]
-    ACT --> DOC[Upload receipt, invoice<br/>and signed form]
-    DOC --> PAY[Submit for payment<br/>before the claim deadline]
+    ACT --> DOC[Upload receipt and invoice]
+    DOC --> SIGN[Sign the agreement in Marvin<br/>with an authenticator code]
+    SIGN --> PAY[Submit for payment<br/>before the claim deadline]
     PAY -->|spot a mistake,<br/>finance not started| ACC
     PAY --> DONE([Paid. Any advance is deducted;<br/>amounts owed back are settled by finance])
 ```
@@ -183,7 +184,8 @@ flowchart TD
 
 The button is refused unless all of these hold:
 
-- every required document is uploaded: receipt, invoice and signed form;
+- a receipt and an invoice are uploaded;
+- the agreement is signed, which comes after the uploads because it contains the receipts;
 - every approved line has an **actual cost** reported;
 - the event has started, or the committee has allowed an early claim;
 - the claim window is still open (`reimbursements_open_until`, or 30 days after the event);
@@ -222,7 +224,7 @@ do it if the requester is also in Finance.
   (`REIMBURSEMENT_WINDOW_DAYS`). Reminder emails go out 14, 7 and 1 days before.
 - **Check account** on the request form confirms the Wise recipient still exists and recreates it
   if not. Changing the payout account needs the current password.
-- **Printable form** at `/requests/<id>/form/` for signing.
+- **Print Form** (`/requests/<id>/form/`) is a copy to print. The agreement itself is signed in Marvin.
 - **Comments:** a public thread with reviewers. Internal notes are never shown to the requester.
 - **Cancel** is available until finance has started a payment.
 - **Propose an event** that is not yet listed (Events, then New). A proposal asks for the dates and a
