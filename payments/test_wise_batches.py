@@ -143,9 +143,9 @@ class WiseLogTests(TestCase):
 
     def test_bank_details_keep_only_their_last_four_characters(self):
         body = {'details': {'IBAN': 'DE89370400440532013000', 'legalType': 'PRIVATE'},
-                'accounts': [{'accountNumber': '12345678'}]}
+                'accounts': [{'accountNumber': '12345678', 'abartn': '021000021'}]}
         self.assertEqual(masked(body), {'details': {'IBAN': '…3000', 'legalType': 'PRIVATE'},
-                                        'accounts': [{'accountNumber': '…5678'}]})
+                                        'accounts': [{'accountNumber': '…5678', 'abartn': '…0021'}]})
 
     def test_each_api_call_is_recorded_without_the_token(self):
         wise = WiseApiClient(api_token='secret-token', profile_id='1', sandbox=True)

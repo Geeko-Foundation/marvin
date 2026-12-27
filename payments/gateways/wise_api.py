@@ -8,9 +8,8 @@ All HTTP traffic uses
 Recipient verification flow
 ---------------------------
 1. :meth:`WiseApiClient.create_payee` - POST /2026Q4/accounts
-2. :meth:`WiseApiClient.add_bank_details` - PUT /v1/accounts/{id}
-3. Quote → transfer → fund (or sandbox simulation advance)
-4. :meth:`WiseApiClient.reverse_transfer` - PUT /2026Q4/transfers/{id}/cancel
+2. Quote → transfer → fund (or sandbox simulation advance)
+3. :meth:`WiseApiClient.reverse_transfer` - PUT /2026Q4/transfers/{id}/cancel
 
 In the Wise sandbox, transfer progression after creation uses the official
 simulation endpoints (see Wise Simulation API docs).
@@ -320,44 +319,6 @@ class WiseApiClient:
         if not iban or len(iban.replace(' ', '')) < 2:
             return None
         return iban.replace(' ', '')[:2].upper()
-
-    def add_bank_details(
-        self,
-        account_id: int,
-        *,
-        iban: str | None = None,
-        bic: str | None = None,
-        account_number: str | None = None,
-        routing_number: str | None = None,
-        ifsc: str | None = None,
-        bank_details_type: str | None = None,
-        country: str | None = None,
-    ) -> dict:
-        """
-        Add or update bank details on an existing payee.
-
-        PUT /v1/accounts/{accountId}
-        """
-        details: dict[str, Any] = {}
-        if iban:
-            details['iban'] = iban.replace(' ', '')
-        if bic:
-            details['bic'] = bic
-        if account_number:
-            details['accountNumber'] = account_number
-        if routing_number:
-            details['abartn'] = routing_number
-        if ifsc:
-            details['ifscCode'] = ifsc
-
-        resolved_country = country or self._country_from_iban(iban)
-        if resolved_country:
-            details.setdefault('address', {})['country'] = resolved_country.upper()
-
-        payload: dict[str, Any] = {'details': details}
-        if bank_details_type:
-            payload['type'] = bank_details_type
-        return self._request('PUT', f'/v1/accounts/{account_id}', payload)  # shortcut: not in Wise's versioned reference, move it if Wise adds it
 
     def get_payee(self, account_id: int) -> dict:
         """GET /2026Q4/accounts/{accountId}"""
