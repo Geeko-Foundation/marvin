@@ -4,6 +4,7 @@ import shutil
 import tempfile
 from datetime import date
 from decimal import Decimal
+from unittest import mock
 
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
@@ -134,6 +135,15 @@ class ReceiptLayoutTests(ReceiptCase):
         for document, original in zip(documents, (pdf_bytes, png_bytes)):
             with document.file.open('rb') as handle:
                 self.assertEqual(handle.read(), original)
+
+    def test_a_photo_is_shrunk_once_but_its_caption_follows_the_costs(self):
+        self.upload('a.png', png(300, 300, dpi=300), expense=self.expense)
+        with mock.patch('tsp.services.receipts._jpeg', wraps=receipts._jpeg) as shrink:
+            self.assertEqual(agreement.render(self.tr), agreement.render(self.tr))
+            self.assertIn('180.00 EUR', self.laid_out()[0][0].caption)
+            Expense.objects.filter(pk=self.expense.pk).update(actual_amount=Decimal('99.00'))
+            self.assertIn('99.00 EUR', self.laid_out()[0][0].caption)
+        self.assertEqual(shrink.call_count, 1)
 
     def test_the_agreement_includes_the_receipts_and_is_the_same_every_time(self):
         values = 'Total: 1\nCurrency: EUR'  # without them the notes page would be added

@@ -17,7 +17,9 @@ import io
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import lru_cache
 
+from django.core.files.storage import default_storage
 from PIL import Image, ImageSequence
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -148,27 +150,38 @@ def _jpeg(frame):
     return out.getvalue()
 
 
-def _image_items(document, data):
+@lru_cache(maxsize=64)  # shrunk copies, up to about 1 MB each
+def _pictures(name):
+    """
+    One uploaded picture's page count, and each page as (width, height, size guessed, shrunk JPEG).
+
+    Kept in memory: signing builds the agreement several times, and shrinking phone photos is the slow
+    part. Every upload is stored under its own random name, so a kept copy is never out of date.
+    """
     from PIL import ImageOps
 
-    items = []
-    with Image.open(io.BytesIO(data), formats=FORMATS) as im:
+    pictures = []
+    with default_storage.open(name) as handle, Image.open(handle, formats=FORMATS) as im:
         if im.width * im.height > MAX_PIXELS:
             raise ValueError('the picture is too large to process')
         dpi = _image_dpi(im)
+        dx, dy = dpi or (GUESSED_DPI, GUESSED_DPI)
+        pages = getattr(im, 'n_frames', 1) if im.format == 'TIFF' else 1
         frames = ImageSequence.Iterator(im) if im.format == 'TIFF' else [im]
         for number, frame in enumerate(frames, 1):
             if number > MAX_PAGES_PER_FILE:
                 break
             frame = ImageOps.exif_transpose(frame)
-            pages = getattr(im, 'n_frames', 1) if im.format == 'TIFF' else 1
-            dx, dy = dpi or (GUESSED_DPI, GUESSED_DPI)
-            items.append(Item(
-                name=document.original_name, caption=_caption(document, number, pages), document_id=document.pk,
-                width=frame.width / dx * 72, height=frame.height / dy * 72, guessed=dpi is None,
-                jpeg=_jpeg(frame),
-            ))
-    return items
+            pictures.append((frame.width / dx * 72, frame.height / dy * 72, dpi is None, _jpeg(frame)))
+    return pages, pictures
+
+
+def _image_items(document):
+    pages, pictures = _pictures(document.file.name)
+    return [Item(
+        name=document.original_name, caption=_caption(document, number, pages), document_id=document.pk,
+        width=width, height=height, guessed=guessed, jpeg=jpeg,
+    ) for number, (width, height, guessed, jpeg) in enumerate(pictures, 1)]
 
 
 def _pdf_items(document, data):
@@ -436,7 +449,8 @@ def load(travel_request):
         try:
             with document.file.open('rb') as handle:
                 data = handle.read()
-            found = (_pdf_items if data[:1024].lstrip().startswith(b'%PDF-') else _image_items)(document, data)
+            is_pdf = data[:1024].lstrip().startswith(b'%PDF-')
+            found = _pdf_items(document, data) if is_pdf else _image_items(document)
         except FileNotFoundError:
             report.skipped.append((document.original_name, 'the file is missing from storage'))
             continue

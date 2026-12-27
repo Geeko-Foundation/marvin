@@ -21,6 +21,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from django.conf import settings
+from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -30,6 +31,9 @@ from reportlab.pdfbase.ttfonts import TTFont
 from tsp.models import DocumentKind
 from tsp.services import receipts
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+# Photos go into the PDF as they are, not rewritten as text, which took most of the time and a quarter more space.
+rl_config.useA85 = 0
 
 FONT_DIR = Path(__file__).resolve().parent.parent / 'assets' / 'fonts'
 SIGNATURE_FONT = 'CedarvilleCursive'
