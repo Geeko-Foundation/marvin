@@ -1,4 +1,6 @@
 """Zip an event's uploaded documents for record keeping, then optionally clear them."""
+import csv
+import io
 import zipfile
 from datetime import timedelta
 from pathlib import Path
@@ -6,6 +8,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
+from marvin.validators import spreadsheet_safe
 from profile.audit_log import record as audit
 from tsp.models import Document, Event
 
@@ -13,8 +16,9 @@ from tsp.models import Document, Event
 class Command(BaseCommand):
     help = (
         'Write one zip of every document uploaded for an event, then with '
-        '--delete-files remove the stored files. Document rows stay, so requests '
-        'keep their history; downloads of cleared files show "no longer available".'
+        '--delete-files remove the stored files and what was entered about each '
+        'receipt. Document rows stay, so requests keep their history; downloads '
+        'of cleared files show "no longer available".'
     )
 
     def add_arguments(self, parser):
@@ -43,7 +47,9 @@ class Command(BaseCommand):
 
         written = []
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zf:
-            manifest = ['request_id,requester,kind,original_name,stored_name']
+            manifest = io.StringIO()
+            rows = csv.writer(manifest)
+            rows.writerow(['request_id', 'requester', 'kind', 'original_name', 'stored_name', 'receipt_values'])
             for doc in docs:
                 if not doc.file or not doc.file.storage.exists(doc.file.name):
                     self.stderr.write(f'Missing, skipped: {doc.file.name}')
@@ -52,10 +58,10 @@ class Command(BaseCommand):
                 with doc.file.open('rb') as fh:
                     zf.writestr(arcname, fh.read())
                 written.append(doc)
-                manifest.append(','.join([
-                    str(doc.request_id), '"%s"' % doc.request.user.get_username(), doc.kind,
-                    '"%s"' % doc.original_name.replace('"', "'"), arcname]))
-            zf.writestr('manifest.csv', '\n'.join(manifest) + '\n')
+                rows.writerow(spreadsheet_safe([
+                    doc.request_id, doc.request.user.get_username(), doc.kind, doc.original_name, arcname,
+                    doc.label_values]))
+            zf.writestr('manifest.csv', manifest.getvalue())
 
         with zipfile.ZipFile(archive) as zf:
             if zf.testzip() is not None or len(zf.namelist()) != len(written) + 1:
@@ -65,6 +71,7 @@ class Command(BaseCommand):
         if delete_files:
             for doc in written:
                 doc.file.delete(save=False)  # the row stays, the file goes
+            Document.objects.filter(pk__in=[doc.pk for doc in written]).update(label_values='')
             audit('event.documents_archived', user=None, target=f'event {event.pk}',
                   detail=f'{len(written)} files cleared after archive')
             self.stdout.write(f'Deleted {len(written)} stored files.')

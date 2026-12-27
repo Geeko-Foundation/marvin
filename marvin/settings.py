@@ -143,6 +143,8 @@ AUTH_PASSWORD_VALIDATORS = [
 LOGIN_URL = 'login'
 # The name authenticator apps show next to the six-digit code.
 OTP_TOTP_ISSUER = env('BRAND_APP_NAME', 'Marvin')
+# Keeps authenticator secrets and backup codes out of the admin site: they are how people sign agreements.
+OTP_ADMIN_HIDE_SENSITIVE_DATA = True
 TWO_FACTOR_ENFORCED = env_bool('TWO_FACTOR_ENFORCED', default=False)
 # The version shown at the top of templates/legal/terms.md and privacy.md. Raise it when either changes
 # in a way people must agree to again; everyone is then asked at their next page (if TERMS_ENFORCED).
@@ -418,6 +420,8 @@ MAILERS = {
             'use_tls': env_bool('EMAIL_TLS', default=True),
             'username': env('EMAIL_HOST_USER', ''),
             'password': env('EMAIL_HOST_PASSWORD', ''),
+            # Seconds. A mail server that does not answer must not hold up the page that sends the email.
+            'timeout': 10,
         },
     },
 }

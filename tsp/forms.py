@@ -1,4 +1,5 @@
 import os
+from datetime import date
 from decimal import Decimal
 
 import logging
@@ -28,6 +29,7 @@ from tsp.models import (
     RequestState,
     TravelRequest,
 )
+from tsp.services import receipts
 
 INPUT_CLASS = 'input input-bordered w-full'
 
@@ -413,7 +415,6 @@ class ExpenseActualForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         """Receipts come in the currency that was requested, or the approved one."""
         super().__init__(*args, **kwargs)
-        self.fields['actual_amount'].required = True
         self.fields['actual_amount'].validators.append(MinValueValidator(Decimal('0')))
         expense = self.instance
         if expense and expense.approved_currency:
@@ -516,24 +517,66 @@ DOCUMENT_SIGNATURES = {
 }
 
 
-class DocumentUploadForm(forms.ModelForm):
-    """Upload a receipt, invoice, or signed form attachment."""
+class ReceiptForm(forms.ModelForm):
+    """
+    One receipt or invoice: the file, the cost line it backs and what it says.
+
+    What it says is kept as ``Document.label_values``, which the agreement and receipts.csv read.
+    """
+
+    merchant = forms.CharField(label='Shop or company', required=False, widget=forms.TextInput(attrs={'class': INPUT_CLASS}))
+    issued = forms.DateField(
+        label='Date on it', required=False,
+        widget=forms.DateInput(format='%Y-%m-%d', attrs={'class': INPUT_CLASS, 'type': 'date'}),
+    )
+    # Typed, not chosen, because a receipt can be in a currency Marvin does not list.
+    currency = forms.RegexField(
+        receipts.CURRENCY, max_length=3, error_messages={'invalid': 'Enter a three-letter code, such as EUR.'},
+        widget=forms.TextInput(attrs={
+            'class': f'{INPUT_CLASS} uppercase', 'required': True, 'list': 'currencies', 'autocomplete': 'off',
+            'autocapitalize': 'characters', 'spellcheck': 'false', 'pattern': '[A-Za-z]{3}', 'title': 'Three letters, such as EUR',
+        }),
+    )
+    total = forms.DecimalField(
+        max_digits=10, decimal_places=2,
+        widget=forms.NumberInput(attrs={'class': INPUT_CLASS, 'step': '0.01', 'required': True}),
+    )
+
+    field_order = ['file', 'kind', 'expense', 'merchant', 'issued', 'total', 'currency']
 
     class Meta:
         model = Document
-        fields = ['kind', 'file']
+        fields = ['file', 'kind', 'expense']
+        labels = {'kind': 'Type'}
         widgets = {
-            'kind': forms.Select(attrs={'class': 'select select-bordered w-full'}),
+            'kind': forms.Select(attrs={'class': 'select select-bordered w-full', 'required': True}),
             'file': forms.FileInput(attrs={
-                'class': 'file-input file-input-bordered w-full',
-                'accept': '.pdf,.png,.jpg,.jpeg',
+                'class': 'file-input file-input-bordered w-full', 'required': True,
+                'accept': '.pdf,.png,.jpg,.jpeg', 'data-max-bytes': MAX_DOCUMENT_BYTES,
             }),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, lines, **kwargs):
+        """``lines`` are the request's approved cost lines, the only ones a receipt can back."""
         super().__init__(*args, **kwargs)
-        # The signed form is made by signing the agreement in Marvin, not by uploading a file.
-        self.fields['kind'].choices = [c for c in self.fields['kind'].choices if c[0] not in (DocumentKind.SIGNED_FORM, DocumentKind.RECEIPT_DATA)]
+        # The signed form and receipts.csv are made by signing in Marvin, not by uploading a file.
+        self.fields['kind'].choices = [
+            c for c in self.fields['kind'].choices if c[0] not in (DocumentKind.SIGNED_FORM, DocumentKind.RECEIPT_DATA)]
+        by_pk = {line.pk: line for line in lines}
+        self.fields['expense'] = forms.TypedChoiceField(
+            label='For which cost', required=False, empty_value=None, coerce=lambda pk: by_pk.get(int(pk)),
+            choices=[('', 'Several or none of these')] + [(pk, f'{e.get_category_display()}: {e.description}') for pk, e in by_pk.items()],
+            widget=forms.Select(attrs={'class': 'select select-bordered w-full'}),
+        )
+        if self.instance.pk:
+            del self.fields['file']  # another file is another receipt: remove this one and add that
+        saved = {label.lower(): value for label, value in receipts.parse_pairs(self.instance.label_values)[0].items()}
+        self.initial.update(merchant=saved.get('merchant', ''), currency=saved.get('currency', '').upper(),
+                            total=receipts.parse_total(saved.get('total', '')))
+        try:
+            self.initial['issued'] = date.fromisoformat(saved.get('date', ''))
+        except ValueError:
+            pass  # none yet
 
     def clean_file(self):
         uploaded = self.cleaned_data.get('file')
@@ -554,6 +597,27 @@ class DocumentUploadForm(forms.ModelForm):
             raise forms.ValidationError("That file's contents don't match its extension.")
 
         return uploaded
+
+    def clean_currency(self):
+        return self.cleaned_data['currency'].upper()
+
+    def save(self, commit=True):
+        """Keep the values with the file, along with any other labels it already had."""
+        document, data = self.instance, self.cleaned_data
+        values = {'Merchant': data['merchant'], 'Date': data['issued'], 'Currency': data['currency'],
+                  'Total': format(data['total'], 'f')}  # a number box also takes 1e2
+        pairs, _ = receipts.parse_pairs(document.label_values)
+        document.label_values = receipts.format_pairs(
+            values | {label: value for label, value in pairs.items() if label.title() not in values})
+        if document.pk is None:
+            uploaded = data['file']
+            document.original_name, document.size = uploaded.name, uploaded.size
+            document.mimetype = uploaded.content_type or 'application/octet-stream'
+            document.uploaded_by = document.request.user
+        return super().save(commit)
+
+
+ReceiptFormSet = forms.inlineformset_factory(TravelRequest, Document, form=ReceiptForm, extra=0, can_delete=True)
 
 
 class ReportFilterForm(forms.Form):
@@ -604,6 +668,7 @@ restrict(ExpenseForm, description=line(300))
 restrict(EventForm, name=line(200), location=line(200), description=text(5000))
 restrict(EventProposalForm, name=line(200), location=line(200), description=text(5000))
 restrict(EventOrganiserForm, location=line(200), description=text(5000))
+restrict(ReceiptForm, merchant=line(100))
 restrict(CommentForm, body=text(5000))
 restrict(ApprovalForm, notes=text(2000))
 restrict(RejectForm, notes=text(2000))

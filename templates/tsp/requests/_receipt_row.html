@@ -1,0 +1,20 @@
+{# One receipt in the costs and receipts form. The page's script makes new rows from the same file. #}
+<div class="border border-base-300 rounded-box p-4" data-receipt>
+  {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+  {% if form.instance.pk %}<span class="hidden">{{ form.DELETE }}</span>{% endif %}
+  <fieldset class="grid gap-3 md:grid-cols-2"{% if form.DELETE.value %} disabled{% endif %}>
+    <legend class="font-medium mb-2">
+      {% if form.instance.pk %}<a href="{% url 'document_download' form.instance.pk %}" target="_blank" rel="noopener" class="link"
+         {% if form.instance.viewer_kind %}data-doc-view="{{ form.instance.viewer_kind }}" data-doc-name="{{ form.instance.original_name }}"{% endif %}>{{ form.instance.original_name }}</a>{% else %}New receipt or invoice{% endif %}
+    </legend>
+    {{ form.non_field_errors }}
+    {% for field in form %}{% if not field.is_hidden and field.name != 'DELETE' %}
+    {# Each control sits inside its label, so a new row is labelled without any ids to keep in step. #}
+    <label class="form-control{% if field.name == 'file' %} md:col-span-2{% endif %}">
+      <span class="label-text text-sm mb-1">{{ field.label }}{% if field.field.required %} *{% endif %}</span>
+      {{ field }}{{ field.errors }}
+    </label>
+    {% endif %}{% endfor %}
+  </fieldset>
+  <button type="button" class="link link-error text-sm mt-3" data-remove>{% if form.DELETE.value %}Keep it{% else %}Remove{% endif %}<span class="sr-only"> {{ form.instance.original_name|default:"this new receipt" }}</span></button>
+</div>

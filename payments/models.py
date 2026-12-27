@@ -69,7 +69,7 @@ class PaymentRecord(AuditModel):
 # Keys whose values are bank details. They are kept to the last four
 # characters, so the log can show which account without storing it.
 MASKED_KEYS = {
-    'iban', 'accountnumber', 'sortcode', 'routingnumber', 'ifsccode', 'bsbcode',
+    'iban', 'accountnumber', 'sortcode', 'routingnumber', 'abartn', 'ifsccode', 'bsbcode',
     'bankcode', 'branchcode', 'swiftcode', 'bic', 'cpf', 'taxid',
 }
 

@@ -1,4 +1,4 @@
-django>=6.0,<7.0
+django>=6.1.4,<7.0
 django-tables2>=2.7,<3.0
 django-webpush>=0.3.6,<0.4
 python-dotenv>=1.0,<2.0
@@ -17,3 +17,10 @@ markdown>=3.6,<4
 reportlab>=4.2,<5
 pypdf>=5,<7
 pyhanko>=0.25
+
+# Used by the packages above. Named here so that a deploy with pip replaces versions with known security holes.
+aiohttp>=3.14.4
+certifi>=2026.10.18
+multidict>=6.9.1
+sqlparse>=0.6.1
+urllib3>=2.8.0

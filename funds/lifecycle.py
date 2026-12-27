@@ -268,9 +268,12 @@ def close_blockers(owner) -> list[str]:
 
 def close_account(account: FundAccount, *, moved_by_hand: bool = False, movement_id: str = '') -> Decimal:
     """
-    Close an event's account: refuse while the host has open payments or money is held in it,
-    sweep what is left back to the main balance, then mark it closed. Returns the amount swept.
+    Close an event's account: refuse while the host has open payments, money is held in it or a
+    donation is still on its way to it, sweep what is left back to the main balance, then mark it
+    closed. Returns the amount swept.
     """
+    from funds import sweep
+
     if account.kind != AccountKind.EVENT or not account.is_active:
         raise LifecycleError('Only an open event account can be closed.')
     owner = account.owner
@@ -280,6 +283,10 @@ def close_account(account: FundAccount, *, moved_by_hand: bool = False, movement
             raise LifecycleError('Not closed: ' + '; '.join(reasons))
     if account.entries.filter(direction=Direction.IN, status=EntryStatus.HELD, reversals__isnull=True).exists():
         raise LifecycleError('Not closed: money in this account is still held and must be assigned first.')
+    coming = next((entry for entry in sweep.pending() if entry.allocated_to_id == account.pk), None)
+    if coming:
+        raise LifecycleError(f'Not closed: a donation of {coming.amount} {coming.currency} for this account is still '
+                             f'in {coming.account.label}. Move it here first with "manage.py funds_sweep".')
     if reconcile.open_disagreement(account) is not None:
         raise LifecycleError(
             'Not closed: the ledger disagrees with the provider. Correct it on the Reconciliation tab first.')

@@ -4,9 +4,11 @@ import shutil
 import tempfile
 from datetime import date
 from decimal import Decimal
+from unittest import mock
 
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from PIL import Image
 from pypdf import PdfReader
 from reportlab.pdfgen import canvas as rl_canvas
@@ -94,18 +96,23 @@ class ReceiptLayoutTests(ReceiptCase):
         self.assertEqual(report.guessed, ['photo.png'])
         self.assertEqual(round(item.width), 432)  # 900 px at the assumed 150 dpi
 
-    def test_every_page_of_a_multi_page_pdf_is_placed_and_only_the_first_shows_the_cost(self):
-        self.upload('trip.pdf', pdf((300, 400), (300, 400), (300, 400)), expense=self.expense)
+    def test_every_page_of_a_multi_page_pdf_is_placed_and_only_the_first_shows_the_total(self):
+        self.upload('trip.pdf', pdf((300, 400), (300, 400), (300, 400)), expense=self.expense, values='Total: 180\nCurrency: EUR')
         items, _ = self.laid_out()
         self.assertEqual(len(items), 3)
         self.assertIn('Hotel: 180.00 EUR', items[0].caption)
         self.assertIn('page 2 of 3', items[1].caption)
         self.assertNotIn('180.00', items[1].caption)
 
-    def test_a_receipt_with_no_expense_says_so(self):
-        self.upload('a.png', png(300, 300, dpi=300))
-        (item,), _ = self.laid_out()
-        self.assertIn('cost not linked', item.caption)
+    def test_the_amount_beneath_a_receipt_is_its_own_total_as_in_the_csv(self):
+        self.upload('a.png', png(300, 300, dpi=300), expense=self.expense, values='Total: 100.50\nCurrency: EUR')
+        self.upload('b.png', png(300, 300, dpi=300), expense=self.expense, values='Total: 79.50\nCurrency: EUR')
+        self.upload('c.png', png(300, 300, dpi=300), values='Total: 12\nCurrency: CZK')
+        self.upload('d.png', png(300, 300, dpi=300))
+        items, report = self.laid_out()
+        self.assertEqual([i.caption.split(' · ', 2)[2] for i in items], [
+            'Hotel: 100.50 EUR', 'Hotel: 79.50 EUR', '12.00 CZK, cost not linked', 'no total, cost not linked'])
+        self.assertEqual([row['Total'] for row in report.rows], ['100.50', '79.50', '12', ''])
 
     def test_files_that_cannot_be_read_are_skipped_and_reported(self):
         self.upload('broken.png', b'not an image')
@@ -135,6 +142,16 @@ class ReceiptLayoutTests(ReceiptCase):
             with document.file.open('rb') as handle:
                 self.assertEqual(handle.read(), original)
 
+    def test_a_photo_is_shrunk_once_but_its_caption_follows_what_is_entered(self):
+        document = self.upload('a.png', png(300, 300, dpi=300), expense=self.expense, values='Total: 180\nCurrency: EUR')
+        with mock.patch('tsp.services.receipts._jpeg', wraps=receipts._jpeg) as shrink:
+            self.assertEqual(agreement.render(self.tr), agreement.render(self.tr))
+            self.assertIn('180.00 EUR', self.laid_out()[0][0].caption)
+            document.label_values = 'Total: 99\nCurrency: EUR'
+            document.save()
+            self.assertIn('99.00 EUR', self.laid_out()[0][0].caption)
+        self.assertEqual(shrink.call_count, 1)
+
     def test_the_agreement_includes_the_receipts_and_is_the_same_every_time(self):
         values = 'Total: 1\nCurrency: EUR'  # without them the notes page would be added
         self.upload('a.pdf', pdf((300, 400), (300, 400)), values=values)
@@ -154,6 +171,14 @@ class ReceiptLayoutTests(ReceiptCase):
         self.assertIn('Receipts: notes', text)
         self.assertIn('bad.png', text)
         self.assertEqual(len(report.skipped), 1)
+
+    def test_the_notes_come_after_the_summary_and_before_the_signature_page(self):
+        self.upload('a.png', png(300, 300, dpi=300))
+        signing = agreement.Signing(name='Zoe', email='zoe@example.org', signed_at=timezone.now(), ip_address='',
+                                    agreement_sha256='0' * 64)
+        pages = PdfReader(io.BytesIO(agreement.render(self.tr, signing))).pages
+        for page, title in zip(pages[-3:], ('Receipt summary', 'Receipts: notes', 'Signature record')):
+            self.assertIn(title, page.extract_text())
 
     def test_many_receipts_run_onto_more_sheets(self):
         for n in range(8):

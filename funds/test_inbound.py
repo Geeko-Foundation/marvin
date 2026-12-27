@@ -11,7 +11,7 @@ from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from funds import ingest, matching, registry, sweep
+from funds import ingest, lifecycle, matching, registry, sweep
 from funds.base import Conversion, FundsProvider, IncomingPayment, ProviderAccount, ProviderError
 from funds.models import (
     AccountKind, Direction, EntryStatus, FundAccount, InboundAssignment, LedgerEntry,
@@ -222,6 +222,16 @@ class SweepTests(Base):
             report = sweep.sweep_pending()
         self.assertEqual(len(report.failed), 1)
         self.assertEqual(self.shared.balance, Decimal('100.00'))
+
+    @override_settings(FUNDS_CLOSE_CHECKS=[])
+    def test_an_account_with_a_donation_on_its_way_cannot_be_closed(self):
+        self.receive()
+        with self.assertRaisesMessage(lifecycle.LifecycleError, 'a donation of 100.00 EUR'):
+            lifecycle.close_account(self.jar)
+        self.jar.refresh_from_db()
+        self.assertTrue(self.jar.is_active)
+        # Another event's account is not held up by it.
+        self.assertEqual(lifecycle.close_account(self.other_jar), Decimal('0'))
 
     def usd_event(self):
         owner = User.objects.create_user('ev3', 'e3@example.org', 'pw')

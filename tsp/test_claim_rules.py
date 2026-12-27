@@ -1,7 +1,6 @@
 from decimal import Decimal
 
 from django.core import mail
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -49,15 +48,14 @@ class EarlyClaimTests(TestCase):
         self.allow(self.committee, '0')
         self.assertEqual(self.claim(), RequestState.ACCEPTED)
 
-    def test_an_upload_only_offers_submitting_once_claims_are_open(self):
-        def upload():
+    def test_submitting_is_only_offered_once_claims_are_open(self):
+        def page():
             self.client.force_login(self.owner)
-            file = SimpleUploadedFile('receipt.pdf', b'%PDF-1.4 receipt')
-            return self.client.post(reverse('request_document_upload', args=[self.request.pk]),
-                                    {'kind': 'receipt', 'file': file}, follow=True)
-        self.assertNotContains(upload(), 'You can now submit')
+            return self.client.get(reverse('request_detail', args=[self.request.pk]))
+        submit = reverse('request_submit_for_payment', args=[self.request.pk])
+        self.assertNotContains(page(), submit)
         self.allow(self.committee)
-        self.assertContains(upload(), 'You can now submit')
+        self.assertContains(page(), submit)
 
     def test_a_requester_cannot_allow_it_themselves(self):
         self.allow(self.owner)

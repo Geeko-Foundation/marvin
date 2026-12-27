@@ -21,6 +21,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from django.conf import settings
+from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -30,6 +31,9 @@ from reportlab.pdfbase.ttfonts import TTFont
 from tsp.models import DocumentKind
 from tsp.services import receipts
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+# Photos go into the PDF as they are, not rewritten as text, which took most of the time and a quarter more space.
+rl_config.useA85 = 0
 
 FONT_DIR = Path(__file__).resolve().parent.parent / 'assets' / 'fonts'
 SIGNATURE_FONT = 'CedarvilleCursive'
@@ -195,18 +199,18 @@ def _draw_footer(canvas, doc, travel_request, signing):
 
 
 def _receipts_story(travel_request, st):
-    """The receipts after the agreement: a notes page when something needs saying, then the sheets."""
+    """The receipts after the agreement: the sheets, the summary, then a notes page when something needs saying."""
     items, report = receipts.load(travel_request)
     count = receipts.layout(items, report)
     placements = []
     story = []
-    if report:
-        story += [PageBreak(), _p('Receipts: notes', st['title'])]
-        story += [_p(line, st['body']) for line in report.lines()]
     for sheet in receipts.sheets(items, count, placements):
         story += [PageBreak(), sheet]
     if report.rows:
         story += [PageBreak(), receipts.Summary(items, report)]
+    if report:
+        story += [PageBreak(), _p('Receipts: notes', st['title'])]
+        story += [_p(line, st['body']) for line in report.lines()]
     return story, placements, items, report
 
 
@@ -304,7 +308,7 @@ def void(travel_request, by=None) -> int:
     """
     Remove the signed agreements on a request, because what they cover has changed.
 
-    Returns how many went. The requester signs again after reporting costs.
+    Returns how many went. The requester then signs again.
     """
     from profile.audit_log import record as audit
 
@@ -319,7 +323,7 @@ def void(travel_request, by=None) -> int:
             copy.file.delete(save=False)
             copy.delete()
         audit('agreement.voided', user=by, target=f'request {travel_request.pk}',
-              detail='The costs changed after signing, so the agreement needs signing again.')
+              detail='The costs or documents changed after signing, so the agreement needs signing again.')
     return removed
 
 

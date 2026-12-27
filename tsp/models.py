@@ -798,7 +798,7 @@ class Document(AuditModel):
     mimetype = models.CharField(max_length=100)
     size = models.PositiveIntegerField()
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
-    # The expense line this receipt backs, so its actual cost prints beneath it in the agreement.
+    # The expense line this receipt backs, so the agreement can say beneath it what it was for.
     expense = models.ForeignKey('Expense', on_delete=models.SET_NULL, null=True, blank=True, related_name='documents')
     # What came with the upload, as ASCII ``label: value`` lines (Total, Currency, Date...). See receipts.parse_pairs.
     label_values = models.TextField(blank=True, default='')
@@ -822,7 +822,7 @@ class AgreementSignature(models.Model):
     """
     The record behind a signed agreement PDF: who approved it, when, and the hash of what they saw.
 
-    It goes when the document does, which is how a signature is voided if the costs change.
+    It goes when the document does, which is how a signature is voided if the costs or receipts change.
     """
 
     request = models.ForeignKey(TravelRequest, on_delete=models.CASCADE, related_name='agreement_signatures')

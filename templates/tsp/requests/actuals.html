@@ -1,23 +1,18 @@
 {% extends "base.html" %}
 
-{% block title %}Actual costs for {{ travel_request.reference }}{% endblock %}
+{% block title %}Costs and receipts for {{ travel_request.reference }}{% endblock %}
 
 {% block content %}
-<h1 class="text-3xl font-bold mb-2">Report your actual costs</h1>
+<h1 class="text-3xl font-bold mb-2">Your costs and receipts</h1>
 {% include "tsp/help/box.html" with body="tsp/help/actuals.html" %}
 <p class="opacity-60 mb-6"><a href="{% url 'request_detail' travel_request.pk %}" class="link link-hover">{{ travel_request.reference }}</a> · {{ travel_request.event.name }}</p>
 
-<div class="card bg-base-100 shadow-sm mb-6">
-  <div class="card-body">
-    <p class="text-sm opacity-80">
-      Enter what each expense actually came to, as shown on your receipts. You are
-      reimbursed the lower of the approved amount and the actual cost, so spending
-      less than approved means you are paid the lower figure.
-    </p>
-  </div>
-</div>
+{% if failed %}
+<div class="alert alert-error mb-6" role="alert"><span>Nothing is saved yet. Correct the marked fields and choose any new files again.</span></div>
+{% endif %}
+{% if to_check %}{% include "tsp/requests/_receipt_notes.html" with title="Check before you sign" lines=to_check %}{% endif %}
 
-<form method="post">
+<form method="post" enctype="multipart/form-data">
   {% csrf_token %}
   {{ formset.management_form }}
 
@@ -29,6 +24,11 @@
 
   <div class="card bg-base-100 shadow-sm mb-6">
     <div class="card-body">
+      <h2 class="card-title text-lg">What it cost</h2>
+      <p class="text-sm opacity-80">
+        You are paid the lower of the approved amount and the actual cost. Leave a line
+        empty if you do not know its cost yet, and come back later.
+      </p>
       <div class="divide-y divide-base-300">
         {% for form in formset %}
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 py-3">
@@ -40,7 +40,7 @@
           <div class="grid grid-cols-2 gap-3">
             {{ form.id }}
             <div>
-              <label for="{{ form.actual_amount.id_for_label }}" class="text-sm">Actual cost *<span class="sr-only"> of {{ form.instance.description }}</span></label>
+              <label for="{{ form.actual_amount.id_for_label }}" class="text-sm">Actual cost<span class="sr-only"> of {{ form.instance.description }}</span></label>
               {{ form.actual_amount }}
               {{ form.actual_amount.errors }}
             </div>
@@ -61,9 +61,79 @@
     </div>
   </div>
 
+  <div class="card bg-base-100 shadow-sm mb-6" id="receipts">
+    <div class="card-body">
+      <h2 class="card-title text-lg">Receipts and invoices</h2>
+      <p class="text-sm opacity-80">
+        Add every receipt and invoice with the total and currency printed on it. You need at
+        least one of each before you can submit. PDFs and photos up to 10 MB are accepted.
+      </p>
+      {{ receipt_forms.management_form }}
+      {{ receipt_forms.non_form_errors }}
+      <div class="grid gap-4" id="receipt-rows">
+        {# A row that was taken out before sending comes back empty, so it is left out here. #}
+        {% for form in receipt_forms %}{% if form.instance.pk or form.has_changed %}{% include "tsp/requests/_receipt_row.html" %}{% endif %}{% endfor %}
+      </div>
+      <div><button type="button" class="btn btn-sm btn-outline" id="add-receipt">Add a receipt or invoice</button></div>
+    </div>
+  </div>
+  <datalist id="currencies">{% for code, label in currencies %}<option value="{{ code }}"></option>{% endfor %}</datalist>
+  <template id="receipt-row">{% include "tsp/requests/_receipt_row.html" with form=receipt_forms.empty_form %}</template>
+
   <div class="flex gap-2">
-    <button type="submit" class="btn btn-primary">Update costs</button>
+    <button type="submit" class="btn btn-primary">Save costs and receipts</button>
     <a href="{% url 'request_detail' travel_request.pk %}" class="btn btn-ghost">Cancel</a>
   </div>
 </form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    const rows = document.getElementById('receipt-rows');
+    const add = document.getElementById('add-receipt');
+    const count = document.querySelector('[name="{{ receipt_forms.prefix }}-TOTAL_FORMS"]');
+    const field = (row, name) => row.querySelector(`[name$="-${name}"]`);
+
+    add.addEventListener('click', () => {
+      const above = rows.lastElementChild;
+      const blank = document.getElementById('receipt-row').innerHTML;
+      rows.insertAdjacentHTML('beforeend', blank.replaceAll('__prefix__', count.value++));
+      const row = rows.lastElementChild;
+      // Most receipts of one trip share these, so a new row starts from the one above it.
+      if (above) ['kind', 'expense', 'currency'].forEach(name => { field(row, name).value = field(above, name).value; });
+      field(row, 'file').focus();
+    });
+
+    rows.addEventListener('click', event => {
+      const button = event.target.closest('[data-remove]');
+      if (!button) return;
+      const row = button.closest('[data-receipt]');
+      const saved = field(row, 'DELETE');
+      if (!saved) {
+        row.remove();
+        add.focus();
+        return;
+      }
+      // A saved one goes when the form is saved. Until then it can be kept after all.
+      saved.checked = !saved.checked;
+      row.querySelector('fieldset').disabled = saved.checked;
+      button.firstChild.textContent = saved.checked ? 'Keep it' : 'Remove';
+    });
+
+    // Said before sending, because the browser forgets every chosen file when the page comes back with an error.
+    rows.addEventListener('change', event => {
+      if (event.target.type !== 'file') return;
+      const tooBig = event.target.files[0]?.size > event.target.dataset.maxBytes;
+      event.target.setCustomValidity(tooBig ? 'Files must be 10 MB or smaller.' : '');
+    });
+
+    // Back after saving can bring the page back as it was, and saving that again would store the new receipts twice.
+    let sent = false;
+    rows.closest('form').addEventListener('submit', () => { sent = true; });
+    window.addEventListener('pageshow', event => { if (event.persisted && sent) location.reload(); });
+
+    document.querySelector('[aria-invalid="true"]')?.focus();
+  })();
+</script>
 {% endblock %}

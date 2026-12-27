@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 from django.test import TestCase
 from django.urls import reverse
 
@@ -180,28 +178,19 @@ class ReimbursementFlowTests(TestCase):
         self.assertRedirects(response, reverse('dashboard'))
         self.assertContains(response, 'Enjoy the event')
 
-    def test_documents_come_after_the_actual_costs(self):
-        travel_request = make_request(self.owner, RequestState.ACCEPTED)
-        page = self.client.get(reverse('request_detail', args=[travel_request.pk]))
-        self.assertContains(page, 'Update costs')
-        self.assertContains(page, 'once your actual costs are in')
-        expense = travel_request.expenses.get()
-        expense.actual_amount, expense.actual_currency = Decimal('480'), 'EUR'
-        expense.save()
-        page = self.client.get(reverse('request_detail', args=[travel_request.pk]))
-        self.assertContains(page, 'id="upload-documents"')
-        self.assertNotContains(page, 'Review and sign agreement')
-
-    def test_signing_is_the_last_step_below_the_uploads(self):
+    def test_signing_is_the_last_step_below_the_documents(self):
         travel_request = make_request(self.owner, RequestState.ACCEPTED, actual='480')
         url = reverse('request_detail', args=[travel_request.pk])
-        travel_request.documents.create(kind=DocumentKind.RECEIPT, original_name='r.pdf', size=1, uploaded_by=self.owner)
+        says = 'Currency: EUR\nTotal: 480'
+        travel_request.documents.create(
+            kind=DocumentKind.RECEIPT, original_name='r.pdf', size=1, uploaded_by=self.owner, label_values=says)
         page = self.client.get(url)
         self.assertContains(page, 'once your receipt and invoice are uploaded')
         self.assertNotContains(page, 'Review and sign agreement')
-        travel_request.documents.create(kind=DocumentKind.INVOICE, original_name='i.pdf', size=1, uploaded_by=self.owner)
+        travel_request.documents.create(
+            kind=DocumentKind.INVOICE, original_name='i.pdf', size=1, uploaded_by=self.owner, label_values=says)
         html = self.client.get(url).content.decode()
-        self.assertGreater(html.index('Review and sign agreement'), html.index('id="upload-documents"'))
+        self.assertGreater(html.index('Review and sign agreement'), html.index('Add or change receipts'))
         self.assertIn('after the trip: Signed Form.', html)
         travel_request.documents.create(kind=DocumentKind.SIGNED_FORM, original_name='s.pdf', size=1, uploaded_by=self.owner)
         page = self.client.get(url)

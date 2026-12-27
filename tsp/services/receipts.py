@@ -3,7 +3,7 @@ Uploaded receipts, laid out on the pages that follow the agreement.
 
 Each image or PDF page keeps its real size where that is known, is shrunk only when it is too big
 for a page, and is never enlarged. Small ones share a page. The uploaded files are only read.
-Each receipt gets its file name and actual cost printed beneath it, and the things a person should
+Each receipt gets its file name, its total and what it was for printed beneath it, and the things a person should
 know about (files left out, sizes guessed, receipts shrunk a lot) are collected in a ``Report``.
 
 Images are drawn by reportlab. PDF pages are placed afterwards with pypdf, as vector, where
@@ -17,7 +17,9 @@ import io
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import lru_cache
 
+from django.core.files.storage import default_storage
 from PIL import Image, ImageSequence
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -110,16 +112,16 @@ def receipt_id(document):
 
 
 def _caption(document, page, pages):
-    """The ID and file name first; the cost goes on a file's first page only, so it is not counted twice."""
+    """The ID and file name first; the amount goes on a file's first page only, so it is not counted twice."""
     text = f'{receipt_id(document)} · {document.original_name}'
     if pages > 1:
         text += f' (page {page} of {pages})'
     if page > 1:
         return text
-    expense = document.expense
-    if expense and expense.actual_amount is not None:
-        return f'{text} · {expense.description}: {_money(expense.actual_amount, expense.actual_currency)}'
-    return f'{text} · cost not linked'
+    # The receipt's own total, as in receipts.csv, because several receipts can back one cost.
+    row, expense = _row(document, Report()), document.expense
+    amount = _money(Decimal(row['Total']), row['Currency']) if row['Total'] else 'no total'
+    return f'{text} · {expense.description}: {amount}' if expense else f'{text} · {amount}, cost not linked'
 
 
 def _image_dpi(im):
@@ -148,27 +150,38 @@ def _jpeg(frame):
     return out.getvalue()
 
 
-def _image_items(document, data):
+@lru_cache(maxsize=64)  # shrunk copies, up to about 1 MB each
+def _pictures(name):
+    """
+    One uploaded picture's page count, and each page as (width, height, size guessed, shrunk JPEG).
+
+    Kept in memory: signing builds the agreement several times, and shrinking phone photos is the slow
+    part. Every upload is stored under its own random name, so a kept copy is never out of date.
+    """
     from PIL import ImageOps
 
-    items = []
-    with Image.open(io.BytesIO(data), formats=FORMATS) as im:
+    pictures = []
+    with default_storage.open(name) as handle, Image.open(handle, formats=FORMATS) as im:
         if im.width * im.height > MAX_PIXELS:
             raise ValueError('the picture is too large to process')
         dpi = _image_dpi(im)
+        dx, dy = dpi or (GUESSED_DPI, GUESSED_DPI)
+        pages = getattr(im, 'n_frames', 1) if im.format == 'TIFF' else 1
         frames = ImageSequence.Iterator(im) if im.format == 'TIFF' else [im]
         for number, frame in enumerate(frames, 1):
             if number > MAX_PAGES_PER_FILE:
                 break
             frame = ImageOps.exif_transpose(frame)
-            pages = getattr(im, 'n_frames', 1) if im.format == 'TIFF' else 1
-            dx, dy = dpi or (GUESSED_DPI, GUESSED_DPI)
-            items.append(Item(
-                name=document.original_name, caption=_caption(document, number, pages), document_id=document.pk,
-                width=frame.width / dx * 72, height=frame.height / dy * 72, guessed=dpi is None,
-                jpeg=_jpeg(frame),
-            ))
-    return items
+            pictures.append((frame.width / dx * 72, frame.height / dy * 72, dpi is None, _jpeg(frame)))
+    return pages, pictures
+
+
+def _image_items(document):
+    pages, pictures = _pictures(document.file.name)
+    return [Item(
+        name=document.original_name, caption=_caption(document, number, pages), document_id=document.pk,
+        width=width, height=height, guessed=guessed, jpeg=jpeg,
+    ) for number, (width, height, guessed, jpeg) in enumerate(pictures, 1)]
 
 
 def _pdf_items(document, data):
@@ -230,6 +243,11 @@ def parse_pairs(text):
     return pairs, problems
 
 
+def format_pairs(pairs):
+    """The lines ``parse_pairs`` reads. A value is kept on one line, so it cannot pose as another pair."""
+    return '\n'.join(f'{label}: {" ".join(str(value).split())}' for label, value in pairs.items() if value not in (None, ''))
+
+
 def parse_total(value):
     """A Decimal, or None when it is not a plain number. Never rounded or repaired."""
     value = value.strip()
@@ -243,6 +261,8 @@ def _row(document, report):
     for key in LABEL_COLUMNS:  # Currency and Total match whatever the capitals
         label = next((l for l in pairs if l.lower() == key.lower()), None)
         row[key] = pairs.pop(label) if label else ''
+    if document.expense:
+        row['Category'] = document.expense.get_category_display()  # unless the receipt's own labels say otherwise
     for label, value in pairs.items():
         row[next((c for c in row if c.lower() == label.lower()), label)] = value
     code = row['Currency'].strip()
@@ -424,19 +444,66 @@ class Summary(Flowable):
         return summary_story(finalise(self.items, self.report))[1:]  # the page break is already before this
 
 
+def documents(travel_request):
+    """The receipts and invoices, in the order they are printed."""
+    return (travel_request.documents.filter(kind__in=[DocumentKind.RECEIPT, DocumentKind.INVOICE])
+            .select_related('expense').order_by('created_at', 'pk'))
+
+
+def incomplete(travel_request):
+    """The file names of receipts without a usable currency or total. Signing waits until they have both."""
+    rows = [_row(document, Report()) for document in documents(travel_request)]
+    return [row['source_file'] for row in rows if not (row['Currency'] and row['Total'])]
+
+
+def differences(travel_request):
+    """
+    A sentence for each cost line whose receipts add up to something else than its actual cost.
+
+    Only a warning: finance pays on the actual cost, and the receipts are the evidence. Only receipts
+    in the line's own currency count, because different currencies are never added together.
+    """
+    totals = {}  # expense -> {kind: Decimal}
+    for document in documents(travel_request):
+        row, expense = _row(document, Report()), document.expense
+        if expense and row['Total'] and row['Currency'] == expense.actual_currency:
+            by_kind = totals.setdefault(expense, {})
+            by_kind[document.kind] = by_kind.get(document.kind, 0) + Decimal(row['Total'])
+    out = []
+    for expense, by_kind in totals.items():
+        # One purchase often has a receipt and an invoice, so either kind may match on its own.
+        if expense.actual_amount is None or expense.actual_amount in (*by_kind.values(), sum(by_kind.values())):
+            continue
+        shown = ' and '.join(f'{_money(amount, expense.actual_currency)} in {kind}s' for kind, amount in by_kind.items())
+        out.append(f'{expense.description}: the actual cost is {_money(expense.actual_amount, expense.actual_currency)}, '
+                   f'but there is {shown}.')
+    return out
+
+
+def to_check(travel_request):
+    """What the requester should look at before signing, while they can still put it right."""
+    items, report = load(travel_request)
+    layout(items, report)
+    # Most phone photos have no real size, so for them neither the guess nor the shrinking means anything.
+    report.shrunk = [(name, percent) for name, percent in report.shrunk if name not in report.guessed]
+    report.guessed.clear()
+    # By file name, because the receipt's ID only appears in the PDF.
+    report.problems = [(row['source_file'], ', '.join(row[FLAGS_COLUMN]) + '.') for row in report.rows if row[FLAGS_COLUMN]]
+    return report.lines() + differences(travel_request)
+
+
 def load(travel_request):
     """Every receipt and invoice as items, and a report listing what could not be used."""
     report = Report()
     items = []
-    documents = (travel_request.documents.filter(kind__in=[DocumentKind.RECEIPT, DocumentKind.INVOICE])
-                 .select_related('expense').order_by('created_at', 'pk'))
-    for document in documents:
+    for document in documents(travel_request):
         report.rows.append(_row(document, report))
         report.document_ids.append(document.pk)
         try:
             with document.file.open('rb') as handle:
                 data = handle.read()
-            found = (_pdf_items if data[:1024].lstrip().startswith(b'%PDF-') else _image_items)(document, data)
+            is_pdf = data[:1024].lstrip().startswith(b'%PDF-')
+            found = _pdf_items(document, data) if is_pdf else _image_items(document)
         except FileNotFoundError:
             report.skipped.append((document.original_name, 'the file is missing from storage'))
             continue

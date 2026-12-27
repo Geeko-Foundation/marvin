@@ -40,7 +40,7 @@ from payments.models import PaymentRecord
 from profile.audit_log import AuditLogEntry
 from profile.audit_log import record as audit
 from profile.decorators import get_profile
-from profile.forms import OnboardingPersonalForm, WiseRecipientForm
+from profile.forms import CURRENCY_CHOICES, OnboardingPersonalForm, WiseRecipientForm
 from profile.groups import GROUP_FINANCE, GROUP_REQUESTER, GROUP_TSP
 from profile.views import ask_to_confirm_email
 from profile.services.wise_banking_options import bank_choices, branch_choices
@@ -63,7 +63,6 @@ from tsp.forms import (
     AcceptForm,
     ApprovalForm,
     CommentForm,
-    DocumentUploadForm,
     EventBudgetForm,
     EventForm,
     EventOrganiserForm,
@@ -71,6 +70,7 @@ from tsp.forms import (
     ExpenseActualFormSet,
     ExpenseFormSet,
     LoginForm,
+    ReceiptFormSet,
     RejectForm,
     ReportFilterForm,
     SearchForm,
@@ -93,7 +93,7 @@ from tsp.models import (
     request_owing_money,
 )
 from tsp.payables import TravelRequestPayableAdapter
-from tsp.services import agreement, exchange_rates, request_access
+from tsp.services import agreement, exchange_rates, receipts, request_access
 from tsp.services.state_machine import (
     StateTransitionError,
     create_request_with_history,
@@ -1287,7 +1287,14 @@ def request_detail(request, pk, travel_request, profile):
         comments = comments.filter(internal=False)
 
     comment_form = CommentForm(can_write_internal=sees_internal)
-    doc_form = DocumentUploadForm()
+    missing_docs = travel_request.missing_document_kinds()
+    needs_signature = 'Signed Form' in missing_docs
+    cannot_sign, costs_complete, to_check = None, False, []
+    if travel_request.state == RequestState.ACCEPTED and travel_request.user_id == request.user.id:
+        cannot_sign = _cannot_sign_yet(travel_request)
+        costs_complete = not cannot_sign and not {'Receipt', 'Invoice'} & set(missing_docs)
+        if costs_complete and needs_signature:
+            to_check = receipts.to_check(travel_request)
     review_lines = None
     can_review = _reviews(request.user, profile, travel_request.event)
     if can_review and travel_request.state == RequestState.SUBMITTED:
@@ -1304,10 +1311,11 @@ def request_detail(request, pk, travel_request, profile):
         'can_open_documents': can_open_documents(request.user, profile, travel_request),
         'state_history': _history_for(travel_request, sees_internal),
         'comment_form': comment_form,
-        'doc_form': doc_form,
-        'missing_docs': travel_request.missing_document_kinds(),
-        'needs_signature': 'Signed Form' in travel_request.missing_document_kinds(),
-        'has_actuals': travel_request.has_all_actual_amounts(),
+        'missing_docs': missing_docs,
+        'needs_signature': needs_signature,
+        'cannot_sign': cannot_sign,
+        'costs_complete': costs_complete,
+        'to_check': to_check,
     })
 
 
@@ -1779,31 +1787,43 @@ def request_accept(request, pk):
 
 
 @login_required
+@transaction.atomic
 def request_actuals(request, pk):
-    """Let the requestor report what each approved line actually cost."""
-    travel_request = get_object_or_404(TravelRequest, pk=pk)
+    """One page for what each approved line actually cost and the receipts behind it."""
+    # Locked as submitting locks it, so nothing here can change once a claim has been checked.
+    travel_request = get_object_or_404(TravelRequest.objects.select_for_update(), pk=pk)
     if travel_request.user_id != request.user.id:
         raise PermissionDenied
     if travel_request.state != RequestState.ACCEPTED:
-        messages.error(request, 'Actual costs can only be reported on an accepted request.')
+        messages.error(request, 'Costs and receipts can be changed after you accept the approval, '
+                                'and until you submit the claim for payment.')
         return redirect('request_detail', pk=pk)
 
-    queryset = travel_request.expenses.filter(approved_amount__isnull=False)
-    if request.method == 'POST':
-        formset = ExpenseActualFormSet(request.POST, instance=travel_request, queryset=queryset)
-        if formset.is_valid():
-            formset.save()
-            # A signed agreement states the old costs, so it has to be signed again.
-            if formset.has_changed() and agreement.void(travel_request, request.user):
-                messages.warning(request, 'You changed the costs, so the agreement needs signing again.')
-            messages.success(request, 'Actual costs saved.')
-            return redirect(reverse('request_detail', args=[pk]) + '#reimbursement')
-    else:
-        formset = ExpenseActualFormSet(instance=travel_request, queryset=queryset)
+    lines = travel_request.expenses.filter(approved_amount__isnull=False)
+    sent = (request.POST, request.FILES) if request.method == 'POST' else ()
+    costs = ExpenseActualFormSet(*sent, instance=travel_request, queryset=lines)
+    receipt_forms = ReceiptFormSet(*sent, instance=travel_request, queryset=receipts.documents(travel_request),
+                                   form_kwargs={'lines': lines})
+    # Both are checked before either is saved: one mistake saves nothing, and every mistake shows at once.
+    if sent and all([costs.is_valid(), receipt_forms.is_valid()]):
+        costs.save()
+        receipt_forms.save()
+        for document in receipt_forms.deleted_objects:
+            _document_removed(request, travel_request, document)
+        # A signed agreement contains the old costs and receipts, so it has to be signed again.
+        changed = costs.has_changed() or receipt_forms.has_changed()
+        if changed and agreement.void(travel_request, request.user):
+            messages.warning(request, 'You changed the costs or receipts, so the agreement needs signing again.')
+        messages.success(request, 'Costs and receipts saved.')
+        return redirect(reverse('request_detail', args=[pk]) + '#reimbursement')
 
     return render(request, 'tsp/requests/actuals.html', {
         'travel_request': travel_request,
-        'formset': formset,
+        'formset': costs,
+        'receipt_forms': receipt_forms,
+        'failed': bool(sent),
+        'to_check': [] if sent else receipts.to_check(travel_request),
+        'currencies': CURRENCY_CHOICES,
     })
 
 
@@ -1993,64 +2013,21 @@ def request_comment(request, pk, travel_request, profile):
     return redirect('request_detail', pk=pk)
 
 
-@login_required
-@staff_or_owner
-@require_POST
-def request_document_upload(request, pk, travel_request, profile):
-    """Upload a receipt, invoice, or signed form to a travel request."""
-    # Documents are the requester's evidence for the claim. Letting someone who
-    # reviews or pays it add to that evidence would defeat the point of it.
-    if travel_request.user_id != request.user.id:
-        raise PermissionDenied
-    if travel_request.state != RequestState.ACCEPTED:
-        messages.error(
-            request,
-            'Documents can be added after you accept the approval, and until the '
-            'request goes to finance. Take it back from finance to add more.',
-        )
-        return redirect('request_detail', pk=pk)
-    # The first row is "kind"/"file"; each added row is "kind_N"/"file_N".
-    rows = [('kind', 'file')] + [
-        (f'kind_{key[5:]}', key) for key in request.FILES if key.startswith('file_')
-    ]
-    forms_to_save = []
-    for kind_key, file_key in rows:
-        if not request.FILES.get(file_key):
-            continue
-        form = DocumentUploadForm(
-            {'kind': request.POST.get(kind_key)}, {'file': request.FILES[file_key]},
-        )
-        if not form.is_valid():
-            errors = form.errors.get('file') or form.errors.get('kind') or ['Check the file.']
-            messages.error(request, f'{request.FILES[file_key].name}: {errors[0]} Nothing was uploaded.')
-            return redirect(reverse('request_detail', args=[pk]) + '#documents')
-        forms_to_save.append((form, request.FILES[file_key]))
-    if not forms_to_save:
-        messages.error(request, 'Choose a file to upload.')
-        return redirect(reverse('request_detail', args=[pk]) + '#documents')
-
-    for form, uploaded in forms_to_save:
-        doc = form.save(commit=False)
-        doc.request = travel_request
-        doc.uploaded_by = request.user
-        doc.original_name = uploaded.name
-        doc.mimetype = uploaded.content_type or 'application/octet-stream'
-        doc.size = uploaded.size
-        doc.save()
-    count = len(forms_to_save)
-    ready = travel_request.has_all_required_documents() and travel_request.can_claim_now()
-    done = ' You can now submit for payment.' if ready else ''
-    messages.success(request, f'{count} document{"s" if count != 1 else ""} uploaded.{done}')
-    return redirect(reverse('request_detail', args=[pk]) + '#documents')
-
-
 # Once a request is with finance its documents back a payment, so they stay.
 LOCKED_DOCUMENT_STATES = {RequestState.SUBMITTED_FOR_PAYMENT, RequestState.PAID}
 
 
+def _document_removed(request, travel_request, document):
+    """Its row is gone, so the file goes too, and the audit log says so."""
+    document.file.delete(save=False)
+    audit('document.removed', user=request.user,
+          target=f'request {travel_request.pk}', detail=document.original_name)
+
+
 @login_required
 @staff_or_owner
 @require_POST
+@transaction.atomic
 def request_document_delete(request, pk, travel_request, profile, doc_id):
     """
     Remove a document uploaded by mistake.
@@ -2061,6 +2038,8 @@ def request_document_delete(request, pk, travel_request, profile, doc_id):
     """
     if travel_request.user_id != request.user.id:
         raise PermissionDenied
+    # Locked as submitting locks it, so a document cannot change once a claim has been checked.
+    travel_request.refresh_from_db(from_queryset=TravelRequest.objects.select_for_update())
     if travel_request.state in LOCKED_DOCUMENT_STATES:
         messages.error(
             request,
@@ -2069,12 +2048,11 @@ def request_document_delete(request, pk, travel_request, profile, doc_id):
         return redirect('request_detail', pk=pk)
 
     doc = get_object_or_404(Document, pk=doc_id, request=travel_request)
-    name = doc.original_name
-    doc.file.delete(save=False)
     doc.delete()
-    audit('document.removed', user=request.user,
-          target=f'request {travel_request.pk}', detail=name)
-    messages.success(request, f'Removed {name}.')
+    _document_removed(request, travel_request, doc)
+    if doc.kind in (DocumentKind.RECEIPT, DocumentKind.INVOICE) and agreement.void(travel_request, request.user):
+        messages.warning(request, 'You removed a document, so the agreement needs signing again.')
+    messages.success(request, f'Removed {doc.original_name}.')
     return redirect('request_detail', pk=pk)
 
 
@@ -2191,7 +2169,8 @@ def reports(request):
     total_paid = sorted(
         PaymentRecord.objects.filter(
             content_type=travel_request_ct,
-            object_id__in=qs.filter(state=RequestState.PAID).values_list('pk', flat=True),
+            # Whatever the state, since an advance is paid before the request is.
+            object_id__in=qs.values_list('pk', flat=True),
             status__in=SETTLED_PAYMENT_STATUSES,
         )
         .values('currency')
@@ -2331,6 +2310,9 @@ def _cannot_sign_yet(travel_request):
         return 'The agreement is signed after you accept the approval, and before the request goes to finance.'
     if not travel_request.has_all_actual_amounts():
         return 'Report what each approved expense actually cost first, so the agreement shows what you spent.'
+    names = receipts.incomplete(travel_request)
+    if names:
+        return f'Fill in the total and currency of {", ".join(names)} first, so the agreement can add them up.'
     return None
 
 

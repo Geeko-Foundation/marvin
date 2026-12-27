@@ -317,19 +317,19 @@
       <div class="card-body">
         <h2 class="card-title text-lg">Reimbursement</h2>
         <ul class="steps steps-stack-sm w-full my-2">
-          <li class="step step-primary">Actual costs</li>
-          <li class="step {% if has_actuals %}step-primary{% endif %}">Documents</li>
-          <li class="step {% if has_actuals and not missing_docs %}step-primary{% endif %}">Submit for payment</li>
+          <li class="step step-primary">Costs and receipts</li>
+          <li class="step {% if costs_complete %}step-primary{% endif %}">Sign the agreement</li>
+          <li class="step {% if costs_complete and not missing_docs %}step-primary{% endif %}">Submit for payment</li>
         </ul>
-        {% if not has_actuals %}
-        <p class="text-sm opacity-80">Back from the event? Enter what you actually spent, then upload your receipts and sign the agreement.</p>
+        {% if not costs_complete %}
+        <p class="text-sm opacity-80">Back from the event? Enter what you actually spent and add your receipts. You can save what you have and come back later.</p>
         <div class="card-actions mt-2">
-          <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-primary btn-sm">Update costs</a>
+          <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-primary btn-sm">Costs and receipts</a>
         </div>
         {% elif missing_docs %}
-        <p class="text-sm opacity-80">Still needed: {{ missing_docs|join:", " }}. <a href="#documents" class="link">Go to Documents</a>.</p>
+        <p class="text-sm opacity-80">Your costs and receipts are in. <a href="#sign" class="link">Sign the agreement</a> next.</p>
         <div class="card-actions mt-2">
-          <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-outline btn-sm">Update costs</a>
+          <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-outline btn-sm">Costs and receipts</a>
         </div>
         {% else %}
         {% if not travel_request.can_claim_now %}
@@ -342,7 +342,7 @@
             <button type="submit" class="btn btn-success btn-sm">Submit for payment</button>
           </form>
           {% endif %}
-          <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-outline btn-sm">Update costs</a>
+          <a href="{% url 'request_actuals' travel_request.pk %}" class="btn btn-outline btn-sm">Costs and receipts</a>
         </div>
         {% endif %}
       </div>
@@ -352,7 +352,7 @@
     <div class="card bg-base-100 shadow-sm" id="documents">
       <div class="card-body">
         <h2 class="card-title text-lg">Documents</h2>
-        {% if missing_docs and travel_request.state == 'accepted' and has_actuals %}
+        {% if missing_docs and travel_request.state == 'accepted' and travel_request.has_all_actual_amounts %}
         <div class="alert alert-warning mb-4">
           <span>Missing: {{ missing_docs|join:", " }}</span>
         </div>
@@ -375,7 +375,7 @@
                   {% endif %}
                   {% if travel_request.user_id == user.id and travel_request.state != 'submitted_for_payment' and travel_request.state != 'paid' %}
                   <form method="post" action="{% url 'request_document_delete' travel_request.pk doc.pk %}"
-                        data-confirm="Remove {{ doc.original_name }}?" data-confirm-action="Remove" data-confirm-detail="The file is deleted, and you would need to upload it again.">
+                        data-confirm="Remove {{ doc.original_name }}?" data-confirm-action="Remove" data-confirm-detail="{% if doc.kind == 'signed_form' or doc.kind == 'receipt_data' %}The file is deleted. It is made again when you sign.{% else %}The file is deleted, and you would need to upload it again.{% endif %}">
                     {% csrf_token %}
                     <button type="submit" class="link link-error">Remove</button>
                   </form>
@@ -390,65 +390,17 @@
         <p class="text-sm opacity-60 mb-4">No documents uploaded yet.</p>
         {% endif %}
 
-        {% if travel_request.state == 'accepted' and travel_request.user_id == user.id and not has_actuals %}
-        <p class="text-sm opacity-60">You can upload documents once your actual costs are in.</p>
-        {% elif travel_request.state == 'accepted' and travel_request.user_id == user.id %}
-        <form method="post" action="{% url 'request_document_upload' travel_request.pk %}" enctype="multipart/form-data" id="upload-documents">
-          {% csrf_token %}
-          <div class="flex flex-col gap-3" data-rows>
-            <div class="flex flex-wrap gap-3 items-end" data-row>
-              {# Each control sits inside its label, so rows added by "Add another" stay labelled without ids. #}
-              <label class="form-control w-40">
-                <span class="label py-0 label-text text-xs">Type</span>
-                {{ doc_form.kind }}{{ doc_form.kind.errors }}
-              </label>
-              <label class="form-control flex-1 min-w-[200px]">
-                <span class="label py-0 label-text text-xs">File</span>
-                {{ doc_form.file }}{{ doc_form.file.errors }}
-              </label>
-              <button type="button" class="btn btn-sm btn-ghost btn-square hidden" aria-label="Remove this row" data-remove>✕</button>
-            </div>
-          </div>
-          <div class="flex gap-2 mt-3">
-            <button type="button" class="btn btn-sm btn-ghost" data-add>+ Add another</button>
-            <button type="submit" class="btn btn-sm btn-primary">Upload</button>
-          </div>
-        </form>
-        <script>
-          (function () {
-            const form = document.getElementById('upload-documents');
-            const rows = form.querySelector('[data-rows]');
-            const first = rows.querySelector('[data-row]');
-            let next = 1;
-            form.querySelector('[data-add]').addEventListener('click', () => {
-              const row = first.cloneNode(true);
-              dropCopiedErrors(row);
-              const n = next++;
-              row.querySelector('select').name = 'kind_' + n;
-              row.querySelector('select').removeAttribute('id');
-              const file = row.querySelector('input[type=file]');
-              file.name = 'file_' + n;
-              file.removeAttribute('id');
-              file.value = '';
-              // Suggest the next type, so receipt, invoice and signed form take three clicks.
-              const select = row.querySelector('select');
-              const previous = rows.lastElementChild.querySelector('select').selectedIndex;
-              select.selectedIndex = Math.min(previous + 1, select.options.length - 1);
-              const remove = row.querySelector('[data-remove]');
-              remove.classList.remove('hidden');
-              remove.addEventListener('click', () => row.remove());
-              rows.appendChild(row);
-            });
-          })();
-        </script>
+        {% if travel_request.state == 'accepted' and travel_request.user_id == user.id %}
+        <div><a href="{% url 'request_actuals' travel_request.pk %}#receipts" class="btn btn-sm btn-outline">Add or change receipts</a></div>
         {% if needs_signature %}
         <div class="border-t border-base-300 mt-6 pt-6" id="sign">
           <h3 class="font-semibold mb-2">Sign the agreement</h3>
-          {% if missing_docs|length == 1 %}
+          {% if to_check %}{% include "tsp/requests/_receipt_notes.html" with title="Check before you sign" lines=to_check %}{% endif %}
+          {% if costs_complete %}
           <p class="text-sm opacity-80 mb-3">Last step: read the agreement and sign it with a code from your authenticator app.</p>
           <a href="{% url 'agreement_sign' travel_request.pk %}" class="btn btn-primary btn-sm">Review and sign agreement</a>
           {% else %}
-          <p class="text-sm opacity-80">You sign here once your receipt and invoice are uploaded.</p>
+          <p class="text-sm opacity-80">{{ cannot_sign|default:"You sign here once your receipt and invoice are uploaded." }}</p>
           {% endif %}
         </div>
         {% endif %}

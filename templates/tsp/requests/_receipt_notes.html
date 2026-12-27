@@ -1,0 +1,7 @@
+{# What to know about the receipts, one sentence per line. Pass title and lines. #}
+<div class="alert alert-warning mb-4" role="status">
+  <div>
+    <p class="font-semibold">{{ title }}</p>
+    <ul class="list-disc ml-5 text-sm">{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul>
+  </div>
+</div>

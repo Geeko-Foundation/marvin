@@ -25,8 +25,10 @@ hashed backup codes); and your session.
 **Requests and claims.** The events you apply for, talk title and link, descriptions, estimated and actual expenses,
 amounts and currencies, advance requests, the state of each request and its history, and who did what and when.
 
-**Documents and comments.** Receipts and other files you upload (with file name, type and size), comments you post,
-and internal notes that programme members write about your request. You cannot see internal notes.
+**Documents and comments.** Receipts and other files you upload (with file name, type and size), what you enter about
+each receipt (the shop or company, the date, the total and the currency), comments you post, and internal notes that
+programme members write about your request. You cannot see internal notes. When you sign the agreement, it includes your
+receipts and what you entered about them, and we keep the same details as a separate file (receipts.csv).
 
 **Payment data.** Payments made to you, their amounts, status, references and Wise transfer details.
 
@@ -103,7 +105,7 @@ another lawful mechanism.
 - **Account and profile data:** while your account is open. When closed we delete your data within 30 days, apart from what is detailed below.
 - **Requests, payments and audit log:** 7 years, because we must keep financial and audit records. We do not
   delete these on request while that duty applies.
-- **Documents (receipts):** 7 years, normally as long as the related payment records.
+- **Documents (receipts) and what you enter about them:** 7 years, normally as long as the related payment records.
 - **Web server and application logs:** 30 days.
 - **Chat messages:** deleted after the event ends and all payments for it are completed: 30 days
 - **Room records** (members, opt-outs, poll picks): 30 days.

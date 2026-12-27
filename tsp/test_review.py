@@ -8,7 +8,7 @@ from profile.groups import GROUP_REQUESTER, GROUP_TSP
 from tsp.models import Event, Expense, RequestState, TravelRequest
 from tsp.test_advances import make_request
 from tsp.test_request_payments import paid_request
-from tsp.tests import make_event, make_user
+from tsp.tests import claim_form, make_event, make_user
 
 
 class ReviewTests(TestCase):
@@ -155,11 +155,7 @@ class AmountValidationTests(TestCase):
             estimated_amount=100, estimated_currency='EUR',
             approved_amount=100, approved_currency='EUR')
         self.client.force_login(self.owner)
-        self.client.post(reverse('request_actuals', args=[req.pk]), {
-            'expenses-TOTAL_FORMS': '1', 'expenses-INITIAL_FORMS': '1',
-            'expenses-MIN_NUM_FORMS': '0', 'expenses-MAX_NUM_FORMS': '1000',
-            'expenses-0-id': str(exp.pk), 'expenses-0-actual_amount': '-40',
-            'expenses-0-actual_currency': 'EUR'})
+        self.client.post(reverse('request_actuals', args=[req.pk]), claim_form(costs=[(exp, '-40')]))
         exp.refresh_from_db()
         self.assertIsNone(exp.actual_amount)
 

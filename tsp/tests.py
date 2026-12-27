@@ -17,7 +17,7 @@ from profile.groups import (
     assign_user_to_group,
 )
 from profile.models import UserProfile
-from tsp.forms import MAX_DOCUMENT_BYTES, DocumentUploadForm
+from tsp.forms import MAX_DOCUMENT_BYTES, ReceiptForm
 from tsp.models import (
     Comment,
     Document,
@@ -83,6 +83,27 @@ def make_user(username, groups, onboarded=True):
     for group in groups:
         assign_user_to_group(user, group)
     return user
+
+
+def claim_form(*receipts, costs=()):
+    """
+    What the costs and receipts page sends: ``costs`` as (expense, amount), and a dict for each receipt.
+
+    A receipt with an ``id`` is one already saved, and those come first, as on the page.
+    """
+    data = {
+        'expenses-TOTAL_FORMS': len(costs), 'expenses-INITIAL_FORMS': len(costs),
+        'documents-TOTAL_FORMS': len(receipts), 'documents-INITIAL_FORMS': sum('id' in r for r in receipts),
+    }
+    for n, (expense, amount) in enumerate(costs):
+        data |= {f'expenses-{n}-id': expense.pk, f'expenses-{n}-actual_amount': amount,
+                 f'expenses-{n}-actual_currency': 'EUR'}
+    for n, receipt in enumerate(receipts):
+        fields = {'kind': 'receipt', 'total': '12.50', 'currency': 'EUR'} | receipt
+        if 'id' not in receipt:
+            fields.setdefault('file', SimpleUploadedFile('r.pdf', b'%PDF-1.4', content_type='application/pdf'))
+        data |= {f'documents-{n}-{name}': value for name, value in fields.items()}
+    return data
 
 
 class StateMachineTests(TestCase):
@@ -189,11 +210,11 @@ class RequestAccessTests(TestCase):
         self.assertEqual(expense.approved_amount, 400)
 
 
-class DocumentUploadFormTests(TestCase):
+class ReceiptFileTests(TestCase):
     def _form(self, name, content):
-        return DocumentUploadForm(
-            data={'kind': 'receipt'},
-            files={'file': SimpleUploadedFile(name, content)},
+        return ReceiptForm(
+            data={'kind': 'receipt', 'total': '12.50', 'currency': 'EUR'},
+            files={'file': SimpleUploadedFile(name, content)}, lines=[],
         )
 
     def test_accepts_pdfs_and_photos(self):
@@ -222,8 +243,8 @@ class DocumentUploadFormTests(TestCase):
         )
         self.client.force_login(owner)
         self.client.post(
-            reverse('request_document_upload', args=[travel_request.pk]),
-            {'kind': 'receipt', 'file': SimpleUploadedFile('receipt.pdf', b'#!/bin/sh\necho hello')},
+            reverse('request_actuals', args=[travel_request.pk]),
+            claim_form({'file': SimpleUploadedFile('receipt.pdf', b'#!/bin/sh\necho hello')}),
         )
         self.assertEqual(Document.objects.count(), 0)
 
@@ -569,15 +590,8 @@ class ActualCostTests(TestCase):
     def test_the_requestor_reports_actual_costs(self):
         expense = self._expense(600)
         self.client.force_login(self.owner)
-        response = self.client.post(reverse('request_actuals', args=[self.request.pk]), {
-            'expenses-TOTAL_FORMS': '1',
-            'expenses-INITIAL_FORMS': '1',
-            'expenses-MIN_NUM_FORMS': '0',
-            'expenses-MAX_NUM_FORMS': '1000',
-            'expenses-0-id': str(expense.pk),
-            'expenses-0-actual_amount': '425.50',
-            'expenses-0-actual_currency': 'EUR',
-        })
+        response = self.client.post(
+            reverse('request_actuals', args=[self.request.pk]), claim_form(costs=[(expense, '425.50')]))
         self.assertRedirects(response, reverse('request_detail', args=[self.request.pk]) + '#reimbursement')
         expense.refresh_from_db()
         self.assertEqual(expense.actual_amount, Decimal('425.50'))
@@ -1124,10 +1138,8 @@ class EventAuditTests(TestCase):
         req = TravelRequest.objects.create(
             user=owner, event=event, state=RequestState.ACCEPTED, description='T')
         self.client.force_login(owner)
-        self.client.post(reverse('request_document_upload', args=[req.pk]), {
-            'kind': 'receipt',
-            'file': SimpleUploadedFile('r.pdf', b'%PDF-1.4 x'),
-        })
+        self.client.post(reverse('request_actuals', args=[req.pk]), claim_form({}))
+        self.assertEqual(req.documents.count(), 1)
         self.assertNotIn('document.uploaded', self._actions())
 
 

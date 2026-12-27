@@ -89,7 +89,7 @@ Access control uses **Django Groups and Permissions** plus a per-event **organis
 
 | Group | Permissions | Typical capabilities |
 |---|---|---|
-| `Requester` | `submit_travel_requests` | Sign up, complete onboarding, create and edit own requests, accept approvals, report actual costs, upload documents, ask for an advance, submit for payment, propose events |
+| `Requester` | `submit_travel_requests` | Sign up, complete onboarding, create and edit own requests, accept approvals, report actual costs with their receipts, ask for an advance, submit for payment, propose events |
 | `TSP Committee` | `submit_travel_requests`, `review_travel_requests`, `manage_events`, `view_reports` | Review and batch review requests, approve within or deliberately over budget, set advances, create, edit and delete events, assign organisers, read internal notes, view reports and the audit log |
 | `Finance` | `view_reports`, `process_payments` | Set event budgets, process payments (Wise API, Wise batch, CSV, manual), settle advances and refunds, view reports and the audit log |
 
@@ -245,6 +245,7 @@ uv run python manage.py runserver
 - a persistent volume for `MEDIA_ROOT`
 - start command: `python manage.py collectstatic --noinput && python manage.py migrate && python manage.py createcachetable && uvicorn marvin.asgi:application --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips='*'`
 - `createcachetable` makes the `marvin_limits` table that holds sign-in limits; without it nobody can sign in
+- `AGREEMENT_SIGNING_KEY` and `AGREEMENT_SIGNING_CERT` in `.env`, made once with `python manage.py make_signing_cert`; without them nobody can sign or submit a claim. `manage.py check --deploy` fails, so `deploy.sh` stops
 
 ---
 
@@ -307,7 +308,7 @@ Category, description, and three amounts each with a currency: `estimated`, `app
 #### `tsp.Comment`, `tsp.Document`, `tsp.StateHistory`, `tsp.ExchangeRate`
 
 - `Comment` has `internal` for notes the requester never sees.
-- `Document` stores `kind`, the file, original name, MIME type, size and uploader.
+- `Document` stores `kind`, the file, original name, MIME type, size and uploader. A receipt or invoice also has the approved cost line it backs (`expense`, optional) and what it says (`label_values`: merchant, date, currency and total), which the agreement and `receipts.csv` read.
 - `StateHistory` records each transition with notes.
 - `ExchangeRate` stores one rate per day and currency against the euro.
 
@@ -434,7 +435,8 @@ Lists are paginated. Sections refresh through htmx while nobody is typing in the
 ### 7.5 Acceptance, Actual Costs & Advances
 
 - The requester accepts on a page with required confirmations
-- After the event they report what each approved line actually cost (`/requests/<id>/actuals/`)
+- After the event one form (`/requests/<id>/actuals/`) takes what each approved line actually cost and the receipts and invoices behind it. Each receipt has a file, a kind, the line it is for (optional), merchant, date, total and currency. It can be filled in step by step, and corrected until the claim is submitted
+- Finance pays on the actual cost; the receipts are the evidence for it. Receipts for a line that add up to something else give a warning, not a refusal, and different currencies are never added together
 - If an advance was allowed they can ask finance to pay it before the event; once paid, the final payment is reduced by it, and any amount owed back is shown and settled by finance (`/requests/<id>/settle/`)
 - Claims open when the event starts. The committee can allow one request to claim earlier
 - Claims must be submitted before the event's reimbursement deadline: `reimbursements_open_until`, or `REIMBURSEMENT_WINDOW_DAYS` (default 30) after the event ends
@@ -442,8 +444,8 @@ Lists are paginated. Sections refresh through htmx while nobody is typing in the
 ### 7.6 Comments & Documents
 
 - Comment thread on each request; reviewers and finance can add **internal notes** the requester never sees
-- Document upload with kind, and deletion of a mistaken upload
-- Receipt, invoice and signed form are all required before submitting for payment
+- Receipts and invoices are uploaded in the costs and receipts form (7.5), and a mistaken one can be removed there or on the request page
+- A receipt, an invoice and the signed agreement are all required before submitting for payment. The agreement is signed in Marvin after the uploads (7.12)
 
 ### 7.7 Events
 
@@ -487,9 +489,13 @@ When several apply the strongest is given: mine, then committee, then finance, t
 
 The request list (`/requests/`) keeps its Open and Closed tabs and status filter. A requester gets one "My requests" table. Anyone who can see other people's requests gets two sortable tables, "My requests" and "Requests", and the second has a "Your role" column with the reason. Each table sorts and pages on its own.
 
-### 7.12 Printable Reimbursement Form
+### 7.12 Reimbursement Agreement
 
-`/requests/<id>/form/` renders the agreement with approved expenses for printing and signing.
+- The requester signs in Marvin (`/requests/<id>/agreement/`), as the last step before submitting for payment: they read the agreement as a PDF with the actual costs and the uploaded receipts, tick the box and type a code from their authenticator app
+- Marvin adds a signature record page, seals the PDF with the organisation's certificate and files it with the documents. A signed form cannot be uploaded by hand
+- Signing waits until every receipt has a total and a currency. Files that cannot be read, receipts shrunk a lot and sums that do not match are listed on the request page before signing
+- Changing the actual costs, or adding, changing or removing a receipt or invoice, removes the signed agreement, so it has to be signed again
+- `/requests/<id>/form/` is a printable copy, not something to sign
 
 ---
 
@@ -526,13 +532,14 @@ The request list (`/requests/`) keeps its Open and Closed tabs and status filter
 | `/requests/<id>/approve/`, `/reject/` | Committee, organiser | Review |
 | `/requests/<id>/cancel/` | Owner, committee, finance | Cancel |
 | `/requests/<id>/accept/`, `/accept/confirm/` | Owner | Accept |
-| `/requests/<id>/actuals/` | Owner | Actual costs |
+| `/requests/<id>/actuals/` | Owner | Actual costs and receipts |
 | `/requests/<id>/advance/` | Owner | Ask for the advance |
 | `/requests/<id>/submit-for-payment/`, `/take-back/` | Owner | Into and out of the payment queue |
 | `/requests/<id>/settle/` | Finance | Close a request the advance covered, or record a refund |
 | `/requests/<id>/comments/` | Owner, reviewers, finance | Comment or internal note |
-| `/requests/<id>/documents/`, `/documents/<doc_id>/delete/` | Owner, reviewers, finance | Upload, delete |
-| `/requests/<id>/form/` | Owner, reviewers, finance | Printable form |
+| `/requests/<id>/documents/<doc_id>/delete/` | Owner | Remove a document. `/requests/<id>/documents/` leads to the costs and receipts form |
+| `/requests/<id>/agreement/`, `/agreement/preview.pdf` | Owner | Read and sign the agreement |
+| `/requests/<id>/form/` | Owner, reviewers, finance | Printable copy |
 | `/documents/<id>/download/` | Owner, reviewers, finance | Download |
 | `/reports/` | Committee, finance | Reports (`?format=csv`) |
 | `/audit-log/` | Committee, finance | Audit log |

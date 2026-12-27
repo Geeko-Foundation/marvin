@@ -1,12 +1,39 @@
+import csv
+import io
+import tempfile
+import zipfile
+
+from django.core.files.base import ContentFile
+from django.core.management import call_command
 from django.db.models import ProtectedError
 from django.test import TestCase
 from django.urls import reverse
 
 from payments.models import PaymentRecord
 from profile.groups import GROUP_FINANCE, GROUP_REQUESTER, GROUP_TSP
-from tsp.models import RequestState, TravelRequest
+from tsp.models import Document, RequestState, TravelRequest
 from tsp.test_advances import make_request
 from tsp.tests import make_event, make_requester, make_user
+
+
+class ArchiveTests(TestCase):
+    def test_clearing_an_event_removes_what_receipts_say_once_the_archive_has_it(self):
+        travel_request = make_request(make_requester('archived'), RequestState.PAID)
+        says = 'Merchant: "Bahn", Berlin\nCurrency: EUR\nTotal: 12.50'
+        receipt = Document(request=travel_request, kind='receipt', original_name='r.pdf', mimetype='application/pdf',
+                           size=8, uploaded_by=travel_request.user, label_values=says)
+        receipt.file.save('r.pdf', ContentFile(b'%PDF-1.4'))
+        with tempfile.TemporaryDirectory() as folder:
+            def archive(**options):
+                call_command('archive_event', travel_request.event_id, output=folder, force=True, stdout=io.StringIO(), **options)
+                receipt.refresh_from_db()
+                with zipfile.ZipFile(f'{folder}/event-{travel_request.event_id}-documents.zip') as archived:
+                    (row,) = csv.DictReader(io.StringIO(archived.read('manifest.csv').decode()))
+                return row['receipt_values'], receipt.label_values
+
+            self.assertEqual(archive(), (says, says))
+            self.assertEqual(archive(delete_files=True), (says, ''))
+        self.assertFalse(receipt.file.storage.exists(receipt.file.name))
 
 
 class UserSearchTests(TestCase):

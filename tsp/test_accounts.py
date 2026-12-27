@@ -5,6 +5,7 @@ from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django_otp.oath import totp
+from django_otp.plugins.otp_static.models import StaticDevice
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from profile.models import UserProfile
@@ -149,6 +150,22 @@ class TwoStepSignInTests(TestCase):
         self.set_up_two_step(requester)
         self.assertRedirects(self.client.get(reverse('dashboard')), reverse('signup_profile'),
                              fetch_redirect_response=False)
+
+
+class AdminSiteSecretsTests(TestCase):
+    """The codes are how people sign their agreement, so not even an administrator may read them."""
+
+    def test_the_admin_site_never_shows_someones_codes(self):
+        owner = make_requester('codeowner')
+        app = TOTPDevice.objects.create(user=owner, name='Authenticator app', confirmed=True)
+        backup = StaticDevice.objects.create(user=owner, name='Backup codes')
+        backup.token_set.create(token='backup-code')
+        self.client.force_login(User.objects.create_superuser('codeadmin', password='x'))
+        self.assertNotContains(self.client.get(reverse('admin:otp_totp_totpdevice_change', args=[app.pk])), app.key)
+        self.assertEqual(self.client.get(reverse('admin:otp_totp_totpdevice_config', args=[app.pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse('admin:otp_totp_totpdevice_qrcode', args=[app.pk])).status_code, 403)
+        self.assertNotContains(
+            self.client.get(reverse('admin:otp_static_staticdevice_change', args=[backup.pk])), 'backup-code')
 
 
 class IncompleteAddressTests(TestCase):

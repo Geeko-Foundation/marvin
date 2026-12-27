@@ -1,4 +1,5 @@
 import base64
+import json
 
 import qrcode
 import qrcode.image.svg
@@ -6,22 +7,25 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.models import User
 from django.db.models import Q
-
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from django_otp import match_token
 from django_otp import login as otp_login
 from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django_otp.plugins.otp_totp.models import TOTPDevice
+from webpush.views import save_info
 
 from profile.audit_log import record as audit
 from profile.decorators import get_profile
 from profile.forms import ProfileForm, StaffBankingForm
 from chat.thumbnails import Refused, from_upload, jpeg_response
 from profile.models import NOTIFICATION_KINDS, Avatar
+from profile.services.push_notifications import PUSH_SERVICE
 from profile.two_factor import has_authenticator
 from marvin.mail import send_email
 from tsp.accounts import read_email_change_link, send_email_change_link
@@ -57,6 +61,20 @@ def avatar_update(request):
 def avatar(request, user_id):
     """Anyone signed in may see a person's picture: it is shown next to their name in chat."""
     return jpeg_response(get_object_or_404(Avatar, user_id=user_id).data)
+
+
+@csrf_exempt  # as the library's own view is: alerts.js sends JSON without a token
+@login_required
+@require_POST
+def save_push_subscription(request):
+    """Turn alerts on or off for this browser, but on only at a real push service."""
+    try:
+        data = json.loads(request.body)
+        known = data['status_type'] != 'subscribe' or PUSH_SERVICE.match(data['subscription']['endpoint'])
+    except (ValueError, KeyError, TypeError):
+        known = False
+    return save_info(request) if known else HttpResponse(status=400)
+
 
 @login_required
 def profile_view(request):
