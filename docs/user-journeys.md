@@ -172,9 +172,8 @@ flowchart TD
     ACC -->|advance was allowed| ADV[Ask finance for an advance<br/>before the event]
     ADV --> EVT
     ACC --> EVT[Attend the event]
-    EVT --> ACT[Report actual costs per line<br/>/requests/id/actuals/]
-    ACT --> DOC[Upload receipt and invoice]
-    DOC --> SIGN[Sign the agreement in Marvin<br/>with an authenticator code]
+    EVT --> ACT[Enter actual costs per line<br/>and add receipts and invoices<br/>/requests/id/actuals/]
+    ACT --> SIGN[Sign the agreement in Marvin<br/>with an authenticator code]
     SIGN --> PAY[Submit for payment<br/>before the claim deadline]
     PAY -->|spot a mistake,<br/>finance not started| ACC
     PAY --> DONE([Paid. Any advance is deducted;<br/>amounts owed back are settled by finance])
@@ -185,8 +184,9 @@ flowchart TD
 The button is refused unless all of these hold:
 
 - a receipt and an invoice are uploaded;
-- the agreement is signed, which comes after the uploads because it contains the receipts. Changing
-  the costs or the documents later means signing again;
+- the agreement is signed, which comes after the uploads because it contains the receipts, and waits
+  until every receipt has its total and currency. Changing the costs or the receipts later means
+  signing again;
 - every approved line has an **actual cost** reported;
 - the event has started, or the committee has allowed an early claim;
 - the claim window is still open (`reimbursements_open_until`, or 30 days after the event);

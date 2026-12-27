@@ -1,28 +1,25 @@
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
 from profile.groups import GROUP_FINANCE, GROUP_REQUESTER, GROUP_TSP
 from tsp.models import RequestState, TravelRequest
 from tsp.test_advances import make_request
-from tsp.tests import make_event, make_requester, make_user
+from tsp.tests import claim_form, make_event, make_requester, make_user
 
 
 class DocumentUploadTests(TestCase):
     """Only the requester adds evidence, and only while the claim is theirs to build."""
 
     def setUp(self):
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        self.file = lambda: SimpleUploadedFile('receipt.pdf', b'%PDF-1.4 receipt')
         self.owner = make_user('uploadowner', [GROUP_REQUESTER])
         self.req = TravelRequest.objects.create(
             user=self.owner, event=make_event(), state=RequestState.ACCEPTED, description='T')
 
     def upload(self, user):
-        from tsp.models import Document
         self.client.force_login(user)
-        response = self.client.post(reverse('request_document_upload', args=[self.req.pk]),
-                                    {'kind': 'receipt', 'file': self.file()})
-        return response, Document.objects.filter(request=self.req).count()
+        response = self.client.post(reverse('request_actuals', args=[self.req.pk]), claim_form({}))
+        return response, self.req.documents.count()
 
     def test_the_requester_can_upload_while_accepted(self):
         _, count = self.upload(self.owner)
@@ -44,10 +41,16 @@ class DocumentUploadTests(TestCase):
                 _, count = self.upload(self.owner)
                 self.assertEqual(count, 0)
 
-    def test_staff_do_not_see_the_upload_form(self):
-        self.client.force_login(make_user('uploadviewer', [GROUP_TSP]))
-        page = self.client.get(reverse('request_detail', args=[self.req.pk]))
-        self.assertNotContains(page, reverse('request_document_upload', args=[self.req.pk]))
+    def test_only_the_requester_is_offered_the_form(self):
+        url = reverse('request_actuals', args=[self.req.pk])
+        for user, count in ((self.owner, 2), (make_user('uploadviewer', [GROUP_TSP]), 0)):
+            self.client.force_login(user)
+            self.assertContains(self.client.get(reverse('request_detail', args=[self.req.pk])), url, count)
+
+    def test_the_old_upload_address_leads_to_the_form(self):
+        self.client.force_login(self.owner)
+        self.assertRedirects(self.client.get(f'/requests/{self.req.pk}/documents/'),
+                             reverse('request_actuals', args=[self.req.pk]))
 
 
 class DocumentStoragePathTests(TestCase):
@@ -71,36 +74,20 @@ class MultiUploadTests(TestCase):
         self.request = make_request(self.owner, RequestState.ACCEPTED, actual='480')
         self.client.force_login(self.owner)
 
-    def pdf(self, name):
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        return SimpleUploadedFile(name, b'%PDF-1.4 test', content_type='application/pdf')
+    def upload(self, *receipts):
+        self.client.post(reverse('request_actuals', args=[self.request.pk]), claim_form(*receipts))
+        return self.request.documents.count()
 
     def test_two_documents_go_up_together_and_the_signed_form_comes_from_signing(self):
-        self.client.post(reverse('request_document_upload', args=[self.request.pk]), {
-            'kind': 'receipt', 'file': self.pdf('r.pdf'),
-            'kind_1': 'invoice', 'file_1': self.pdf('i.pdf'),
-        })
+        self.upload({}, {'kind': 'invoice'})
         self.assertEqual(self.request.missing_document_kinds(), ['Signed Form'])
 
-    def test_a_signed_form_cannot_be_uploaded_by_hand(self):
-        self.client.post(reverse('request_document_upload', args=[self.request.pk]), {
-            'kind': 'receipt', 'file': self.pdf('r.pdf'),
-            'kind_1': 'signed_form', 'file_1': self.pdf('s.pdf'),
-        })
-        self.assertEqual(self.request.documents.count(), 0)
-
-    def test_one_document_still_works(self):
-        self.client.post(reverse('request_document_upload', args=[self.request.pk]),
-                         {'kind': 'receipt', 'file': self.pdf('r.pdf')})
-        self.assertEqual(self.request.documents.count(), 1)
+    def test_what_signing_makes_cannot_be_uploaded_by_hand(self):
+        for kind in ('signed_form', 'receipt_data'):
+            self.assertEqual(self.upload({}, {'kind': kind}), 0)
 
     def test_one_bad_file_uploads_nothing(self):
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        self.client.post(reverse('request_document_upload', args=[self.request.pk]), {
-            'kind': 'receipt', 'file': self.pdf('r.pdf'),
-            'kind_1': 'invoice', 'file_1': SimpleUploadedFile('x.exe', b'MZ'),
-        })
-        self.assertEqual(self.request.documents.count(), 0)
+        self.assertEqual(self.upload({}, {'kind': 'invoice', 'file': SimpleUploadedFile('x.exe', b'MZ')}), 0)
 
 
 class DocumentAccessTests(TestCase):

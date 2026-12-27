@@ -7,7 +7,7 @@ from payments.models import PaymentRecord
 from payments.services import PaymentService
 from profile.groups import GROUP_FINANCE
 from tsp.models import Document, Expense, RequestState, TravelRequest
-from tsp.tests import make_committee, make_event, make_requester, make_user
+from tsp.tests import claim_form, make_committee, make_event, make_requester, make_user
 
 
 def make_request(owner, state, amount='500', actual=None, currency='EUR'):
@@ -30,7 +30,7 @@ def add_documents(travel_request):
         Document.objects.create(
             request=travel_request, kind=kind, file=f'uploads/{kind}.pdf',
             original_name=f'{kind}.pdf', mimetype='application/pdf', size=10,
-            uploaded_by=travel_request.user,
+            uploaded_by=travel_request.user, label_values='Currency: EUR\nTotal: 400',
         )
 
 
@@ -52,12 +52,7 @@ class TakeBackTests(TestCase):
         self.assertEqual(self.request.state, RequestState.ACCEPTED)
 
         expense = self.request.expenses.get()
-        self.client.post(reverse('request_actuals', args=[self.request.pk]), {
-            'expenses-TOTAL_FORMS': '1', 'expenses-INITIAL_FORMS': '1',
-            'expenses-MIN_NUM_FORMS': '0', 'expenses-MAX_NUM_FORMS': '1000',
-            'expenses-0-id': str(expense.pk),
-            'expenses-0-actual_amount': '350', 'expenses-0-actual_currency': 'EUR',
-        })
+        self.client.post(reverse('request_actuals', args=[self.request.pk]), claim_form(costs=[(expense, '350')]))
         expense.refresh_from_db()
         self.assertEqual(expense.actual_amount, Decimal('350'))
 

@@ -4,7 +4,6 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core.checks import run_checks
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings, skipUnlessDBFeature
 from django.test.utils import CaptureQueriesContext
@@ -16,7 +15,7 @@ from django_otp.plugins.otp_totp.models import TOTPDevice
 from profile.audit_log import AuditLogEntry
 from tsp.models import AgreementSignature, Document, DocumentKind, Event, Expense, RequestState, TravelRequest
 from tsp.services import agreement
-from tsp.tests import make_requester
+from tsp.tests import claim_form, make_requester
 
 KEY, CERT = agreement.make_self_signed('Test Org', days=30)
 
@@ -180,30 +179,27 @@ class AgreementTests(TestCase):
         self.assertFalse(Document.objects.filter(kind=DocumentKind.SIGNED_FORM).exists())
         self.assertFalse(AgreementSignature.objects.exists())
 
+    def save(self, *receipts, amount='412.50'):
+        return self.client.post(reverse('request_actuals', args=[self.tr.pk]),
+                                claim_form(*receipts, costs=[(self.expense, amount)]), follow=True)
+
     def test_saving_new_actual_costs_voids_it(self):
         self.sign()
-        data = {'expenses-TOTAL_FORMS': '1', 'expenses-INITIAL_FORMS': '1', 'expenses-MIN_NUM_FORMS': '0',
-                'expenses-MAX_NUM_FORMS': '1000', 'expenses-0-id': str(self.expense.pk),
-                'expenses-0-request': str(self.tr.pk), 'expenses-0-actual_amount': '300',
-                'expenses-0-actual_currency': 'EUR'}
-        self.client.post(reverse('request_actuals', args=[self.tr.pk]), data)
+        self.save(amount='300')
         self.expense.refresh_from_db()
         self.assertEqual(self.expense.actual_amount, Decimal('300'))
         self.assertFalse(AgreementSignature.objects.exists())
         self.assertFalse(Document.objects.filter(kind=DocumentKind.SIGNED_FORM).exists())
 
-    def test_saving_the_same_costs_again_keeps_it(self):
+    def test_changing_a_receipt_voids_it_and_saving_the_same_again_does_not(self):
+        values = {'merchant': 'Hotel Adler', 'issued': '2099-05-02', 'expense': self.expense.pk}
+        self.save(values)
+        saved = {'id': self.tr.documents.get().pk, **values}
         self.sign()
-        data = {'expenses-TOTAL_FORMS': '1', 'expenses-INITIAL_FORMS': '1', 'expenses-MIN_NUM_FORMS': '0',
-                'expenses-MAX_NUM_FORMS': '1000', 'expenses-0-id': str(self.expense.pk),
-                'expenses-0-request': str(self.tr.pk), 'expenses-0-actual_amount': '412.50',
-                'expenses-0-actual_currency': 'EUR'}
-        self.client.post(reverse('request_actuals', args=[self.tr.pk]), data)
+        self.save(saved)
         self.assertTrue(AgreementSignature.objects.exists())
-
-    def upload(self):
-        return self.client.post(reverse('request_document_upload', args=[self.tr.pk]),
-                                {'kind': 'receipt', 'file': SimpleUploadedFile('r.pdf', b'%PDF-1.4')}, follow=True)
+        self.save(saved | {'total': '13'})
+        self.assertFalse(AgreementSignature.objects.exists())
 
     def remove(self, kind):
         document = self.tr.documents.get(kind=kind)
@@ -211,14 +207,12 @@ class AgreementTests(TestCase):
 
     def test_adding_a_receipt_voids_it(self):
         self.sign()
-        page = self.upload()
-        self.assertContains(page, 'needs signing again')
-        self.assertNotContains(page, 'You can now submit')
+        self.assertContains(self.save({}), 'needs signing again')
         self.assertFalse(AgreementSignature.objects.exists())
         self.assertFalse(Document.objects.filter(kind=DocumentKind.SIGNED_FORM).exists())
 
     def test_removing_a_receipt_voids_it_but_removing_the_csv_copy_does_not(self):
-        self.upload()
+        self.save({})
         self.sign()
         self.assertNotContains(self.remove(DocumentKind.RECEIPT_DATA), 'needs signing again')
         self.assertTrue(AgreementSignature.objects.exists())
@@ -228,7 +222,7 @@ class AgreementTests(TestCase):
     @skipUnlessDBFeature('has_select_for_update')
     def test_costs_and_documents_wait_for_a_claim_that_is_being_submitted(self):
         table = TravelRequest._meta.db_table
-        for view, args in (('request_actuals', []), ('request_document_upload', []), ('request_document_delete', [0])):
+        for view, args in (('request_actuals', []), ('request_document_delete', [0])):
             with self.subTest(view=view):
                 with CaptureQueriesContext(connection) as queries:
                     self.client.post(reverse(view, args=[self.tr.pk, *args]))
@@ -256,14 +250,6 @@ class AgreementTests(TestCase):
         self.assertIn(b'9.99', embedded)
         self.assertEqual(agreement.void(self.tr), 1)
         self.assertFalse(Document.objects.filter(kind=DocumentKind.RECEIPT_DATA).exists())
-
-    def test_receipts_csv_cannot_be_uploaded_by_hand_either(self):
-        from tsp.forms import DocumentUploadForm
-        self.assertNotIn(DocumentKind.RECEIPT_DATA, [k for k, _ in DocumentUploadForm().fields['kind'].choices])
-
-    def test_a_signed_form_can_no_longer_be_uploaded_by_hand(self):
-        from tsp.forms import DocumentUploadForm
-        self.assertNotIn(DocumentKind.SIGNED_FORM, [k for k, _ in DocumentUploadForm().fields['kind'].choices])
 
 
 class SigningKeyCheckTests(SimpleTestCase):

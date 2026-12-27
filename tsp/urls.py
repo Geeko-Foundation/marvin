@@ -1,5 +1,6 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
+from django.views.generic import RedirectView
 
 from tsp import views
 from tsp.forms import NewPasswordForm, PasswordResetRequestForm
@@ -67,7 +68,8 @@ urlpatterns = [
     path('requests/<int:pk>/advance/', views.request_advance, name='request_advance'),
     path('requests/<int:pk>/settle/', views.request_settle, name='request_settle'),
     path('requests/<int:pk>/comments/', views.request_comment, name='request_comment'),
-    path('requests/<int:pk>/documents/', views.request_document_upload, name='request_document_upload'),
+    # Where receipts were uploaded before they moved to the costs form.
+    path('requests/<int:pk>/documents/', RedirectView.as_view(pattern_name='request_actuals')),
     path('requests/<int:pk>/documents/<int:doc_id>/delete/', views.request_document_delete,
          name='request_document_delete'),
     path('requests/<int:pk>/form/', views.request_form_printable, name='request_form'),

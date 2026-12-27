@@ -243,6 +243,11 @@ def parse_pairs(text):
     return pairs, problems
 
 
+def format_pairs(pairs):
+    """The lines ``parse_pairs`` reads. A value is kept on one line, so it cannot pose as another pair."""
+    return '\n'.join(f'{label}: {" ".join(str(value).split())}' for label, value in pairs.items() if value not in (None, ''))
+
+
 def parse_total(value):
     """A Decimal, or None when it is not a plain number. Never rounded or repaired."""
     value = value.strip()
@@ -256,6 +261,8 @@ def _row(document, report):
     for key in LABEL_COLUMNS:  # Currency and Total match whatever the capitals
         label = next((l for l in pairs if l.lower() == key.lower()), None)
         row[key] = pairs.pop(label) if label else ''
+    if document.expense:
+        row['Category'] = document.expense.get_category_display()  # unless the receipt's own labels say otherwise
     for label, value in pairs.items():
         row[next((c for c in row if c.lower() == label.lower()), label)] = value
     code = row['Currency'].strip()
@@ -437,13 +444,59 @@ class Summary(Flowable):
         return summary_story(finalise(self.items, self.report))[1:]  # the page break is already before this
 
 
+def documents(travel_request):
+    """The receipts and invoices, in the order they are printed."""
+    return (travel_request.documents.filter(kind__in=[DocumentKind.RECEIPT, DocumentKind.INVOICE])
+            .select_related('expense').order_by('created_at', 'pk'))
+
+
+def incomplete(travel_request):
+    """The file names of receipts without a usable currency or total. Signing waits until they have both."""
+    rows = [_row(document, Report()) for document in documents(travel_request)]
+    return [row['source_file'] for row in rows if not (row['Currency'] and row['Total'])]
+
+
+def differences(travel_request):
+    """
+    A sentence for each cost line whose receipts add up to something else than its actual cost.
+
+    Only a warning: finance pays on the actual cost, and the receipts are the evidence. Only receipts
+    in the line's own currency count, because different currencies are never added together.
+    """
+    totals = {}  # expense -> {kind: Decimal}
+    for document in documents(travel_request):
+        row, expense = _row(document, Report()), document.expense
+        if expense and row['Total'] and row['Currency'] == expense.actual_currency:
+            by_kind = totals.setdefault(expense, {})
+            by_kind[document.kind] = by_kind.get(document.kind, 0) + Decimal(row['Total'])
+    out = []
+    for expense, by_kind in totals.items():
+        # One purchase often has a receipt and an invoice, so either kind may match on its own.
+        if expense.actual_amount is None or expense.actual_amount in (*by_kind.values(), sum(by_kind.values())):
+            continue
+        shown = ' and '.join(f'{_money(amount, expense.actual_currency)} in {kind}s' for kind, amount in by_kind.items())
+        out.append(f'{expense.description}: the actual cost is {_money(expense.actual_amount, expense.actual_currency)}, '
+                   f'but there is {shown}.')
+    return out
+
+
+def to_check(travel_request):
+    """What the requester should look at before signing, while they can still put it right."""
+    items, report = load(travel_request)
+    layout(items, report)
+    # Most phone photos have no real size, so for them neither the guess nor the shrinking means anything.
+    report.shrunk = [(name, percent) for name, percent in report.shrunk if name not in report.guessed]
+    report.guessed.clear()
+    # By file name, because the receipt's ID only appears in the PDF.
+    report.problems = [(row['source_file'], ', '.join(row[FLAGS_COLUMN]) + '.') for row in report.rows if row[FLAGS_COLUMN]]
+    return report.lines() + differences(travel_request)
+
+
 def load(travel_request):
     """Every receipt and invoice as items, and a report listing what could not be used."""
     report = Report()
     items = []
-    documents = (travel_request.documents.filter(kind__in=[DocumentKind.RECEIPT, DocumentKind.INVOICE])
-                 .select_related('expense').order_by('created_at', 'pk'))
-    for document in documents:
+    for document in documents(travel_request):
         report.rows.append(_row(document, report))
         report.document_ids.append(document.pk)
         try:
