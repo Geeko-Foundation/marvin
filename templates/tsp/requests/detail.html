@@ -375,7 +375,7 @@
                   {% endif %}
                   {% if travel_request.user_id == user.id and travel_request.state != 'submitted_for_payment' and travel_request.state != 'paid' %}
                   <form method="post" action="{% url 'request_document_delete' travel_request.pk doc.pk %}"
-                        data-confirm="Remove {{ doc.original_name }}?" data-confirm-action="Remove" data-confirm-detail="The file is deleted, and you would need to upload it again.">
+                        data-confirm="Remove {{ doc.original_name }}?" data-confirm-action="Remove" data-confirm-detail="{% if doc.kind == 'signed_form' or doc.kind == 'receipt_data' %}The file is deleted. It is made again when you sign.{% else %}The file is deleted, and you would need to upload it again.{% endif %}">
                     {% csrf_token %}
                     <button type="submit" class="link link-error">Remove</button>
                   </form>

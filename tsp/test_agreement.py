@@ -135,6 +135,8 @@ class AgreementTests(TestCase):
 
     def test_a_wrong_code_signs_nothing(self):
         response = self.sign(token='000000')
+        page = response.content.decode()
+        self.assertLess(page.index('That code did not work'), page.index('<iframe'))  # where it is seen
         self.assertContains(response, 'did not work', status_code=400)
         self.assertFalse(Document.objects.filter(kind=DocumentKind.SIGNED_FORM).exists())
 

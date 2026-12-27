@@ -9,8 +9,13 @@
     <p class="text-sm opacity-70">{{ travel_request.reference }} · {{ travel_request.event.name }}</p>
   </div>
 
+  {# At the top, because the form is below the agreement and out of sight when the page comes back. #}
+  {% if error %}<div class="alert alert-error" role="alert"><span>{{ error }}</span></div>{% endif %}
+
   <iframe src="{% url 'agreement_preview' travel_request.pk %}" title="The reimbursement agreement for {{ travel_request.reference }}"
           class="w-full rounded-box border border-base-300 bg-base-100" style="height:65vh"></iframe>
+  {# Phones show only the first page in a frame, or nothing. #}
+  <p class="text-sm"><a href="{% url 'agreement_preview' travel_request.pk %}" class="link" target="_blank" rel="noopener">Open the agreement in a new tab</a></p>
 
   {% if receipt_notes %}
   <div class="alert alert-warning" role="status">
@@ -38,7 +43,6 @@
     {% else %}
     <div class="alert alert-warning"><span>You need an authenticator app to sign. <a class="link" href="{% url 'two_factor_setup' %}">Set one up</a>.</span></div>
     {% endif %}
-    {% if error %}<div class="alert alert-error" role="alert"><span>{{ error }}</span></div>{% endif %}
     <div class="flex gap-2">
       <button type="submit" class="btn btn-primary"{% if not has_authenticator %} disabled{% endif %}>Sign the agreement</button>
       <a href="{% url 'request_detail' travel_request.pk %}" class="btn btn-ghost">Back</a>
