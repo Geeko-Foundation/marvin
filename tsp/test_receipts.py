@@ -8,6 +8,7 @@ from unittest import mock
 
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from PIL import Image
 from pypdf import PdfReader
 from reportlab.pdfgen import canvas as rl_canvas
@@ -170,6 +171,14 @@ class ReceiptLayoutTests(ReceiptCase):
         self.assertIn('Receipts: notes', text)
         self.assertIn('bad.png', text)
         self.assertEqual(len(report.skipped), 1)
+
+    def test_the_notes_come_after_the_summary_and_before_the_signature_page(self):
+        self.upload('a.png', png(300, 300, dpi=300))
+        signing = agreement.Signing(name='Zoe', email='zoe@example.org', signed_at=timezone.now(), ip_address='',
+                                    agreement_sha256='0' * 64)
+        pages = PdfReader(io.BytesIO(agreement.render(self.tr, signing))).pages
+        for page, title in zip(pages[-3:], ('Receipt summary', 'Receipts: notes', 'Signature record')):
+            self.assertIn(title, page.extract_text())
 
     def test_many_receipts_run_onto_more_sheets(self):
         for n in range(8):

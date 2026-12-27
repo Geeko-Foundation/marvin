@@ -199,18 +199,18 @@ def _draw_footer(canvas, doc, travel_request, signing):
 
 
 def _receipts_story(travel_request, st):
-    """The receipts after the agreement: a notes page when something needs saying, then the sheets."""
+    """The receipts after the agreement: the sheets, the summary, then a notes page when something needs saying."""
     items, report = receipts.load(travel_request)
     count = receipts.layout(items, report)
     placements = []
     story = []
-    if report:
-        story += [PageBreak(), _p('Receipts: notes', st['title'])]
-        story += [_p(line, st['body']) for line in report.lines()]
     for sheet in receipts.sheets(items, count, placements):
         story += [PageBreak(), sheet]
     if report.rows:
         story += [PageBreak(), receipts.Summary(items, report)]
+    if report:
+        story += [PageBreak(), _p('Receipts: notes', st['title'])]
+        story += [_p(line, st['body']) for line in report.lines()]
     return story, placements, items, report
 
 
