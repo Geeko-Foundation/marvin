@@ -1779,9 +1779,11 @@ def request_accept(request, pk):
 
 
 @login_required
+@transaction.atomic
 def request_actuals(request, pk):
     """Let the requestor report what each approved line actually cost."""
-    travel_request = get_object_or_404(TravelRequest, pk=pk)
+    # Locked as submitting locks it, so the costs cannot change once a claim has been checked.
+    travel_request = get_object_or_404(TravelRequest.objects.select_for_update(), pk=pk)
     if travel_request.user_id != request.user.id:
         raise PermissionDenied
     if travel_request.state != RequestState.ACCEPTED:

@@ -4,7 +4,9 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core.checks import run_checks
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.db import connection
+from django.test import SimpleTestCase, TestCase, override_settings, skipUnlessDBFeature
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django_otp.oath import totp
@@ -195,6 +197,13 @@ class AgreementTests(TestCase):
                 'expenses-0-actual_currency': 'EUR'}
         self.client.post(reverse('request_actuals', args=[self.tr.pk]), data)
         self.assertTrue(AgreementSignature.objects.exists())
+
+    @skipUnlessDBFeature('has_select_for_update')
+    def test_the_costs_wait_for_a_claim_that_is_being_submitted(self):
+        with CaptureQueriesContext(connection) as queries:
+            self.client.get(reverse('request_actuals', args=[self.tr.pk]))
+        table = TravelRequest._meta.db_table
+        self.assertTrue(any('FOR UPDATE' in q['sql'] and f'FROM "{table}"' in q['sql'] for q in queries))
 
     def test_a_signature_for_other_figures_stops_the_submit(self):
         self.sign()
