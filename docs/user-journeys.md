@@ -185,7 +185,8 @@ flowchart TD
 The button is refused unless all of these hold:
 
 - a receipt and an invoice are uploaded;
-- the agreement is signed, which comes after the uploads because it contains the receipts;
+- the agreement is signed, which comes after the uploads because it contains the receipts. Changing
+  the costs or the documents later means signing again;
 - every approved line has an **actual cost** reported;
 - the event has started, or the committee has allowed an early claim;
 - the claim window is still open (`reimbursements_open_until`, or 30 days after the event);

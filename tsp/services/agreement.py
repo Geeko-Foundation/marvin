@@ -304,7 +304,7 @@ def void(travel_request, by=None) -> int:
     """
     Remove the signed agreements on a request, because what they cover has changed.
 
-    Returns how many went. The requester signs again after reporting costs.
+    Returns how many went. The requester then signs again.
     """
     from profile.audit_log import record as audit
 
@@ -319,7 +319,7 @@ def void(travel_request, by=None) -> int:
             copy.file.delete(save=False)
             copy.delete()
         audit('agreement.voided', user=by, target=f'request {travel_request.pk}',
-              detail='The costs changed after signing, so the agreement needs signing again.')
+              detail='The costs or documents changed after signing, so the agreement needs signing again.')
     return removed
 
 

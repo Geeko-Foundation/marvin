@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core.checks import run_checks
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings, skipUnlessDBFeature
 from django.test.utils import CaptureQueriesContext
@@ -198,12 +199,38 @@ class AgreementTests(TestCase):
         self.client.post(reverse('request_actuals', args=[self.tr.pk]), data)
         self.assertTrue(AgreementSignature.objects.exists())
 
+    def upload(self):
+        return self.client.post(reverse('request_document_upload', args=[self.tr.pk]),
+                                {'kind': 'receipt', 'file': SimpleUploadedFile('r.pdf', b'%PDF-1.4')}, follow=True)
+
+    def remove(self, kind):
+        document = self.tr.documents.get(kind=kind)
+        return self.client.post(reverse('request_document_delete', args=[self.tr.pk, document.pk]), follow=True)
+
+    def test_adding_a_receipt_voids_it(self):
+        self.sign()
+        page = self.upload()
+        self.assertContains(page, 'needs signing again')
+        self.assertNotContains(page, 'You can now submit')
+        self.assertFalse(AgreementSignature.objects.exists())
+        self.assertFalse(Document.objects.filter(kind=DocumentKind.SIGNED_FORM).exists())
+
+    def test_removing_a_receipt_voids_it_but_removing_the_csv_copy_does_not(self):
+        self.upload()
+        self.sign()
+        self.assertNotContains(self.remove(DocumentKind.RECEIPT_DATA), 'needs signing again')
+        self.assertTrue(AgreementSignature.objects.exists())
+        self.assertContains(self.remove(DocumentKind.RECEIPT), 'needs signing again')
+        self.assertFalse(AgreementSignature.objects.exists())
+
     @skipUnlessDBFeature('has_select_for_update')
-    def test_the_costs_wait_for_a_claim_that_is_being_submitted(self):
-        with CaptureQueriesContext(connection) as queries:
-            self.client.get(reverse('request_actuals', args=[self.tr.pk]))
+    def test_costs_and_documents_wait_for_a_claim_that_is_being_submitted(self):
         table = TravelRequest._meta.db_table
-        self.assertTrue(any('FOR UPDATE' in q['sql'] and f'FROM "{table}"' in q['sql'] for q in queries))
+        for view, args in (('request_actuals', []), ('request_document_upload', []), ('request_document_delete', [0])):
+            with self.subTest(view=view):
+                with CaptureQueriesContext(connection) as queries:
+                    self.client.post(reverse(view, args=[self.tr.pk, *args]))
+                self.assertTrue(any('FOR UPDATE' in q['sql'] and f'FROM "{table}"' in q['sql'] for q in queries))
 
     def test_a_signature_for_other_figures_stops_the_submit(self):
         self.sign()

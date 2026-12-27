@@ -1998,12 +1998,15 @@ def request_comment(request, pk, travel_request, profile):
 @login_required
 @staff_or_owner
 @require_POST
+@transaction.atomic
 def request_document_upload(request, pk, travel_request, profile):
     """Upload a receipt, invoice, or signed form to a travel request."""
     # Documents are the requester's evidence for the claim. Letting someone who
     # reviews or pays it add to that evidence would defeat the point of it.
     if travel_request.user_id != request.user.id:
         raise PermissionDenied
+    # Locked as submitting locks it, so a document cannot change once a claim has been checked.
+    travel_request.refresh_from_db(from_queryset=TravelRequest.objects.select_for_update())
     if travel_request.state != RequestState.ACCEPTED:
         messages.error(
             request,
@@ -2039,6 +2042,9 @@ def request_document_upload(request, pk, travel_request, profile):
         doc.mimetype = uploaded.content_type or 'application/octet-stream'
         doc.size = uploaded.size
         doc.save()
+    # A signed agreement contains the receipts as they were, so it has to be signed again.
+    if agreement.void(travel_request, request.user):
+        messages.warning(request, 'You added a document, so the agreement needs signing again.')
     count = len(forms_to_save)
     ready = travel_request.has_all_required_documents() and travel_request.can_claim_now()
     done = ' You can now submit for payment.' if ready else ''
@@ -2053,6 +2059,7 @@ LOCKED_DOCUMENT_STATES = {RequestState.SUBMITTED_FOR_PAYMENT, RequestState.PAID}
 @login_required
 @staff_or_owner
 @require_POST
+@transaction.atomic
 def request_document_delete(request, pk, travel_request, profile, doc_id):
     """
     Remove a document uploaded by mistake.
@@ -2063,6 +2070,8 @@ def request_document_delete(request, pk, travel_request, profile, doc_id):
     """
     if travel_request.user_id != request.user.id:
         raise PermissionDenied
+    # Locked as submitting locks it, so a document cannot change once a claim has been checked.
+    travel_request.refresh_from_db(from_queryset=TravelRequest.objects.select_for_update())
     if travel_request.state in LOCKED_DOCUMENT_STATES:
         messages.error(
             request,
@@ -2076,6 +2085,8 @@ def request_document_delete(request, pk, travel_request, profile, doc_id):
     doc.delete()
     audit('document.removed', user=request.user,
           target=f'request {travel_request.pk}', detail=name)
+    if doc.kind in (DocumentKind.RECEIPT, DocumentKind.INVOICE) and agreement.void(travel_request, request.user):
+        messages.warning(request, 'You removed a document, so the agreement needs signing again.')
     messages.success(request, f'Removed {name}.')
     return redirect('request_detail', pk=pk)
 

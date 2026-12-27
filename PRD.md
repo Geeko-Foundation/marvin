@@ -492,7 +492,7 @@ The request list (`/requests/`) keeps its Open and Closed tabs and status filter
 
 - The requester signs in Marvin (`/requests/<id>/agreement/`), as the last step before submitting for payment: they read the agreement as a PDF with the actual costs and the uploaded receipts, tick the box and type a code from their authenticator app
 - Marvin adds a signature record page, seals the PDF with the organisation's certificate and files it with the documents. A signed form cannot be uploaded by hand
-- Changing the actual costs afterwards removes the signed agreement, so it has to be signed again
+- Changing the actual costs, or adding or removing a receipt or invoice, removes the signed agreement, so it has to be signed again
 - `/requests/<id>/form/` is a printable copy, not something to sign
 
 ---

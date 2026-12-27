@@ -822,7 +822,7 @@ class AgreementSignature(models.Model):
     """
     The record behind a signed agreement PDF: who approved it, when, and the hash of what they saw.
 
-    It goes when the document does, which is how a signature is voided if the costs change.
+    It goes when the document does, which is how a signature is voided if the costs or receipts change.
     """
 
     request = models.ForeignKey(TravelRequest, on_delete=models.CASCADE, related_name='agreement_signatures')

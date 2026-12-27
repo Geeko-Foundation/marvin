@@ -65,7 +65,8 @@ The two need to become one step so that each receipt is tied to a cost line and 
     request page.
 
 - [ ] **T6: Void the signature on every change that alters the PDF.** Changing a total, currency, link or file, adding
-  or removing a receipt, all change the agreement.
+  or removing a receipt, all change the agreement. Adding and removing files already voids it; the new form has to
+  do the same for the values and links.
   - *Suggestion:* call `agreement.void(travel_request, request.user)` when the form `has_changed()`, with the same
     message as `request_actuals` ("You changed the costs, so the agreement needs signing again"). Add to the existing
     void tests: a changed `label_values` voids, and an unchanged save keeps the signature.
