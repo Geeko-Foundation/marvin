@@ -420,6 +420,8 @@ MAILERS = {
             'use_tls': env_bool('EMAIL_TLS', default=True),
             'username': env('EMAIL_HOST_USER', ''),
             'password': env('EMAIL_HOST_PASSWORD', ''),
+            # Seconds. A mail server that does not answer must not hold up the page that sends the email.
+            'timeout': 10,
         },
     },
 }

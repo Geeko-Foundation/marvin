@@ -6,7 +6,9 @@ shared with email. Comments and internal notes are routed here.
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -18,6 +20,14 @@ from tsp.models import RequestState, TravelRequest
 
 logger = logging.getLogger('marvin.webpush')
 
+# Where browsers receive alerts: Chrome and those built on it, Firefox, Safari and Edge. Anyone signed in can
+# post an address, and any other one could make Marvin call it, and wait for it, on someone else's page.
+PUSH_SERVICE = re.compile(
+    r'https://(fcm\.googleapis\.com|jmt17\.google\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com'
+    r'|[a-z0-9.-]+\.notify\.windows\.com)/')
+PUSH_TIMEOUT = 5  # seconds to connect, and again to wait for an answer
+MAX_BROWSERS = 10  # the newest ones a person subscribed
+
 
 def absolute_url(path: str) -> str:
     """Build a full URL from a path using ``settings.WEBPUSH_APP_BASE_URL``."""
@@ -25,6 +35,23 @@ def absolute_url(path: str) -> str:
     if not path.startswith('/'):
         path = f'/{path}'
     return f'{base}{path}'
+
+
+def _send_to_browser(subscription, payload: str, ttl: int) -> None:
+    """Send to one subscribed browser, and forget it once its push service says it is gone."""
+    from pywebpush import WebPushException, webpush
+
+    vapid = settings.WEBPUSH_SETTINGS
+    try:
+        webpush(
+            {'endpoint': subscription.endpoint, 'keys': {'p256dh': subscription.p256dh, 'auth': subscription.auth}},
+            payload, ttl=ttl, timeout=PUSH_TIMEOUT, vapid_private_key=vapid['VAPID_PRIVATE_KEY'],
+            vapid_claims={'sub': f"mailto:{vapid['VAPID_ADMIN_EMAIL']}"},
+        )
+    except WebPushException as exc:
+        if exc.response is None or exc.response.status_code != 410:
+            raise
+        subscription.delete()
 
 
 def send_push_to_user(
@@ -37,25 +64,24 @@ def send_push_to_user(
     kind: str | None = None,
 ) -> None:
     """
-    Send one web push to ``user`` when notifications are enabled and subscribed.
+    Send a web push to every browser ``user`` subscribed, when notifications are enabled.
 
     No-op for inactive users, disabled preferences, or missing subscriptions.
     """
     if not user or not user.is_active or muted(user, kind):
         return
-    # Subscribing a browser is how someone turns alerts on.
-    if not user.webpush_info.exists():
-        return
-
-    from webpush import send_user_notification
-
     payload = {'head': head, 'body': body}
     if url:
         payload['url'] = url
-    try:
-        send_user_notification(user=user, payload=payload, ttl=ttl)
-    except Exception:
-        logger.exception('Push notification failed for user %s', user.pk)
+    # Subscribing a browser is how someone turns alerts on.
+    for info in user.webpush_info.select_related('subscription').order_by('-pk')[:MAX_BROWSERS]:
+        if not PUSH_SERVICE.match(info.subscription.endpoint):
+            continue
+        try:
+            _send_to_browser(info.subscription, json.dumps(payload), ttl)
+        except Exception:
+            # The person's other browsers still get theirs.
+            logger.exception('Push notification failed for user %s', user.pk)
 
 
 def send_push_to_group(
