@@ -660,7 +660,7 @@ PAYMENTS_PERMISSION_CHECK = 'profile.permissions.finance_can_process_payments'
 5. Cancel the test transfer
 6. Save verification to the profile
 
-Changing an existing payout account requires the current password, is rate limited, and is recorded in the audit log with an email to the account owner.
+Nobody can swap a working payout account alone. The owner confirms the wish by a link in their email, finance deletes the old account on the dashboard (or keeps it), and only then can the owner enter the new one, with their password and a fresh code from their authenticator app. Tries are limited to five a day, and every step is recorded in the audit log.
 
 ### 10.3 Paying
 
