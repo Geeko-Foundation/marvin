@@ -60,8 +60,8 @@ DATABASES = {
         'PASSWORD': env('DATABASE_PASSWORD'),
         'HOST': env('DATABASE_HOST', 'localhost'),
         'PORT': env('DATABASE_PORT', '5432'),
-        # Reuse a connection for a minute rather than opening one per request.
-        'CONN_MAX_AGE': 60,
+        # No CONN_MAX_AGE: uvicorn gives every request its own thread, so a kept connection is never used
+        # again, and a rush of visitors would run into PostgreSQL's limit.
     }
 }
 

@@ -16,7 +16,8 @@ import django
 try:
     django.setup()
     from django.conf import settings
-    print('DEBUG' if settings.DEBUG else 'LIVE', settings.SESSION_COOKIE_SECURE)
+    print('DEBUG' if settings.DEBUG else 'LIVE', settings.SESSION_COOKIE_SECURE,
+          settings.DATABASES['default'].get('CONN_MAX_AGE', 0))
 except Exception as exc:
     print('REFUSED', type(exc).__name__)
 '''
@@ -36,7 +37,7 @@ class ProductionSettingsTests(SimpleTestCase):
     """A site people can reach never runs on a key published in this repository."""
 
     def test_a_fresh_clone_runs_with_dev_defaults(self):
-        self.assertEqual(start(), 'DEBUG False')
+        self.assertEqual(start(), 'DEBUG False 0')
 
     def test_prod_settings_refuses_default_or_missing_secret_key(self):
         for key in (None, '', 'django-insecure-dev-only-change-me-in-env',
@@ -56,12 +57,12 @@ class ProductionSettingsTests(SimpleTestCase):
             'REFUSED ImproperlyConfigured'
         )
 
-    def test_prod_settings_runs_live_with_production_configuration(self):
+    def test_prod_settings_runs_live_and_keeps_no_database_connections(self):
         self.assertEqual(
             start(settings_module='marvin.prod_settings',
                   DJANGO_SECRET_KEY='valid-production-secret-key',
                   ALLOWED_HOSTS='tsp.example.org'),
-            'LIVE True'
+            'LIVE True 0'
         )
 
 
