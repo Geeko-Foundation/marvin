@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 uploads/
 media/
+backups/
 .env
 staticfiles/
 /.skills/

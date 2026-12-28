@@ -16,6 +16,9 @@ markdown>=3.6,<4
 reportlab>=4.2,<6
 pypdf>=7.2,<8
 pyhanko>=0.25
+django-dbbackup>=5.4,<6
+django-storages[s3]>=1.14,<2
+python-gnupg>=0.5,<1
 
 # Used by the packages above. Named here so that a deploy with pip replaces versions with known security holes.
 aiohttp>=3.14.4

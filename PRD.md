@@ -889,6 +889,7 @@ Each kind below can be muted per user. Anything not listed, such as a payment co
 | `fetch_exchange_rates` | Store daily reference rates |
 | `send_claim_reminders [--dry-run] [--days ...]` | Email approaching claim deadlines |
 | `clean_sessions` | Delete ended sessions and abandoned bank details (hourly, from `marvin-housekeeping.service`) |
+| `daily_backup` | Once a day, put an encrypted copy of the database and the uploads in the backup bucket and keep the newest 30 (from `marvin-housekeeping.service`) |
 | `verify_wise_recipient` | Check a user's Wise recipient |
 | `createsuperuser`, `check` | Standard Django commands |
 

@@ -1,0 +1,8 @@
+Hello {{ user.first_name|default:user.get_username }},
+
+Today's backup of {{ app_name }} did not work:
+
+{{ problem|safe }}
+
+It is tried again every hour. While it keeps failing, you get this email once a day.
+{% include "email/_signature.txt" %}

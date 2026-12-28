@@ -83,9 +83,7 @@ CACHES['limits'] = {
 WHITENOISE_USE_FINDERS = False
 
 STORAGES = {
-    "default": {
-        "BACKEND": "django.core.files.storage.FileSystemStorage",
-    },
+    **STORAGES,
     "staticfiles": {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
     },

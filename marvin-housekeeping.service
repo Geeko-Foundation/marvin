@@ -13,6 +13,11 @@ Environment=DJANGO_SETTINGS_MODULE=marvin.prod_settings
 # further down cannot skip it.
 ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py clean_sessions
 
+# Once a day, in the first run after midnight: an encrypted copy of the database and the uploads goes
+# to the backup storage. A failed one is tried again an hour later, and superusers get an email. Up
+# here for the same reason: were it last, a failure in between would skip it and nobody would know.
+ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py daily_backup
+
 # Reminds hotels that have not answered (once), gives up on the quiet ones, warns each
 # room as a hold runs out, marks expired holds, and fetches any hotel picture that was
 # never tried. Safe to run again at any time.
@@ -29,7 +34,7 @@ ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py fund
 # Claim deadlines: each person is reminded once at 14, 7 and 1 days, however often this runs.
 ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py send_claim_reminders
 
-# Pictures are fetched with short timeouts, so a run is normally seconds. This only stops
-# one that hangs from lasting until the next run starts.
-TimeoutStartSec=300
+# Everything but the backup takes seconds. This only stops a run that hangs from lasting until
+# the next one starts.
+TimeoutStartSec=1800
 NoNewPrivileges=true

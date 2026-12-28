@@ -257,6 +257,7 @@ python manage.py seed_data --force    # Flush DB and reload demo data
 python manage.py check                # Validate project configuration
 python manage.py check --deploy       # The same plus what a live site needs, such as the signing key
 python manage.py funds_reconcile      # Compare the ledger with the provider (see Funding)
+python manage.py daily_backup         # Make today's backup, if there is none yet (see Backups)
 python manage.py runserver            # Start dev server
 ```
 
@@ -304,6 +305,8 @@ There are two settings modules:
 | `DATABASE_USER`, `DATABASE_PASSWORD` | PostgreSQL credentials in production (see PostgreSQL) |
 | `DATABASE_NAME`, `DATABASE_HOST`, `DATABASE_PORT` | Only when they differ from `marvin`, `localhost`, `5432` |
 | `MEDIA_ROOT` | Where uploaded documents are stored |
+| `BACKUP_S3_BUCKET`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` | Where the daily backups go (see Backups); none are made without a bucket |
+| `BACKUP_GPG_RECIPIENT` | The key the backups are encrypted for |
 | `EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | SMTP mail (STARTTLS on port 587) |
 | `SITE_BASE_URL` | Public site URL for links in emails |
 | `USE_WISE` | `false` runs without Wise: no bank step at sign-up, payments recorded by hand |
@@ -332,6 +335,26 @@ CI runs the whole test suite against both SQLite and PostgreSQL. To run it again
 ```bash
 DJANGO_SETTINGS_MODULE=marvin.ci_settings python manage.py test
 ```
+
+### Backups
+
+Once a day, `manage.py daily_backup` puts an encrypted copy of the database and of the uploaded files in an S3 bucket and keeps the newest 30 of each. `marvin-housekeeping.service` runs it every hour: the first run after midnight makes the copy, and a failed one is tried again an hour later. Superusers get an email when it fails, at most once a day. Nothing happens until `BACKUP_S3_BUCKET` is set, and nothing is ever uploaded unencrypted.
+
+The server needs `gpg` and `pg_dump` (the version of the database or newer). To set it up:
+
+1. On your own computer, not on the server, make a key: `gpg --quick-generate-key marvin-backups default default never`. Without its private half nobody can read the backups, so keep a copy of it somewhere safe.
+2. Export the public half with `gpg --armor --export marvin-backups > marvin-backups.asc`, copy that file to the server and run `gpg --import marvin-backups.asc` there, as the user Marvin runs as.
+3. Make a private bucket and set the `BACKUP_S3_*` values and `BACKUP_GPG_RECIPIENT=marvin-backups` in `.env`.
+4. Run `python manage.py daily_backup`, then `python manage.py listbackups`.
+
+To restore, on a machine that has the private key and the same `BACKUP_S3_*` values, with an empty database (each command asks for the passphrase of the key):
+
+```bash
+python manage.py dbrestore --decrypt --uncompress
+python manage.py mediarestore --decrypt --uncompress
+```
+
+`.env` is not in the backups. Keep a copy of it in a safe place too.
 
 ### Railway
 

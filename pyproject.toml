@@ -22,5 +22,9 @@ dependencies = [
     "reportlab>=4.2,<6",
     "pyhanko>=0.25",
     "pypdf>=7.2,<8",
+    # Daily backups: the copy, the S3 storage it goes to, and its encryption.
+    "django-dbbackup>=5.4,<6",
+    "django-storages[s3]>=1.14,<2",
+    "python-gnupg>=0.5,<1",
 ]
 
