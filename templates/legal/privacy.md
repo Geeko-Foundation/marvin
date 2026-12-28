@@ -69,8 +69,7 @@ guests, and a personal link for the hotel's answer; they do not name the travell
 | Keep financial and audit records, and meet tax, accounting and legal obligations | Legal obligation / legitimate interests |
 | Report on spending per event, country and period | Legitimate interests |
 
-We do not use your data to profile you for advertising, and we do not sell it. `[adjust the lawful bases to the
-data protection law that applies]`
+We do not use your data to profile you for advertising, and we do not sell it.
 
 ## 3. Who we share it with
 
@@ -112,6 +111,8 @@ another lawful mechanism.
   completed.
 - **Room records** (members, opt-outs, poll picks): 30 days.
 - **Hotel inquiries:** 30 days.
+- **Backups:** we make an encrypted copy every day and keep it for 30 days, so data we delete is gone from the copies
+  30 days later.
 - **Push subscriptions:** until you turn notifications off or your browser removes them.
 
 ## 6. Your rights

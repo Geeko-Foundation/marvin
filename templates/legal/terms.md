@@ -248,4 +248,4 @@ venue protections under applicable law.
 
 ## 16. Contact
 
-{{ org_name }}, 102 Fulham Palace Road, London, W6 9PL, United Kingdom. Email: contact-us [at] i-layer.com.
+{{ org_name }}, 102 Fulham Palace Road, London, W6 9PL, United Kingdom. Email: contact-us [at] geekos.org.
