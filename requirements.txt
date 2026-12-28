@@ -13,7 +13,7 @@ psycopg[binary]>=3.2,<4
 django-otp>=1.5,<2
 qrcode>=7.4,<9
 markdown>=3.6,<4
-reportlab>=4.2,<5
+reportlab>=4.2,<6
 pypdf>=5,<8
 pyhanko>=0.25
 
