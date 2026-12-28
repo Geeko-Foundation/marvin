@@ -211,7 +211,7 @@ Finance and the committee see **Funding** in the left navigation. Everything is 
 
 Settings (`marvin/settings.py`): `FUNDS_PROVIDERS`, `FUNDS_INBOUND_ENABLED` (matching, sweeping and pools; environment variable of the same name), `FUNDS_SWEEP_RUN_LIMIT` (cap per currency per sweep run, for the first live runs), `FUNDS_INBOUND_CURRENCIES`, `FUNDS_POOL_SLOTS`, `FUNDS_WINDOW_DAYS` (45: how long after an event donations are accepted and an account rests before reuse), `FUNDS_RECONCILE_DAYS`. Where `funds` needs something only `tsp` knows (events, budgets, open payments, account names) it calls a function named in `FUNDS_EVENTS`, `FUNDS_INBOUND_EVENTS`, `FUNDS_CLOSE_CHECKS` or `FUNDS_ACCOUNT_NAME`.
 
-Commands (all safe to repeat): `funds_event open|fund|close`, `funds_main <provider> [--use ID]`, `funds_pool assign|process`, `funds_sweep [--dry-run]`, `funds_reconcile [--if-due]`, `funds_sync` (manual statement file). `marvin-housekeeping.service` runs `funds_reconcile --if-due` and `funds_pool process` hourly.
+Commands (all safe to repeat): `funds_event open|fund|close`, `funds_main <provider> [--use ID]`, `funds_pool assign|process`, `funds_sweep [--dry-run] [--if-due]`, `funds_reconcile [--if-due]`, `funds_sync` (manual statement file). `marvin-housekeeping.service` runs `funds_pool process` hourly, and `funds_sweep` and `funds_reconcile` once a week (`--if-due`).
 
 Wise-only behaviour lives in `payments/gateways/wise_funds.py`. Several Wise calls here (account details for an event account, converting between balances with a personal token, statements) are **not yet proven against Wise**; run `funds_sweep --dry-run` and a small supervised transfer first. `todo/event-funds-and-inbound-payments.md` has the detail.
 

@@ -1038,7 +1038,7 @@ requires-dist = [
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "pyhanko", specifier = ">=0.25" },
-    { name = "pypdf", specifier = ">=5,<8" },
+    { name = "pypdf", specifier = ">=7.2,<8" },
     { name = "python-dotenv", specifier = ">=1.0,<2.0" },
     { name = "qrcode", specifier = ">=7.4,<9" },
     { name = "reportlab", specifier = ">=4.2,<6" },

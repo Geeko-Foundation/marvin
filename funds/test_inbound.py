@@ -4,6 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
 from django.core.management import call_command
@@ -14,7 +15,7 @@ from django.utils import timezone
 from funds import ingest, lifecycle, matching, registry, sweep
 from funds.base import Conversion, FundsProvider, IncomingPayment, ProviderAccount, ProviderError
 from funds.models import (
-    AccountKind, Direction, EntryStatus, FundAccount, InboundAssignment, LedgerEntry,
+    AccountKind, Direction, EntryStatus, FundAccount, InboundAssignment, LedgerEntry, ReconciliationRun,
 )
 
 
@@ -278,6 +279,20 @@ class SweepTests(Base):
         self.assertEqual(len(report.would_sweep), 1)
         self.assertEqual(self.bank.moves, {})
         self.assertEqual(self.jar.balance, Decimal('0'))
+
+    def test_the_weekly_run_sweeps_when_the_weekly_check_is_due(self):
+        self.receive()
+        check = ReconciliationRun.objects.create(ran_at=timezone.now())
+        call_command('funds_sweep', '--if-due')
+        self.assertEqual(self.jar.balance, Decimal('0'))
+        check.ran_at -= timedelta(days=7)
+        check.save()
+        call_command('funds_sweep', '--if-due')
+        self.assertEqual(self.jar.balance, Decimal('100.00'))
+
+    def test_housekeeping_sweeps_before_the_check_that_marks_the_week_as_done(self):
+        unit = (settings.BASE_DIR / 'marvin-housekeeping.service').read_text()
+        self.assertLess(unit.index('manage.py funds_sweep --if-due'), unit.index('manage.py funds_reconcile --if-due'))
 
     @override_settings(FUNDS_INBOUND_ENABLED=False)
     def test_nothing_sweeps_while_inbound_is_off(self):

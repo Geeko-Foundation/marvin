@@ -707,7 +707,7 @@ Wise or any other bank holds the foundation's money. `funds` keeps Marvin's own 
 | **Compare with the budget** | Where the event has a budget, its account page shows funded money, other money (donations) and what is still to cover. Funding past the budget warns and needs a tick. An excess caused by funding can be returned in one step; an excess from donations is only shown |
 | **Take donations** | Reusable *funding pool* accounts carry donations for one event at a time. Donors write the event's reference (`EVT0042-7`, the event code and a check digit, so a mistyped one is rejected). Pool accounts exist for USD, GBP and EUR only, up to 10 per currency, and are created only when none is free |
 | **Match, never guess** | A payment is attributed to an event only when the account, the dates and the reference all agree. Anything else is held in *Suspense* for a person to decide |
-| **Sweep** | Matched donations move from the pool account into the event's account, converted if the currencies differ. Each credit is one movement keyed on the credit itself, so a retry or a repeated webhook cannot move it twice. A failed sweep leaves the money where it is and raises an alert |
+| **Sweep** | Matched donations move from the pool account into the event's account, converted if the currencies differ. Each credit is one movement keyed on the credit itself, so a retry or a repeated webhook cannot move it twice. A failed sweep leaves the money where it is and raises an alert, and the weekly job tries it again |
 | **Reconcile** | A weekly check, and one when the provider reports a balance change, compares the ledger with the provider's balance for each account. See 10A.3 |
 
 After an assignment ends a pool account *quarantines* for 45 days (`FUNDS_WINDOW_DAYS`), so a late payment cannot be mistaken for the next event's. When every slot is taken the request is queued, finance and the committee are alerted, and the queue is served oldest first.
@@ -732,7 +732,7 @@ After an assignment ends a pool account *quarantines* for 45 days (`FUNDS_WINDOW
 
 The **Funding** entry in the left navigation opens tabs for Overview, Suspense, Main accounts, Funding Pools and Reconciliation. The screens are open to the committee and finance. Only finance can change anything (set up, fund, close, return excess, create pools, run or correct a reconciliation).
 
-Commands (all safe to repeat): `funds_event open|fund|close`, `funds_main <provider> [--use ID]`, `funds_pool assign|process`, `funds_sweep [--dry-run]`, `funds_reconcile [--if-due]`, `funds_sync` (a manual statement file). `marvin-housekeeping.service` runs `funds_reconcile --if-due` and `funds_pool process` hourly.
+Commands (all safe to repeat): `funds_event open|fund|close`, `funds_main <provider> [--use ID]`, `funds_pool assign|process`, `funds_sweep [--dry-run] [--if-due]`, `funds_reconcile [--if-due]`, `funds_sync` (a manual statement file). `marvin-housekeeping.service` runs `funds_pool process` hourly, and `funds_sweep` and `funds_reconcile` once a week (`--if-due`).
 
 Settings: `FUNDS_PROVIDERS`, `FUNDS_INBOUND_ENABLED`, `FUNDS_SWEEP_RUN_LIMIT` (cap per currency per sweep run, for the first live runs), `FUNDS_INBOUND_CURRENCIES`, `FUNDS_POOL_SLOTS`, `FUNDS_WINDOW_DAYS`, `FUNDS_RECONCILE_DAYS`, `FUNDS_SUSPENSE_WARN_DAYS`.
 

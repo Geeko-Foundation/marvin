@@ -190,9 +190,11 @@ def _pdf_items(document, data):
         raise ValueError('the PDF is password protected')
     items = []
     total = len(reader.pages)
+    writer = PdfWriter()  # pypdf only turns pages that belong to one
     for number, page in enumerate(reader.pages, 1):
         if number > MAX_PAGES_PER_FILE:
             break
+        page = writer.add_page(page)
         page.transfer_rotation_to_content()
         box = page.cropbox
         unit = float(page.get('/UserUnit', 1) or 1)
