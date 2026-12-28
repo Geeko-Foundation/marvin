@@ -38,8 +38,9 @@ roles, with the account that did them.
 
 **Accommodation chat.** If you are approved for an event whose organiser opens an accommodation room, you are added
 to it automatically, and you can opt out. We keep the room's member list, who opted out, **every message sent in the
-room** (with the sender, time and text), and your pick in the room's quick poll (stored against your account; others see only totals). Other members of the room can see what you write, along with your name. Messages are deleted after the event,
-once all payments for it are completed.
+room** (with the sender, time and text), and your pick in the room's quick poll (stored against your account; others see only totals). Other members of the room can see what you write, along with your name. All of this is deleted after the event,
+once all payments for it are completed. We keep only how many people picked each hotel, without names, so that we can
+suggest hotels for later events.
 
 **Hotel contacts.** Organisers enter the name, web address and contact email of hotels they ask about, and the
 hotels' answers (rates, rooms, hold times, terms, notes). A hotel contact's email may be personal data. We also keep
@@ -107,10 +108,9 @@ another lawful mechanism.
   delete these on request while that duty applies.
 - **Documents (receipts) and what you enter about them:** 7 years, normally as long as the related payment records.
 - **Web server and application logs:** 30 days.
-- **Chat messages:** until claims for the event have closed, normally 30 days after it ends, and all payments for it are
-  completed.
-- **Room records** (members, opt-outs, poll picks): 30 days.
-- **Hotel inquiries:** 30 days.
+- **Accommodation rooms** (chat messages, members, opt-outs, poll picks): until claims for the event have closed, normally
+  30 days after it ends, and all payments for it are completed.
+- **Hotel inquiries:** 7 years, like the other records of the event.
 - **Backups:** we make an encrypted copy every day and keep it for 30 days, so data we delete is gone from the copies
   30 days later.
 - **Push subscriptions:** until you turn notifications off or your browser removes them.

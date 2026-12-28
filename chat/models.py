@@ -141,6 +141,9 @@ class LodgingInquiry(AuditModel):
     # So each warning goes into the room once.
     warned_24h = models.BooleanField(default=False)
     warned_6h = models.BooleanField(default=False)
+    # How many travellers picked it in a room that has been deleted since. Only the number is kept, so
+    # that later events in the same city can see which hotels were popular.
+    picks = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         ordering = ['hotel_name']

@@ -68,7 +68,25 @@
   {% endfor %}
 </div>
 
-<div class="card bg-base-100 shadow-sm"><div class="card-body">
+{% if popular %}
+<div class="card bg-base-100 shadow-sm mb-4"><div class="card-body">
+  <h2 class="card-title text-base">Popular here before</h2>
+  <p class="text-sm opacity-60">Hotels that travellers picked at earlier events in the same city.</p>
+  <ul class="divide-y">
+    {% for p in popular %}
+    <li class="py-2 flex items-center gap-3">
+      <div class="grow">
+        <p class="font-medium">{{ p.hotel.hotel_name }}</p>
+        <p class="text-sm opacity-60">Picked by {{ p.picks }} {{ p.picks|pluralize:"person,people" }} · last at {{ p.hotel.event.name }}{% if p.hotel.nightly_rate_min %} · {{ p.hotel.rate_text }} per night then{% endif %}</p>
+      </div>
+      <a href="?again={{ p.hotel.pk }}#add-hotel" class="btn btn-outline btn-sm shrink-0">Ask again</a>
+    </li>
+    {% endfor %}
+  </ul>
+</div></div>
+{% endif %}
+
+<div class="card bg-base-100 shadow-sm" id="add-hotel"><div class="card-body">
   <h2 class="card-title text-base">Add a hotel</h2>
   <form method="post" class="grid gap-3 md:grid-cols-2">
     {% csrf_token %}

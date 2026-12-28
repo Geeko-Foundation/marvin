@@ -123,6 +123,7 @@ def accommodation(request, pk):
         'asked_guests': services.travellers(event).count() or None,
         'asked_currency': event.budget_currency,
     }
+    popular = services.popular_hotels(event)
     if request.method == 'POST':
         form = HotelForm(request.POST)
         if form.is_valid():
@@ -134,10 +135,14 @@ def accommodation(request, pk):
             messages.success(request, f'{hotel.hotel_name} added. Send the email when you are ready.')
             return redirect('lodging_accommodation', pk=event.pk)
     else:
+        again = next((p['hotel'] for p in popular if str(p['hotel'].pk) == request.GET.get('again')), None)
+        if again:
+            initial.update(hotel_name=again.hotel_name, hotel_url=again.hotel_url, contact_email=again.contact_email)
         form = HotelForm(initial=initial)
     return render(request, 'chat/accommodation.html', {
         'event': event, 'profile': profile, 'form': form,
         'hotels': event.lodging_inquiries.all(),
+        'popular': popular,
         'suggested': services.suggested_range(event),
         'has_policy_hotel': services.policy_hotels(event).exists(),
         'room': services.open_room_for(event),
