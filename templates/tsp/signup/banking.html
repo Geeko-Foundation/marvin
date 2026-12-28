@@ -5,9 +5,13 @@
 {% block wizard_content %}
 <div class="card bg-base-100 shadow-xl">
   <div class="card-body">
-    <h2 class="card-title">{% if recreate %}Recreate{% else %}Set up{% endif %} Wise banking</h2>
+    <h2 class="card-title">{% if user.profile.is_wise_recipient_ready %}Change bank details{% elif recreate %}Recreate Wise banking{% else %}Set up Wise banking{% endif %}</h2>
 {% include "tsp/help/box.html" with body="tsp/help/banking.html" %}
-    {% if recreate %}
+    {% if user.profile.is_wise_recipient_ready %}
+    <div class="alert alert-info text-sm mb-4">
+      Your current account stays in use until Wise has confirmed the new one. You then get an email about the change.
+    </div>
+    {% elif recreate %}
     <div class="alert alert-warning text-sm mb-4">
       Your previous Wise recipient was not found. Enter bank details to rerun verification.
     </div>

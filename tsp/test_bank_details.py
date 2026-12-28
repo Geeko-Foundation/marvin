@@ -151,6 +151,37 @@ class PayoutChangeTests(TestCase):
         self.assertIn('current_password', self.form(current_password='wrong').errors)
         self.assertTrue(self.form(current_password='right-password-1').is_valid())
 
+    def test_someone_verified_changes_their_account_from_the_profile(self):
+        from profile.services.wise_verification import VERIFICATION_STEPS
+        caches['limits'].clear()
+        self.profile.wise_account_id, self.profile.wise_recipient_verified_at = 111, timezone.now()
+        self.profile.save()
+        self.client.force_login(self.user)
+        link = f'{reverse("signup_banking")}?recreate=1&return_to={reverse("profile")}'
+        self.assertContains(self.client.get(reverse('profile')), link.replace('&', '&amp;'))
+        self.assertContains(self.client.get(link), 'Your current account stays in use until Wise has confirmed the new one')
+        sent = self.client.post(reverse('signup_banking'), {
+            'banking_method': 'iban', 'banking_currency': 'EUR', 'address_line': '1 Main St', 'city': 'Berlin', 'postal_code': '10115',
+            'bank_iban': 'DE89370400440532013000', 'current_password': 'right-password-1', 'recreate': '1'})
+        # Being verified already must not skip the check of the new account.
+        self.assertRedirects(sent, reverse('signup_banking_progress'))
+        wise = mock.Mock(sandbox=False)
+        wise.create_payee.return_value = {'id': 222}
+        wise.get_payee.return_value = {'active': True}
+        wise.create_quote.return_value = {'id': 'q1', 'rate': 1}
+        wise.create_transfer.return_value = {'id': 7, 'status': 'incoming_payment_waiting'}
+        wise.reverse_transfer.return_value = {'status': 'cancelled'}
+        with mock.patch('profile.services.wise_verification.get_wise_client', return_value=wise):
+            for step, _ in VERIFICATION_STEPS:
+                self.profile.refresh_from_db()
+                self.assertEqual(self.profile.wise_account_id, 111, f'changed before {step}')
+                done = self.client.post(reverse('signup_banking_step'), {'step': step}).json()
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.wise_account_id, 222)
+        self.assertEqual(done['redirect'], reverse('profile'))
+        self.assertEqual(mail.outbox[-1].subject, 'Your payout account was changed')
+        self.assertRedirects(self.client.get(reverse('signup_banking_progress')), reverse('signup_complete'))
+
     def test_a_new_account_is_logged_and_emailed(self):
         from unittest import mock
 

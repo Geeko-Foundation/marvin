@@ -65,6 +65,7 @@
         {{ profile.banking_summary }}
       </p>
       <p class="text-xs opacity-50 mt-1">Account numbers are stored with Wise, not in {{ app_name }}.</p>
+      <div><a href="{% url 'signup_banking' %}?recreate=1&amp;return_to={% url 'profile' %}" class="btn btn-outline btn-sm mt-2">Change bank details</a></div>
       {% else %}
       <div class="alert alert-warning">
         <span>Your Wise recipient account is not set up yet.</span>

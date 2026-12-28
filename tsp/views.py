@@ -474,11 +474,9 @@ def signup_banking_progress(request):
     if not profile.is_profile_complete():
         return redirect('signup_profile')
 
-    if profile.is_wise_recipient_ready():
-        return redirect('signup_complete')
-
+    # Checked first: someone who changes a verified account has a new one waiting here.
     if verification_state(request.session) is None:
-        return redirect('signup_banking')
+        return redirect('signup_complete' if profile.is_wise_recipient_ready() else 'signup_banking')
 
     return render(request, 'tsp/signup/banking_progress.html', {
         'wizard_step': 3,
