@@ -168,7 +168,7 @@ class ReceiptLayoutTests(ReceiptCase):
         first = agreement.render(self.tr)
         self.assertEqual(first, agreement.render(self.tr))
         # the agreement page, two sheets (the two PDF pages are too wide to share a row), then the summary
-        self.assertEqual(len(PdfReader(io.BytesIO(first)).pages), 4)
+        self.assertEqual(len(PdfReader(io.BytesIO(first)).pages), 3)
 
     def test_a_pdf_page_is_drawn_on_the_sheet_and_a_note_page_lists_problems(self):
         self.upload('a.pdf', pdf((300, 400)))
@@ -181,13 +181,27 @@ class ReceiptLayoutTests(ReceiptCase):
         self.assertIn('bad.png', text)
         self.assertEqual(len(report.skipped), 1)
 
-    def test_the_notes_come_after_the_summary_and_before_the_signature_page(self):
-        self.upload('a.png', png(300, 300, dpi=300))
-        signing = agreement.Signing(name='Zoe', email='zoe@example.org', signed_at=timezone.now(), ip_address='',
+    def signed_pages(self):
+        signing = agreement.Signing(name='Zoe Doe', email='zoe@example.org', signed_at=timezone.now(), ip_address='',
                                     agreement_sha256='0' * 64)
-        pages = PdfReader(io.BytesIO(agreement.render(self.tr, signing))).pages
-        for page, title in zip(pages[-3:], ('Receipt summary', 'Receipts: notes', 'Signature record')):
-            self.assertIn(title, page.extract_text())
+        return [p.extract_text() for p in PdfReader(io.BytesIO(agreement.render(self.tr, signing))).pages]
+
+    def test_the_notes_come_after_the_receipts_and_before_the_signature_page(self):
+        self.upload('a.png', png(300, 300, dpi=300))
+        for page, title in zip(self.signed_pages(), ('Receipt summary', 'a.png', 'Receipts: notes', 'Signature record'), strict=True):
+            self.assertIn(title, page)
+
+    def test_the_signature_is_on_page_1_under_the_agreement_however_many_receipts_there_are(self):
+        for receipts_more in (1, 40):
+            for n in range(receipts_more):
+                self.upload(f'r{n}.png', png(300, 300, dpi=300), values='Total: 1\nCurrency: EUR')
+            with self.subTest(receipts=self.tr.documents.count()):
+                first, *_ = pages = self.signed_pages()
+                self.assertLess(first.index('I confirm that'), first.index('Zoe Doe, signed on'))
+                # Signing adds the record and moves nothing, so what was read is what is signed.
+                unsigned = PdfReader(io.BytesIO(agreement.render(self.tr))).pages
+                self.assertEqual(len(unsigned) + 1, len(pages))
+                self.assertIn('Not signed yet', unsigned[0].extract_text())
 
     def test_many_receipts_run_onto_more_sheets(self):
         for n in range(8):
@@ -205,7 +219,7 @@ class ReceiptsCsvTests(ReceiptCase):
         a = self.upload('a.png', png(300, 300, dpi=300), values='Total: 12.50\nCurrency: eur\nShop: Cafe')
         b = self.upload('b.png', png(300, 300, dpi=300), values='Total: 3\nCurrency: USD\nDate: 2099-05-02')
         rows, _ = self.table()
-        self.assertEqual(list(rows[0]), ['receipt_id', 'source_file', 'packed_page', 'Currency', 'Total', 'Shop', 'Date', 'flags'])
+        self.assertEqual(list(rows[0]), ['receipt_id', 'kind', 'source_file', 'packed_page', 'Currency', 'Total', 'Shop', 'Date', 'flags'])
         self.assertEqual([r['receipt_id'] for r in rows], [f'{self.tr.reference}-R{a.pk}', f'{self.tr.reference}-R{b.pk}'])
         self.assertEqual((rows[0]['Currency'], rows[0]['Total'], rows[0]['Shop'], rows[0]['Date']), ('EUR', '12.50', 'Cafe', ''))
         self.assertEqual(rows[0]['flags'], '')
@@ -303,17 +317,32 @@ class ReceiptSummaryTests(ReceiptCase):
         self.make(3, 'USD', '7.00')
         _, report = agreement.render_with_report(self.tr)
         _, _, totals, _ = receipts.summary_data(receipts.finalise(*self.items_report(report)))
-        self.assertEqual(totals, {'EUR': [2, Decimal('15.15')], 'USD': [1, Decimal('7.00')]})
-        text = self.pages_text()[0][-1]
+        self.assertEqual(totals, {('EUR', 'receipt'): [2, Decimal('15.15')], ('USD', 'receipt'): [1, Decimal('7.00')]})
+        text = self.pages_text()[0][0]
         self.assertIn('15.15', text)
         self.assertNotIn('22.15', text)
+
+    def test_a_receipt_and_an_invoice_for_one_purchase_are_not_added_together(self):
+        self.make(1, 'EUR', '342.00')
+        self.upload('i.pdf', pdf((300, 400)), kind=DocumentKind.INVOICE, values='Total: 342.00\nCurrency: EUR')
+        text = self.pages_text()[0][0]
+        self.assertIn('Invoices', text)
+        self.assertNotIn('684', text)
+
+    def test_the_summary_comes_first_and_names_the_page_each_receipt_is_on(self):
+        for total in (3, 60):  # the summary fits on page 1, and then it does not
+            for n in range(self.tr.documents.count(), total):
+                self.make(n)
+            with self.subTest(receipts=total):
+                pages, report = self.pages_text()
+                self.assertIn('Receipt summary', pages[0])
+                for row in csv.DictReader(io.StringIO(report.csv.decode())):
+                    self.assertIn(f'{row["receipt_id"]} · {row["source_file"]}', pages[int(row['packed_page']) - 1])
 
     def items_report(self, report):
         items, _ = receipts.load(self.tr)
         receipts.layout(items, report)
-        # draw order gives the pages; the summary only needs them to be filled in
-        for n, item in enumerate(items, 2):
-            item.packed_page = n
+        receipts.number_pages(items, 2)
         return items, report
 
     def test_summary_and_csv_come_from_the_same_rows(self):
@@ -340,26 +369,25 @@ class ReceiptSummaryTests(ReceiptCase):
         table = receipts.finalise(*self.items_report(report))
         _, flagged, totals, _ = receipts.summary_data(table)
         self.assertEqual([r['source_file'] for r in flagged], ['nocur.png'])
-        self.assertEqual(totals['EUR'][1], Decimal('1009.00'))
+        self.assertEqual(totals['EUR', 'receipt'][1], Decimal('1009.00'))
 
     def test_the_summary_shows_original_text_without_the_spreadsheet_quote(self):
         self.make(1, merchant='=SUM(A1)')
         pages, report = self.pages_text()
         self.assertIn("'=SUM(A1)", report.csv.decode())
-        self.assertIn('=SUM(A1)', pages[-1])
-        self.assertNotIn("'=SUM", pages[-1])
+        self.assertIn('=SUM(A1)', pages[0])
+        self.assertNotIn("'=SUM", pages[0])
 
     def test_labels_that_do_not_fit_are_left_out_with_a_note_that_the_csv_has_them(self):
         self.make(1, extra='Table: 4\nTip: 2')
-        last = self.pages_text()[0][-1].replace('\n', ' ')
-        self.assertIn('Other labels (Table, Tip)', last)
-        self.assertIn('receipts.csv', last)
-        self.assertNotIn('Table: 4', last)
+        first = self.pages_text()[0][0].replace('\n', ' ')
+        self.assertIn('Other labels (Table, Tip)', first)
+        self.assertIn('receipts.csv', first)
+        self.assertNotIn('Table: 4', first)
 
     def test_long_text_wraps_and_a_very_long_value_is_cut_with_a_note(self):
         self.make(1, merchant='word ' * 300)
-        last = self.pages_text()[0][-1].replace('\n', ' ')
-        self.assertIn('shortened here', last)
+        self.assertIn('shortened here', self.pages_text()[0][0].replace('\n', ' '))
 
     def test_a_long_table_repeats_its_heading_and_the_totals_come_last(self):
         for n in range(80):
@@ -367,8 +395,7 @@ class ReceiptSummaryTests(ReceiptCase):
         pages, _ = self.pages_text()
         with_table = [i for i, t in enumerate(pages) if 'Merchant' in t and 'Category' in t]
         self.assertGreaterEqual(len(with_table), 2)
-        self.assertIn('Totals by currency', pages[-1])
-        self.assertEqual(sum('Totals by currency' in t for t in pages), 1)
+        self.assertEqual([i for i, t in enumerate(pages) if 'Totals by currency' in t], with_table[-1:])
 
     def test_no_receipts_no_summary(self):
         pages, _ = self.pages_text()

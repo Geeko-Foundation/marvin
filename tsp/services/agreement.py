@@ -30,7 +30,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from tsp.models import DocumentKind
 from tsp.services import receipts
-from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 # Photos go into the PDF as they are, not rewritten as text, which took most of the time and a quarter more space.
 rl_config.useA85 = 0
@@ -38,6 +38,7 @@ rl_config.useA85 = 0
 FONT_DIR = Path(__file__).resolve().parent.parent / 'assets' / 'fonts'
 SIGNATURE_FONT = 'CedarvilleCursive'
 SIGNATURE_FONT_SIZE = 12
+LARGE_SIGNATURE_SIZE = 28  # under the agreement on page 1
 
 # Noto Sans is embedded for everything else, so names and descriptions in Latin, Greek and
 # Cyrillic scripts print. It has no Arabic, Indic or CJK letters; those would print as empty boxes.
@@ -86,6 +87,7 @@ def _styles():
                               spaceAfter=10),
         'h': ParagraphStyle('h', parent=base['Heading3'], fontName=BODY_BOLD, spaceBefore=10),
         'body': ParagraphStyle('b', parent=base['Normal'], fontName=BODY_FONT, fontSize=10, leading=14),
+        'amount': ParagraphStyle('a', parent=base['Normal'], fontName=BODY_FONT, fontSize=10, leading=14, alignment=2),
         'small': ParagraphStyle('sm', parent=base['Normal'], fontName=BODY_FONT, fontSize=8, leading=10,
                                 textColor=colors.grey),
         # The name in the signature font, 12 point, as the organisation asked.
@@ -108,42 +110,82 @@ def _money(amount, currency):
     return f'{amount:,.2f} {currency}'.strip()
 
 
-def _agreement_story(travel_request, st):
+def _numbers_story(travel_request, st):
+    """Who and what this is about, and for every cost what was approved, what was spent and what is paid."""
     event = travel_request.event
     requester = travel_request.user
     story = [
         _p(settings.BRAND_ORG_NAME, st['title']),
         _p(f'{settings.BRAND_TAGLINE}: Reimbursement Agreement', st['sub']),
     ]
-    details = [
-        ['Request ID', travel_request.reference],
-        ['Requester', requester.get_full_name() or requester.username],
-        ['Event', event.name],
-        ['Location', event.location],
-        ['Dates', f'{event.start_date:%d %B %Y} to {event.end_date:%d %B %Y}'],
+    approved_on = f'{travel_request.approved_at:%d %B %Y}' if travel_request.approved_at else '-'
+    details = [  # side by side, to leave page 1 room for the receipts
+        ['Request ID', travel_request.reference, 'Event', event.name],
+        ['Requester', requester.get_full_name() or requester.username, 'Location', event.location],
+        ['Approved', approved_on, 'Dates', f'{event.start_date:%d %B %Y} to {event.end_date:%d %B %Y}'],
     ]
-    if travel_request.approved_at:
-        details.append(['Approved', f'{travel_request.approved_at:%d %B %Y}'])
-    table = Table([[_p(k, st['body']), _p(v, st['body'])] for k, v in details], colWidths=[35 * mm, 125 * mm])
-    table.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('BOTTOMPADDING', (0, 0), (-1, -1), 2)]))
-    story += [table, _p('Actual expenses', st['h'])]
+    table = Table([[_p(cell, st['body']) for cell in row] for row in details],
+                  colWidths=[receipts.SHEET_W * f for f in (0.15, 0.32, 0.13, 0.40)], hAlign='LEFT')
+    table.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
+                               ('LEFTPADDING', (0, 0), (-1, -1), 0)]))
+    story += [table, _p('Expenses', st['h'])]
 
-    rows = [[_p('Category', st['body']), _p('Description', st['body']), _p('Actual cost', st['body'])]]
+    def line(first, second, *amounts, bold=False):
+        styles = [ParagraphStyle('bold', parent=st[s], fontName=BODY_BOLD) if bold else st[s] for s in ('body', 'amount')]
+        return [_p(first, styles[0]), _p(second, styles[0])] + [
+            Paragraph(escape(a).replace('\n', '<br/>'), styles[1]) for a in amounts]
+
+    def total(amounts):  # each currency on its own line
+        return '\n'.join(_money(amount, currency) for currency, amount in amounts) or '-'
+
+    rows = [line('Category', 'Description', 'Approved', 'Actual cost', 'To be paid')]
     for expense in travel_request.expenses.all():
         if expense.approved_amount is None:
             continue
-        cost = _money(expense.actual_amount, expense.actual_currency) if expense.actual_amount is not None else '-'
-        rows.append([_p(expense.get_category_display(), st['body']), _p(expense.description, st['body']),
-                     _p(cost, st['body'])])
-    totals = ', '.join(_money(amount, currency) for currency, amount in travel_request.totals_actual()) or '-'
-    rows.append([_p('Total', st['body']), '', _p(totals, st['body'])])
-    expenses = Table(rows, colWidths=[40 * mm, 80 * mm, 40 * mm], repeatRows=1)
+        currency = expense.approved_currency or expense.estimated_currency
+        spent = paid = '-'
+        if expense.actual_amount is not None:
+            spent = _money(expense.actual_amount, expense.actual_currency)
+            paid = 'finance to settle' if expense.has_currency_mismatch() else _money(expense.payable_amount(), currency)
+        rows.append(line(expense.get_category_display(), expense.description,
+                         _money(expense.approved_amount, currency), spent, paid))
+    known = travel_request.has_all_actual_amounts() and not travel_request.expenses_needing_a_decision()
+    rows.append(line('Total', '', total(travel_request.totals_approved()), total(travel_request.totals_actual()),
+                     total(travel_request.totals_payable()) if known else '-', bold=True))
+    last = len(rows) - 1
+    spans = [('SPAN', (0, last), (1, last))]
+    advance = travel_request.advance_payment()
+    if advance:
+        rows.append(line('Advance already paid', '', '', '', _money(advance.amount, advance.currency)))
+        rows += [line('Left to be paid' if amount >= 0 else 'To be paid back', '', '', '', _money(abs(amount), currency), bold=True)
+                 for currency, amount in (travel_request.amount_still_to_pay() if known else [])]
+        spans += [('SPAN', (0, n), (3, n)) for n in range(last + 1, len(rows))]
+    expenses = Table(rows, colWidths=[receipts.SHEET_W * f for f in (0.17, 0.29, 0.18, 0.18, 0.18)], repeatRows=1, hAlign='LEFT')
     expenses.setStyle(TableStyle([
         ('GRID', (0, 0), (-1, -1), 0.4, colors.grey), ('BACKGROUND', (0, 0), (-1, 0), colors.whitesmoke),
-        ('VALIGN', (0, 0), (-1, -1), 'TOP'), ('SPAN', (0, -1), (1, -1)),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'), *spans,
     ]))
-    story += [expenses, Spacer(1, 8 * mm), _p('Agreement', st['h']), _p(consent_text(), st['body'])]
-    return story
+    return story + [expenses, _p('Each cost is paid at the lower of the approved amount and the actual cost.', st['small'])]
+
+
+def _agreed(signing, st):
+    """
+    The agreement with the signature right under it, never split over two pages.
+
+    Before signing the same space is left empty, so the signed file has the same pages as the one they read.
+    """
+    name, below = '', 'Not signed yet'
+    if signing:
+        font = signature_font(signing.name)
+        width = max(1, pdfmetrics.stringWidth(signing.name, font, LARGE_SIGNATURE_SIZE))
+        size = min(LARGE_SIGNATURE_SIZE, LARGE_SIGNATURE_SIZE * 150 * mm / width)  # a long name gets smaller, not cut
+        name = Paragraph(escape(signing.name), ParagraphStyle('large', fontName=font, fontSize=size, leading=size * 1.2))
+        below = f'{signing.name}, signed on {signing.signed_at.astimezone(timezone.utc):%d %B %Y at %H:%M} UTC'
+    signature = Table([[name], [_p(below, st['small'])]], colWidths=[160 * mm], rowHeights=[16 * mm, 6 * mm], hAlign='LEFT')
+    signature.setStyle(TableStyle([
+        ('LINEABOVE', (0, 1), (-1, 1), 0.6, colors.black), ('VALIGN', (0, 0), (-1, 0), 'BOTTOM'), ('LEFTPADDING', (0, 0), (-1, -1), 0),
+    ]))
+    return KeepTogether([_p('Agreement', st['h']), _p(consent_text(), st['body']), signature])
 
 
 def _record_story(travel_request, signing, st):
@@ -198,35 +240,49 @@ def _draw_footer(canvas, doc, travel_request, signing):
     canvas.restoreState()
 
 
-def _receipts_story(travel_request, st):
-    """The receipts after the agreement: the sheets, the summary, then a notes page when something needs saying."""
-    items, report = receipts.load(travel_request)
-    count = receipts.layout(items, report)
-    placements = []
-    story = []
-    for sheet in receipts.sheets(items, count, placements):
-        story += [PageBreak(), sheet]
-    if report.rows:
-        story += [PageBreak(), receipts.Summary(items, report)]
-    if report:
-        story += [PageBreak(), _p('Receipts: notes', st['title'])]
-        story += [_p(line, st['body']) for line in report.lines()]
-    return story, placements, items, report
+def _document(out, travel_request):
+    return SimpleDocTemplate(out, pagesize=A4, invariant=1, title=f'Agreement {travel_request.reference}',
+                             author=settings.BRAND_ORG_NAME, leftMargin=20 * mm, rightMargin=20 * mm,
+                             topMargin=20 * mm, bottomMargin=25 * mm)
+
+
+def _page_count(story, travel_request):
+    doc = _document(io.BytesIO(), travel_request)
+    doc.build(story)
+    return doc.page
 
 
 def render_with_report(travel_request, signing: Signing | None = None):
     """
     The agreement as PDF bytes, and the receipts ``Report``: what was left out, guessed or shrunk,
     and ``report.csv``, the same receipts.csv that is attached to the PDF.
+
+    First the numbers, the receipts in one table and the agreement with its signature, then the receipts
+    themselves, notes when something needs saying, and the signature record.
     """
-    out = io.BytesIO()
-    doc = SimpleDocTemplate(out, pagesize=A4, invariant=1, title=f'Agreement {travel_request.reference}',
-                            author=settings.BRAND_ORG_NAME, leftMargin=20 * mm, rightMargin=20 * mm,
-                            topMargin=20 * mm, bottomMargin=25 * mm)
     st = _styles()
-    story = _agreement_story(travel_request, st)
-    extra, placements, items, report = _receipts_story(travel_request, st)
-    story += extra
+    items, report = receipts.load(travel_request)
+    count = receipts.layout(items, report)
+
+    def front(first_receipt_page, signature_first):
+        receipts.number_pages(items, first_receipt_page)
+        table = receipts.finalise(items, report)
+        summary, agreed = receipts.summary_story(table) if table else [], [_agreed(signing, st)]
+        return _numbers_story(travel_request, st) + (agreed + summary if signature_first else summary + agreed)
+
+    # The summary names the page of every receipt, so the pages before them are counted first. When it does not
+    # all fit on page 1, the signature goes above the summary, which keeps it on page 1.
+    signature_first = _page_count(front(2, False), travel_request) > 1
+    story = front(_page_count(front(2, signature_first), travel_request) + 1, signature_first)
+
+    placements = []
+    for sheet in receipts.sheets(items, count, placements):
+        story += [PageBreak(), sheet]
+    if report:
+        story += [PageBreak(), _p('Receipts: notes', st['title'])]
+        story += [_p(line, st['body']) for line in report.lines()]
+    out = io.BytesIO()
+    doc = _document(out, travel_request)
     if signing:
         story += _record_story(travel_request, signing, st)
         def footer(canvas, doc):
@@ -234,7 +290,6 @@ def render_with_report(travel_request, signing: Signing | None = None):
         doc.build(story, onFirstPage=footer, onLaterPages=footer)
     else:
         doc.build(story)
-    # The pages are known now, so receipts.csv can say where each receipt landed.
     report.csv = receipts.build_csv(receipts.finalise(items, report))
     return receipts.finish(out.getvalue(), placements, report.csv), report
 
