@@ -80,15 +80,21 @@ information, you must repay it promptly. We may restrict future support and, whe
 4.8 **Tax.** You are responsible for any tax or reporting obligations that apply to money you receive under applicable
 law (including HMRC or local tax rules).
 
-4.9 We may cancel or withdraw an approval before payment if the event is cancelled, the budget is withdrawn, or we
-believe these terms or the policy have been broken. Where we reasonably can, we will tell you why.
+4.9 **If an approval is withdrawn.** We have limited funds. We may cancel or withdraw an approval before payment if the
+event is cancelled, or if we reasonably believe you have broken these terms or the policy. We will not withdraw an
+approval only because the event's budget has changed. We will tell you as soon as we reasonably can and, where we can,
+explain why. **If we withdraw an approval, we do not have to reimburse you, even for costs you have already paid. You
+carry this risk, so consider refundable bookings and check that your insurance covers cancellation.** We may choose to
+contribute to costs you cannot recover, if funds allow. Once the event has started and you have travelled to it, we will
+withdraw an approval only if you have broken these terms or the policy.
 
 4.10 **Travel insurance.** You must take out your own travel insurance for every trip supported through the Service,
 before you travel. It should cover at least medical care and repatriation, cancellation and curtailment, and loss
 of or damage to baggage, and it must be valid for your destination and dates. Support from {{ org_name }} is not
 insurance and does not replace it. Insurance premiums are reimbursed only if the policy lists them as an allowed
-expense. We do not arrange, check or take responsibility for your cover, and we are not liable for costs that
-insurance would have covered.
+expense. We do not arrange, check or take responsibility for your cover. Subject to 12.1, we are not responsible for
+costs that insurance of this kind would normally cover, except to the extent that we caused them by breaking these terms
+or by our negligence.
 
 ## 5. Your content
 
@@ -179,19 +185,27 @@ Check them before you rely on them, for example before you book travel.
 - fraud or fraudulent misrepresentation;
 - any liability that cannot lawfully be limited or excluded.
 
-12.2 Subject to 12.1, **we are not liable for costs you incur before a request is approved and accepted**, or for
-any booking you make with a hotel, including one made while a hold is shown. Until then you travel and book at your own risk.
+12.2 Subject to 12.1, **we are not responsible for travel, hotel or other costs you commit to before your request is
+approved and you have accepted the approval**, even if a hotel hold is shown. A hold is not an approval. This does not
+apply where you reasonably relied on incorrect information we gave you about the status of your request.
 
-12.3 Subject to 12.1, we are not responsible for loss or damage that is not foreseeable, for loss of profit, revenue,
-business, goodwill or anticipated savings, or for indirect or consequential loss.
+12.3 Subject to 12.1, we are not responsible for loss that was not a foreseeable result of our breaking these terms or
+of our negligence. If you use the Service on behalf of an organisation, we are also not responsible to that organisation
+for loss of profit, revenue, business, goodwill or anticipated savings.
 
-12.4 Subject to 12.1, our total aggregate liability to you for all claims arising out of or connected with the Service
-(whether in contract, tort including negligence, breach of statutory duty or otherwise) is limited to the greater of
-**£`[X]`** or **the amount approved for the relevant request**, except that nothing limits your obligation to repay
-advances or overpayments under sections 4.5 and 4.7. 
+12.4 Subject to 12.1 and 12.5, our total liability to you for all claims arising in any 12-month period in connection
+with the Service (whether in contract, tort including negligence, breach of statutory duty or otherwise) is limited to
+the greater of:
+- **£500**; and
+- **the highest amount approved for any one request to which those claims relate**.
 
-12.5 We are not responsible for any failure or delay caused by events beyond our reasonable control, including
-cancelled events, travel disruption, exchange rate movements and failures of banks or payment providers.
+12.5 The limit in 12.4 does not apply to, and is not reduced by, any reimbursement or advance we owe you under section 4.
+Nothing in this section limits your obligation to repay advances or overpayments under sections 4.5 and 4.7.
+
+12.6 We are not responsible for any failure or delay caused by events beyond our reasonable control, including
+cancelled events, travel disruption and failures of banks or payment providers, as long as we tell you promptly and take
+reasonable steps to reduce the effect. This does not remove our obligation to pay what we owe you under section 4
+once we are able to.
 
 ## 13. Ending the relationship
 
