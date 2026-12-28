@@ -18,9 +18,11 @@ ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py clea
 # never tried. Safe to run again at any time.
 ExecStart=/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py lodging_housekeeping
 
-# Funding: the weekly check of the ledger against the provider (skipped unless one is due), and
-# giving waiting events a pool account as slots free up. The leading dash lets the unit succeed
-# if one of these fails, so it cannot stop the housekeeping above.
+# Funding. Once a week, donations that could not be moved into their event's account are tried
+# again, then the ledger is checked against the provider. The sweep goes first, because the check
+# marks the week as done. Every hour, waiting events get a pool account as slots free up. The
+# leading dash lets the unit succeed if one of these fails, so it cannot stop the housekeeping above.
+ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py funds_sweep --if-due
 ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py funds_reconcile --if-due
 ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py funds_pool process
 
