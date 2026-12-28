@@ -514,3 +514,10 @@ def wise_webhook(request):
     record = PaymentService().refresh_status(record)
     logger.info('Wise webhook: transfer %s is %s', transfer_id, record.status)
     return JsonResponse({'status': record.status})
+
+
+@require_http_methods(['GET'])
+def service_status(request):
+    """The footer's provider status. Public, as the footer is on the sign-in page too."""
+    statuses = [status for gateway in get_all_gateways() if (status := gateway.service_status())]
+    return render(request, 'payments/_service_status.html', {'statuses': statuses})

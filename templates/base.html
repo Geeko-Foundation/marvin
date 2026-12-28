@@ -16,14 +16,14 @@
   {# The navigation is hidden when printing, not the page, so printed pages keep their content. #}
   <div class="drawer lg:drawer-open">
     <input id="sidebar-drawer" type="checkbox" class="drawer-toggle" tabindex="-1" aria-hidden="true" autocomplete="off">
-    <div class="drawer-content flex flex-col">
+    <div class="drawer-content flex min-h-screen flex-col">
 
       {% include "includes/topnav.html" %}
 
       <main id="main" tabindex="-1" class="flex-1 p-4 lg:p-6">
         {% block content %}{% endblock %}
       </main>
-      {% include "includes/source_link.html" %}
+      {% include "includes/footer.html" %}
     </div>
 
     {%  include "includes/leftnav.html" %}
@@ -44,7 +44,7 @@
   </div>
   {% endif %}
   {% block auth_content %}{% endblock %}
-  {% include "includes/source_link.html" %}
+  {% include "includes/footer.html" %}
   {% endif %}
   <dialog id="confirm-dialog" class="modal" closedby="any" aria-labelledby="confirm-dialog-title">
     <div class="modal-box max-w-md">

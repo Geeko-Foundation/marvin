@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 
 from marvin.validators import spreadsheet_safe
 from payments.base import (
@@ -34,6 +35,10 @@ TRANSFER_STATUS_MAP = {
     'bounced_back': 'failed',
     'charged_back': 'failed',
 }
+
+
+STATUS_URL = 'https://status.wise.com/api/v2/status.json'
+STATUS_INDICATORS = {'none', 'minor', 'major', 'critical'}
 
 
 def settlement_details(transfer: dict, quote: dict | None = None) -> dict:
@@ -111,6 +116,22 @@ class WiseApiGateway(PaymentGateway):
     gateway_id = 'wise-api'
     label = 'Wise API Transfer'
     description = 'Create an international transfer via the Wise REST API.'
+
+    def service_status(self) -> dict[str, str]:
+        """Wise's status page, asked at most once in two minutes however many pages are open."""
+        result = cache.get('wise-service-status')
+        if result is None:
+            result = {'provider': 'Wise', 'indicator': 'unknown', 'description': 'Status unavailable'}
+            try:
+                response = requests.get(STATUS_URL, timeout=5)
+                response.raise_for_status()
+                status = response.json()['status']
+                if status['indicator'] in STATUS_INDICATORS:
+                    result.update(indicator=status['indicator'], description=str(status['description']))
+            except (requests.RequestException, ValueError, KeyError, TypeError):
+                pass  # The footer says it is unavailable.
+            cache.set('wise-service-status', result, 110)  # under the footer's 120s refresh
+        return result
 
     def __init__(self):
         """Initialize with a client built from Django Wise settings."""

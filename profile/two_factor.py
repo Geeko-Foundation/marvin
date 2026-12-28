@@ -7,7 +7,7 @@ from django.utils.http import urlencode
 from django_otp import devices_for_user
 
 # Pages someone part way through signing in can still reach.
-EXEMPT_URL_NAMES = {'two_factor_setup', 'two_factor_verify', 'logout'}
+EXEMPT_URL_NAMES = {'two_factor_setup', 'two_factor_verify', 'logout', 'service_status'}
 
 
 def has_authenticator(user):

@@ -1,3 +1,6 @@
+/* Keeps the sticky footer from covering whatever has just been focused or jumped to. */
+html { scroll-padding-bottom: 5rem; }
+
 @media print {
   .no-print { display: none !important; }
   .print-only { display: block !important; }

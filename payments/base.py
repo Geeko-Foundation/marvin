@@ -66,6 +66,15 @@ class PaymentGateway(ABC):
         """Return ISO currency codes supported by this gateway."""
         return []
 
+    def service_status(self) -> dict[str, str] | None:
+        """
+        The provider's own health, for the footer. Override when it publishes one.
+
+        Returns ``provider``, ``indicator`` (none, minor, major, critical or unknown)
+        and ``description``.
+        """
+        return None
+
     @property
     def supports_batch_export(self) -> bool:
         """True when ``export_batch`` is implemented for file-based payouts."""
