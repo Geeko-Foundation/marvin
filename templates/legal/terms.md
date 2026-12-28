@@ -1,6 +1,6 @@
 # {{ app_name }} – Terms and Conditions
 
-Version {{ terms_version }} · Effective 1st of December 2026
+Version {{ terms_version }} · Effective 28th of December 2026
 
 These terms are between you and **{{ org_name }}** a company limited by guarantee registered in England and Wales under company number 14662457, with registered office at 102 Fulham Palace Road, London, W6 9PL. ("**{{ org_name }}**", "**we**", "**us**").
 They apply to {{ app_name }}, the {{ app_tagline }} web application, including requesting travel support, reporting

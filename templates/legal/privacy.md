@@ -1,6 +1,6 @@
 # {{ app_name }} – Privacy Policy
 
-Version {{ terms_version }} · Effective 1st December 2026
+Version {{ terms_version }} · Effective 28th December 2026
 
 This policy explains what personal data **{{ org_name }}** ("**{{ org_name }}**", "**we**", "**us**") collects when you
 use {{ app_name }}, the {{ app_tagline }} (the "**Service**"), why, who we share it with, how long we keep it, and
