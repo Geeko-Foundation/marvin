@@ -15,12 +15,15 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+import markdown
 from django.conf import settings
+from django.template.loader import render_to_string
 from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -28,9 +31,12 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+from marvin.branding import branding
 from tsp.models import DocumentKind
 from tsp.services import receipts
-from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import (
+    BalancedColumns, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+)
 
 # Photos go into the PDF as they are, not rewritten as text, which took most of the time and a quarter more space.
 rl_config.useA85 = 0
@@ -69,9 +75,8 @@ class Signing:
 def consent_text() -> str:
     """The exact words the requester agrees to. They are printed in the PDF, so the hash covers them."""
     return (
-        'I confirm that the above expenses are accurate and that I will provide receipts and invoices '
-        f'as required by the {settings.BRAND_TAGLINE}. I agree to the program terms and conditions '
-        f'(version {settings.TERMS_VERSION}).'
+        'I confirm that I have provided all relevant receipts and invoices, as attached to this document. I agree to the '
+        'terms and conditions of the travel support plan, as appended to the end of this document.'
     )
 
 
@@ -90,6 +95,9 @@ def _styles():
         'amount': ParagraphStyle('a', parent=base['Normal'], fontName=BODY_FONT, fontSize=10, leading=14, alignment=2),
         'small': ParagraphStyle('sm', parent=base['Normal'], fontName=BODY_FONT, fontSize=8, leading=10,
                                 textColor=colors.grey),
+        'fine': ParagraphStyle('f', fontName=BODY_FONT, bulletFontName=BODY_FONT, fontSize=7, bulletFontSize=7, leading=8.75,
+                               spaceAfter=3),
+        'fine-h': ParagraphStyle('fh', fontName=BODY_BOLD, fontSize=8, leading=10, spaceBefore=4, spaceAfter=2),
         # The name in the signature font, 12 point, as the organisation asked.
         'signature': ParagraphStyle('sig', parent=base['Normal'], fontName=SIGNATURE_FONT,
                                     fontSize=SIGNATURE_FONT_SIZE, leading=SIGNATURE_FONT_SIZE + 6),
@@ -240,6 +248,15 @@ def _draw_footer(canvas, doc, travel_request, signing):
     canvas.restoreState()
 
 
+def _terms_story(st):
+    """The terms they agree to, in full, as small print in two columns: a link could change after they signed."""
+    html = markdown.markdown(render_to_string('legal/terms.md', branding(None))).replace('<code>', '').replace('</code>', '')
+    (_, title), *blocks = re.findall(r'<(h\d|p|li)>(.*?)</\1>', html, re.S)
+    fine = [Paragraph(text, st['fine-h' if tag.startswith('h') else 'fine'], bulletText='•' if tag == 'li' else None)
+            for tag, text in blocks]
+    return [PageBreak(), Paragraph(title, st['h']), BalancedColumns(fine, innerPadding=6 * mm, leftPadding=0, rightPadding=0)]
+
+
 def _document(out, travel_request):
     return SimpleDocTemplate(out, pagesize=A4, invariant=1, title=f'Agreement {travel_request.reference}',
                              author=settings.BRAND_ORG_NAME, leftMargin=20 * mm, rightMargin=20 * mm,
@@ -258,7 +275,7 @@ def render_with_report(travel_request, signing: Signing | None = None):
     and ``report.csv``, the same receipts.csv that is attached to the PDF.
 
     First the numbers, the receipts in one table and the agreement with its signature, then the receipts
-    themselves, notes when something needs saying, and the signature record.
+    themselves, notes when something needs saying, the terms, and the signature record.
     """
     st = _styles()
     items, report = receipts.load(travel_request)
@@ -281,6 +298,7 @@ def render_with_report(travel_request, signing: Signing | None = None):
     if report:
         story += [PageBreak(), _p('Receipts: notes', st['title'])]
         story += [_p(line, st['body']) for line in report.lines()]
+    story += _terms_story(st)
     out = io.BytesIO()
     doc = _document(out, travel_request)
     if signing:

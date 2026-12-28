@@ -1,10 +1,14 @@
+import html
 import io
+import re
 from datetime import date
 from decimal import Decimal
 
+import markdown
 from django.contrib.auth.models import User
 from django.core.checks import run_checks
 from django.db import connection
+from django.template.loader import render_to_string
 from django.test import SimpleTestCase, TestCase, override_settings, skipUnlessDBFeature
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -13,6 +17,7 @@ from django_otp.oath import totp
 from django_otp.plugins.otp_totp.models import TOTPDevice
 from pypdf import PdfReader
 
+from marvin.branding import branding
 from payments.models import PaymentRecord
 from profile.audit_log import AuditLogEntry
 from tsp.models import AgreementSignature, Document, DocumentKind, Event, Expense, RequestState, TravelRequest
@@ -161,6 +166,14 @@ class AgreementTests(TestCase):
         self.assertIn('300.00 EUR 8,000.00 CZK finance to settle', text)
         self.assertIn('Total 900.00 EUR 8,000.00 CZK 412.50 EUR - Advance already paid 800.00 EUR', text)
         self.assertNotIn('back', text)
+
+    def test_every_word_of_the_terms_is_in_the_document(self):
+        """The statement says they are appended, so nothing may get lost, such as a table added to them later."""
+        def squeeze(text):
+            return re.sub(r'[\s•]', '', text)
+        terms = re.sub(r'<[^>]+>', '', markdown.markdown(render_to_string('legal/terms.md', branding(None))))
+        pages = PdfReader(io.BytesIO(agreement.render(self.tr))).pages
+        self.assertIn(squeeze(html.unescape(terms)), squeeze(''.join(p.extract_text() for p in pages)))
 
     def test_a_wrong_code_signs_nothing(self):
         response = self.sign(token='000000')

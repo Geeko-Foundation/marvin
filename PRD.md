@@ -493,7 +493,7 @@ The request list (`/requests/`) keeps its Open and Closed tabs and status filter
 ### 7.12 Reimbursement Agreement
 
 - The requester signs in Marvin (`/requests/<id>/agreement/`), as the last step before submitting for payment: they read the agreement as a PDF, tick the box and type a code from their authenticator app
-- Page 1 shows what was approved, spent and will be paid for every cost, and any advance already paid, then all receipts in one table with the page each is on, then the agreement with the signature under it. When that does not fit on one page, the signature goes above the receipt table, so it is still on page 1. The receipts follow, then notes about them
+- Page 1 shows what was approved, spent and will be paid for every cost, and any advance already paid, then all receipts in one table with the page each is on, then the agreement with the signature under it. When that does not fit on one page, the signature goes above the receipt table, so it is still on page 1. The receipts follow, then notes about them and the full terms and conditions in small print
 - Marvin adds a signature record page at the end, seals the PDF with the organisation's certificate and files it with the documents. A signed form cannot be uploaded by hand
 - Signing waits until every receipt has a total and a currency. Files that cannot be read, receipts shrunk a lot and sums that do not match are listed on the request page before signing
 - Changing the actual costs, or adding, changing or removing a receipt or invoice, removes the signed agreement, so it has to be signed again

@@ -140,6 +140,7 @@ to chat.
 ## 8. Acceptable use
 
 8.1 You must not:
+
 - break the law or use the Service for anything other than genuine travel support;
 - submit false, duplicated or inflated requests or receipts, or claim the same cost from another source without telling us;
 - attack, probe, overload or bypass the limits or security of the Service;
@@ -181,6 +182,7 @@ Check them before you rely on them, for example before you book travel.
 ## 12. Our liability
 
 12.1 **Nothing in these terms limits or excludes our liability for:**
+
 - death or personal injury caused by our negligence;
 - fraud or fraudulent misrepresentation;
 - any liability that cannot lawfully be limited or excluded.

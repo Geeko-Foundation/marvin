@@ -167,8 +167,8 @@ class ReceiptLayoutTests(ReceiptCase):
         self.upload('b.png', png(300, 300, dpi=300), values=values)
         first = agreement.render(self.tr)
         self.assertEqual(first, agreement.render(self.tr))
-        # the agreement page, two sheets (the two PDF pages are too wide to share a row), then the summary
-        self.assertEqual(len(PdfReader(io.BytesIO(first)).pages), 3)
+        # the agreement page, two sheets (the two PDF pages are too wide to share a row), then the terms
+        self.assertIn('Terms and Conditions', PdfReader(io.BytesIO(first)).pages[3].extract_text())
 
     def test_a_pdf_page_is_drawn_on_the_sheet_and_a_note_page_lists_problems(self):
         self.upload('a.pdf', pdf((300, 400)))
@@ -186,10 +186,12 @@ class ReceiptLayoutTests(ReceiptCase):
                                     agreement_sha256='0' * 64)
         return [p.extract_text() for p in PdfReader(io.BytesIO(agreement.render(self.tr, signing))).pages]
 
-    def test_the_notes_come_after_the_receipts_and_before_the_signature_page(self):
+    def test_the_notes_and_the_terms_come_after_the_receipts_and_before_the_signature_page(self):
         self.upload('a.png', png(300, 300, dpi=300))
-        for page, title in zip(self.signed_pages(), ('Receipt summary', 'a.png', 'Receipts: notes', 'Signature record'), strict=True):
+        pages = self.signed_pages()
+        for page, title in zip(pages, ('Receipt summary', 'a.png', 'Receipts: notes', 'Terms and Conditions')):
             self.assertIn(title, page)
+        self.assertIn('Signature record', pages[-1])
 
     def test_the_signature_is_on_page_1_under_the_agreement_however_many_receipts_there_are(self):
         for receipts_more in (1, 40):
