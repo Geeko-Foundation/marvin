@@ -10,7 +10,7 @@ from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 from reportlab.pdfgen import canvas as rl_canvas
 
 from tsp.models import Document, DocumentKind, Event, Expense, RequestState, TravelRequest
@@ -103,6 +103,15 @@ class ReceiptLayoutTests(ReceiptCase):
         self.assertIn('Hotel: 180.00 EUR', items[0].caption)
         self.assertIn('page 2 of 3', items[1].caption)
         self.assertNotIn('180.00', items[1].caption)
+
+    def test_a_page_scanned_sideways_is_turned_upright(self):
+        scan = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf((300, 400)))))
+        scan.pages[0].rotate(90)
+        out = io.BytesIO()
+        scan.write(out)
+        self.upload('sideways.pdf', out.getvalue())
+        (item,), _ = self.laid_out()
+        self.assertEqual((item.width, item.height), (400, 300))
 
     def test_the_amount_beneath_a_receipt_is_its_own_total_as_in_the_csv(self):
         self.upload('a.png', png(300, 300, dpi=300), expense=self.expense, values='Total: 100.50\nCurrency: EUR')
