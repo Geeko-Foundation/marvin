@@ -19,7 +19,7 @@ dependencies = [
     "pillow>=13.0.0",
     "channels-redis>=4.3.0",
     "markdown>=3.6,<4",
-    "reportlab>=4.2,<5",
+    "reportlab>=4.2,<6",
     "pyhanko>=0.25",
     "pypdf>=7.2,<8",
 ]
