@@ -167,13 +167,16 @@ class AgreementTests(TestCase):
         self.assertIn('Total 900.00 EUR 8,000.00 CZK 412.50 EUR - Advance already paid 800.00 EUR', text)
         self.assertNotIn('back', text)
 
-    def test_every_word_of_the_terms_is_in_the_document(self):
-        """The statement says they are appended, so nothing may get lost, such as a table added to them later."""
+    def test_every_word_of_the_terms_and_the_privacy_policy_is_in_the_document(self):
+        """The statement says they are appended, so nothing may get lost, such as a new kind of list."""
         def squeeze(text):
             return re.sub(r'[\s•]', '', text)
-        terms = re.sub(r'<[^>]+>', '', markdown.markdown(render_to_string('legal/terms.md', branding(None))))
-        pages = PdfReader(io.BytesIO(agreement.render(self.tr))).pages
-        self.assertIn(squeeze(html.unescape(terms)), squeeze(''.join(p.extract_text() for p in pages)))
+        document = squeeze(''.join(p.extract_text() for p in PdfReader(io.BytesIO(agreement.render(self.tr))).pages))
+        for name in ('terms', 'privacy'):
+            source = markdown.markdown(render_to_string(f'legal/{name}.md', branding(None)), extensions=['tables'])
+            for part in re.split(r'</?(?:h\d|p|li|td|th)>', source):
+                with self.subTest(name, part=part):
+                    self.assertIn(squeeze(html.unescape(re.sub(r'<[^>]+>', '', part))), document)
 
     def test_a_wrong_code_signs_nothing(self):
         response = self.sign(token='000000')

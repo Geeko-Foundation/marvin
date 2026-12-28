@@ -76,7 +76,7 @@ def consent_text() -> str:
     """The exact words the requester agrees to. They are printed in the PDF, so the hash covers them."""
     return (
         'I confirm that I have provided all relevant receipts and invoices, as attached to this document. I agree to the '
-        'terms and conditions of the travel support plan, as appended to the end of this document.'
+        'terms and conditions and the privacy policy of the travel support plan, as appended to the end of this document.'
     )
 
 
@@ -248,13 +248,26 @@ def _draw_footer(canvas, doc, travel_request, signing):
     canvas.restoreState()
 
 
-def _terms_story(st):
-    """The terms they agree to, in full, as small print in two columns: a link could change after they signed."""
-    html = markdown.markdown(render_to_string('legal/terms.md', branding(None))).replace('<code>', '').replace('</code>', '')
-    (_, title), *blocks = re.findall(r'<(h\d|p|li)>(.*?)</\1>', html, re.S)
-    fine = [Paragraph(text, st['fine-h' if tag.startswith('h') else 'fine'], bulletText='•' if tag == 'li' else None)
-            for tag, text in blocks]
-    return [PageBreak(), Paragraph(title, st['h']), BalancedColumns(fine, innerPadding=6 * mm, leftPadding=0, rightPadding=0)]
+def _small_print(tag, text, st):
+    """One block of a legal text, from its HTML."""
+    if tag == 'table':
+        rows = [[Paragraph(cell, st['fine-h' if kind == 'h' else 'fine'])
+                 for kind, cell in re.findall(r'<t([hd])>(.*?)</t\1>', row, re.S)] for row in re.findall(r'<tr>(.*?)</tr>', text, re.S)]
+        table = Table(rows, colWidths=[f'{100 / len(rows[0])}%'] * len(rows[0]), repeatRows=1)
+        table.setStyle(TableStyle([('GRID', (0, 0), (-1, -1), 0.3, colors.lightgrey), ('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+        return table
+    return Paragraph(text, st['fine-h' if tag.startswith('h') else 'fine'], bulletText='•' if tag == 'li' else None)
+
+
+def _legal_story(st):
+    """What they agree to, in full, as small print in two columns: a link could change after they signed."""
+    story = []
+    for name in ('terms', 'privacy'):
+        html = markdown.markdown(render_to_string(f'legal/{name}.md', branding(None)), extensions=['tables'])
+        (_, title), *blocks = re.findall(r'<(h\d|p|li|table)>(.*?)</\1>', re.sub('</?code>', '', html), re.S)
+        story += [PageBreak(), Paragraph(title, st['h']), BalancedColumns(
+            [_small_print(tag, text, st) for tag, text in blocks], innerPadding=6 * mm, leftPadding=0, rightPadding=0)]
+    return story
 
 
 def _document(out, travel_request):
@@ -275,7 +288,7 @@ def render_with_report(travel_request, signing: Signing | None = None):
     and ``report.csv``, the same receipts.csv that is attached to the PDF.
 
     First the numbers, the receipts in one table and the agreement with its signature, then the receipts
-    themselves, notes when something needs saying, the terms, and the signature record.
+    themselves, notes when something needs saying, the terms and privacy policy, and the signature record.
     """
     st = _styles()
     items, report = receipts.load(travel_request)
@@ -298,7 +311,7 @@ def render_with_report(travel_request, signing: Signing | None = None):
     if report:
         story += [PageBreak(), _p('Receipts: notes', st['title'])]
         story += [_p(line, st['body']) for line in report.lines()]
-    story += _terms_story(st)
+    story += _legal_story(st)
     out = io.BytesIO()
     doc = _document(out, travel_request)
     if signing:

@@ -198,6 +198,7 @@ for loss of profit, revenue, business, goodwill or anticipated savings.
 12.4 Subject to 12.1 and 12.5, our total liability to you for all claims arising in any 12-month period in connection
 with the Service (whether in contract, tort including negligence, breach of statutory duty or otherwise) is limited to
 the greater of:
+
 - **£500**; and
 - **the highest amount approved for any one request to which those claims relate**.
 
