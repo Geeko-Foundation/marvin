@@ -14,13 +14,13 @@ from channels.layers import get_channel_layer
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.mail import EmailMultiAlternatives
-from django.db import models, transaction
+from django.db import transaction
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 
 from profile.audit_log import record as audit
-from tsp.models import RequestState, TravelRequest
+from tsp.models import Event, RequestState, TravelRequest
 
 from .models import LodgingInquiry, LodgingStatus, LodgingThumbnail, Message, Room
 from .people import MARVIN
@@ -274,16 +274,16 @@ def schedule_thumbnail(inquiry):
 
 
 def delete_finished_messages(today):
-    """Delete chat messages once the event is over and none of its requests still awaits payment.
+    """Delete chat messages once claims for the event have closed and none of its requests still awaits payment.
 
-    The privacy policy and terms (section 7.3) promise this. Rooms, members and votes stay: T4 in
-    todo/legal-documents.md decides how long those are kept.
+    The privacy policy and terms (section 7.3) promise this. Until claims close people can still send one in, so
+    more payments may follow. Rooms, members and votes stay: T4 in todo/legal-documents.md decides how long those
+    are kept.
     """
-    unpaid = TravelRequest.objects.filter(
-        event=models.OuterRef('room__event'), state=RequestState.SUBMITTED_FOR_PAYMENT,
-    )
-    messages = Message.objects.filter(room__event__end_date__lt=today).exclude(models.Exists(unpaid))
-    return messages.delete()[0]
+    unpaid = TravelRequest.objects.filter(state=RequestState.SUBMITTED_FOR_PAYMENT).values('event')
+    past = Event.objects.filter(end_date__lt=today).exclude(pk__in=unpaid)
+    finished = [event.pk for event in past if event.reimbursement_deadline() < today]
+    return Message.objects.filter(room__event__in=finished).delete()[0]
 
 
 # --- the clock ------------------------------------------------------------------

@@ -107,7 +107,8 @@ another lawful mechanism.
   delete these on request while that duty applies.
 - **Documents (receipts) and what you enter about them:** 7 years, normally as long as the related payment records.
 - **Web server and application logs:** 30 days.
-- **Chat messages:** deleted after the event ends and all payments for it are completed: 30 days
+- **Chat messages:** until claims for the event have closed, normally 30 days after it ends, and all payments for it are
+  completed.
 - **Room records** (members, opt-outs, poll picks): 30 days.
 - **Hotel inquiries:** 30 days.
 - **Push subscriptions:** until you turn notifications off or your browser removes them.

@@ -16,8 +16,8 @@ once all payments for it are completed. The code does not do that yet: `chat.Mes
 ## Tasks
 
 - [x] ~~**T1: Delete chat messages after the event once payments are complete.**~~ Done: `delete_finished_messages` in
-  `chat/services.py`, called by `run_housekeeping`. A request still in `submitted_for_payment` holds its event's messages;
-  rooms, members and votes stay (T4). Tests: `MessageRetentionTests`.
+  `chat/services.py`, called by `run_housekeeping`. It waits until claims for the event have closed, and a request still in
+  `submitted_for_payment` holds its event's messages; rooms, members and votes stay (T4). Tests: `MessageRetentionTests`.
   - *Suggestion:* add a step to `run_housekeeping` in `chat/services.py` (the hourly command). For each room whose
     `event.end_date` has passed and whose event has no request in `submitted_for_payment` with an unsettled payment
     (use `SETTLED_PAYMENT_STATUSES` in `tsp/models.py`), delete its `Message` rows. Keep the `Room` row, or delete
