@@ -12,6 +12,9 @@ only trusts a payment that arrives inside that period with that event's referenc
   payment cannot be mistaken for the next event's. Quarantine counts as taken.
 - A new account is opened at the provider **only when none is free**, up to ``FUNDS_POOL_SLOTS``
   per currency, and only for ``FUNDS_INBOUND_CURRENCIES``.
+- An account that already has payment details can be added by finance (``add``), such as the one of a
+  finished event. It gets a neutral name and quarantines first. None is ever deleted at the provider:
+  details that are gone cannot be brought back.
 - When all slots are taken the request is queued and finance and the committee are alerted; the
   queue is served oldest first as slots free up (``process_waiting``).
 
@@ -22,10 +25,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta
+from itertools import count
 
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from funds import alerts, lifecycle, registry
@@ -106,11 +110,84 @@ def _existing_pool_jar(provider, label: str, currency: str):
     )
 
 
+def _next_label(provider_id: str, currency: str, also_taken=()) -> str:
+    """The next free name, like ``Pool EUR 03``."""
+    slots = FundAccount.objects.filter(kind=AccountKind.POOL, provider=provider_id, currency=currency)
+    taken = {*slots.values_list('label', flat=True), *also_taken}
+    return next(label for n in count(1) if (label := f'Pool {currency} {n:02d}') not in taken)
+
+
+def reusable(provider_id: str = '') -> list[dict]:
+    """
+    Accounts that already have payment details and could join the pool, for finance to choose from.
+
+    In a pool currency and not in use here: either unknown to Marvin, or an event's account that has been
+    closed, which means its payments are finished and it was swept empty.
+    """
+    provider = _pool_provider(provider_id)
+    try:
+        details, listed = provider.issued_details(), provider.list_accounts()
+    except ProviderError as exc:
+        raise PoolError(f'{provider.label} could not list its accounts and their details: {exc}') from exc
+    known = {a.external_id: a for a in FundAccount.objects.filter(provider=provider.provider_id)}
+    found = []
+    for account in listed:
+        row = known.get(account.external_id)
+        in_use = row is not None and (row.is_active or row.kind != AccountKind.EVENT)
+        if account.external_id in details and account.currency in currencies() and account.usable \
+                and not account.standard and not in_use:
+            others = [a.label for a in listed if a is not account]
+            found.append({'account': account, 'details': details[account.external_id], 'closed': row,
+                          'new_name': _next_label(provider.provider_id, account.currency, others)})
+    return found
+
+
+def add(external_id: str, provider_id: str = '') -> tuple[FundAccount, bool]:
+    """
+    Put one of the ``reusable`` accounts into the pool. Returns it, and whether the provider took its new name.
+
+    The provider is asked again, so only an account that is really free can be added.
+    """
+    provider = _pool_provider(provider_id)
+    chosen = next((c for c in reusable(provider_id) if c['account'].external_id == external_id), None)
+    if chosen is None:
+        raise PoolError('That account is in use, or it has no payment details.')
+    account, closed = chosen['account'], chosen['closed']
+    if account.balance:
+        raise PoolError(f'{account.label} still holds {account.balance} {account.currency}. Move that out first.')
+    slots = FundAccount.objects.filter(kind=AccountKind.POOL, provider=provider.provider_id, currency=account.currency)
+    if slots.count() >= slot_limit():
+        raise PoolError(f'The pool already has {slot_limit()} {account.currency} accounts, which is the limit.')
+    now = timezone.now()
+    try:
+        with transaction.atomic():
+            if closed:
+                # The event keeps its own row and ledger; only the account behind it moves to the pool.
+                closed.external_id = ''
+                closed.save(update_fields=['external_id'])
+            slot = FundAccount.objects.create(
+                label=chosen['new_name'], kind=AccountKind.POOL, currency=account.currency,
+                provider=provider.provider_id, external_id=external_id, receiving_details=chosen['details'],
+                synced_through=now,
+            )
+            if closed and closed.owner_id:
+                InboundAssignment.objects.create(
+                    account=slot, owner_type=closed.owner_type, owner_id=closed.owner_id,
+                    owner_label=str(closed.owner or closed.label), valid_from=closed.created_at, valid_until=now,
+                    quarantine_until=now + quarantine(),
+                )
+    except IntegrityError as exc:
+        raise PoolError('That account was added a moment ago.') from exc
+    try:
+        provider.rename_account(external_id, slot.label)
+    except ProviderError:
+        return slot, False
+    return slot, True
+
+
 def _open_slot(currency: str, provider_id: str) -> FundAccount:
     provider = _pool_provider(provider_id)
-    existing = FundAccount.objects.filter(kind=AccountKind.POOL, provider=provider.provider_id, currency=currency).count()
-    number = existing + 1
-    label = f'Pool {currency} {number:02d}'
+    label = _next_label(provider.provider_id, currency)
     present = _existing_pool_jar(provider, label, currency)
     if present is not None:
         return present

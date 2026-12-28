@@ -91,6 +91,31 @@ class WiseJarTests(SimpleTestCase):
         with self.assertRaisesMessage(ProviderError, 'enabled by Wise support'):
             WiseFundsProvider(client).order_receiving_details('3', 'EUR')
 
+    def test_reads_which_balance_the_issued_details_pay_into(self):
+        def details(*rows):
+            return [{'type': t, 'title': title, 'body': body, 'hidden': hidden} for t, title, body, hidden in rows]
+        client = FakeClient({('GET', '/account-details'): [
+            {'status': 'ACTIVE', 'balanceId': 11, 'deprecated': False, 'receiveOptions': [
+                {'type': 'LOCAL', 'details': details(('BANK_CODE', 'Sort code', '12-34-56', False),
+                                                     ('ADDRESS', 'Bank address', '1 High Street\nLondon', False))},
+                {'type': 'INTERNATIONAL', 'details': details(('BANK_CODE', 'Code', 'again', False), ('SWIFT_CODE', 'BIC', 'TRWIGB2L', False),
+                                                             ('NOTE', 'Note', 'secret', True))}]},
+            {'status': 'ACTIVE', 'balanceId': 12, 'deprecated': True, 'receiveOptions': [{'details': details(('IBAN', 'IBAN', 'old', False))}]},
+            {'status': 'AVAILABLE', 'balanceId': -1, 'receiveOptions': [{'details': details(('IBAN', 'IBAN', 'example', False))}]},
+        ]})
+        wise = WiseFundsProvider(client)
+        self.assertEqual(wise.issued_details(), {'11': 'Sort code: 12-34-56; Bank address: 1 High Street London; BIC: TRWIGB2L'})
+        # Details that exist are used, not ordered again.
+        self.assertIn('Sort code', wise.receiving_details_for('11', 'GBP'))
+        self.assertEqual({c[0] for c in client.calls}, {'GET'})
+
+    def test_renaming_uses_the_path_wise_accepts_and_checks_the_result(self):
+        client = FakeClient({('PATCH', '/balances/5'): {'message': ''}, ('GET', '/balances/5'): balance(5, name='Pool EUR 02')})
+        WiseFundsProvider(client).rename_account('5', 'Pool EUR 02')
+        self.assertEqual(client.calls[0][:3], ('PATCH', '/v4/profiles/77/balances/5', {'name': 'Pool EUR 02'}))
+        with self.assertRaisesMessage(ProviderError, 'kept the old name'):
+            WiseFundsProvider(client).rename_account('5', 'Pool EUR 03')
+
     def test_reads_a_balance_and_flags_an_invested_jar_as_unusable(self):
         client = FakeClient({('GET', '/balances/5'): balance(5, value='42.10', state='INVESTED')})
         account = WiseFundsProvider(client).get_account('5')

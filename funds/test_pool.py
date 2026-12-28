@@ -16,7 +16,7 @@ from funds import pool, registry
 from funds.base import FundsProvider, ProviderAccount, ProviderError
 from funds.models import AccountKind, EntryStatus, FundAccount, InboundAssignment, PoolWaiting
 from funds.tests import entry, make_user
-from profile.groups import GROUP_FINANCE
+from profile.groups import GROUP_FINANCE, GROUP_TSP
 
 
 class Bank(FundsProvider):
@@ -304,3 +304,103 @@ class ExistingPoolJarTests(TestCase):
     def test_no_match_opens_a_new_jar_as_before(self):
         self.bank.listed.clear()
         self.assertEqual(self.open().external_id, 'p1')
+
+
+class DetailsBank(ListingBank):
+    """A bank that says which accounts already have payment details, and can rename them."""
+
+    def __init__(self):
+        super().__init__()
+        self.issued, self.names, self.refuses = {}, {}, False
+
+    def issued_details(self):
+        return self.issued
+
+    def rename_account(self, external_id, label):
+        if self.refuses:
+            raise ProviderError('no')
+        self.names[external_id] = label
+
+
+@override_settings(FUNDS_INBOUND_ENABLED=True, FUNDS_POOL_SLOTS=2, FUNDS_WINDOW_DAYS=45, FUNDS_CLOSE_CHECKS=[])
+class AddAccountTests(TestCase):
+    """An account that has payment details is never thrown away: after its event it serves another one."""
+
+    def setUp(self):
+        registry.reset()
+        self.bank = DetailsBank()
+        registry.register_provider(self.bank)
+        registry._loaded = True
+        self.addCleanup(registry.reset)
+        self.ended, self.running = self.event('ended', is_active=False), self.event('running')
+        for id_, currency, extra in (('main', 'EUR', {'standard': True}), ('j-ended', 'EUR', {}), ('j-running', 'EUR', {}),
+                                     ('spare', 'GBP', {}), ('francs', 'CHF', {}), ('invested', 'EUR', {'usable': False})):
+            self.bank.listed.append(ProviderAccount(id_, f'Name of {id_}', currency, Decimal('0'), **extra))
+            self.bank.issued[id_] = f'IBAN: {id_}'
+        self.bank.listed.append(ProviderAccount('plain', 'Pool EUR 01', 'EUR', Decimal('0')))   # has no details
+        self.url = reverse('funds:pool_add')
+
+    def event(self, name, is_active=True):
+        owner = User.objects.create_user(name, f'{name}@example.org', 'pw')
+        return FundAccount.objects.create(
+            label=name, kind=AccountKind.EVENT, currency='EUR', provider='fake', external_id=f'j-{name}',
+            owner_type=ContentType.objects.get_for_model(User), owner_id=owner.pk, is_active=is_active)
+
+    def test_only_free_accounts_with_details_are_offered(self):
+        self.assertEqual([c['account'].external_id for c in pool.reusable()], ['j-ended', 'spare'])
+
+    def test_a_finished_events_account_rests_and_then_serves_the_next_event(self):
+        entry(self.ended, '20.00')
+        slot, renamed = pool.add('j-ended')
+        # The name skips one the bank already uses for another account.
+        self.assertEqual((slot.label, slot.kind, slot.receiving_details), ('Pool EUR 02', AccountKind.POOL, 'IBAN: j-ended'))
+        self.assertTrue(renamed)
+        self.assertEqual(self.bank.names, {'j-ended': 'Pool EUR 02'})
+        # The event keeps its own row and ledger, and the new pool account starts empty.
+        self.ended.refresh_from_db()
+        self.assertEqual((self.ended.external_id, self.ended.balance, slot.balance), ('', Decimal('20.00'), Decimal('0')))
+        now = timezone.now()
+        self.assertEqual(pool.slot_state(slot, now)[0], 'quarantine')
+        self.assertFalse(pool._available(slot, now, now + timedelta(days=30)))
+        later = pool.assign(self.running.owner, 'EUR', valid_from=now + timedelta(days=46), valid_until=now + timedelta(days=60))
+        self.assertEqual(later.account, slot)
+        self.assertNotIn('j-ended', [c['account'].external_id for c in pool.reusable()])
+
+    def test_an_account_no_event_used_is_free_at_once(self):
+        slot, _ = pool.add('spare')
+        self.assertEqual(pool.slot_state(slot, timezone.now())[0], 'free')
+
+    def test_what_is_not_offered_cannot_be_added(self):
+        for id_ in ('main', 'j-running', 'plain', 'francs', 'invested', 'nonsense', ''):
+            with self.subTest(id_), self.assertRaisesMessage(pool.PoolError, 'in use, or it has no payment details'):
+                pool.add(id_)
+        self.bank.listed[1] = ProviderAccount('j-ended', 'x', 'EUR', Decimal('12.50'))
+        with self.assertRaisesMessage(pool.PoolError, 'still holds 12.50 EUR'):
+            pool.add('j-ended')
+        for n in range(2):
+            FundAccount.objects.create(label=f'Pool GBP 0{n + 1}', kind=AccountKind.POOL, currency='GBP', provider='fake')
+        with self.assertRaisesMessage(pool.PoolError, 'already has 2 GBP accounts'):
+            pool.add('spare')
+        self.assertFalse(self.bank.names)
+
+    def test_finance_adds_one_on_the_page_and_is_told_when_the_bank_keeps_the_old_name(self):
+        self.client.force_login(make_user('fin', GROUP_FINANCE))
+        page = self.client.get(self.url)
+        self.assertContains(page, 'Name of j-ended')
+        self.assertContains(page, 'It will be called Pool EUR 02')
+        self.bank.refuses = True
+        page = self.client.post(self.url, {'external_id': 'j-ended'}, follow=True)
+        self.assertContains(page, 'Pool EUR 02 is in the funding pools now')
+        self.assertContains(page, 'Rename the account to &quot;Pool EUR 02&quot; there')
+        self.assertContains(self.client.post(self.url, {'external_id': 'j-ended'}, follow=True), 'That account is in use')
+
+    def test_a_bank_that_does_not_answer_is_reported(self):
+        self.client.force_login(make_user('fin', GROUP_FINANCE))
+        with mock.patch.object(self.bank, 'list_accounts', side_effect=ProviderError('down')):
+            self.assertContains(self.client.get(self.url), 'could not list its accounts and their details: down')
+
+    def test_the_committee_cannot_use_it(self):
+        self.client.force_login(make_user('com', GROUP_TSP))
+        for response in (self.client.get(self.url), self.client.post(self.url, {'external_id': 'spare'})):
+            self.assertEqual(response.status_code, 403)
+        self.assertFalse(FundAccount.objects.filter(kind=AccountKind.POOL).exists())

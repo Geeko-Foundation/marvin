@@ -122,6 +122,14 @@ class FundsProvider(ABC):
         """The details donors pay to for an account that already exists. Used to adopt a pool account."""
         raise NotSupported(f'{self.label or self.provider_id} does not support receive_payments for an existing account.')
 
+    def issued_details(self) -> dict[str, str]:
+        """The payment details the provider has already issued, by the id of the account they pay into."""
+        raise NotSupported(f'{self.label or self.provider_id} cannot list payment details.')
+
+    def rename_account(self, external_id: str, label: str) -> None:
+        """Change the name an account has at the provider."""
+        raise NotSupported(f'{self.label or self.provider_id} cannot rename accounts.')
+
     def create_account(
         self, label: str, currency: str, *, receives_payments: bool = False, idempotency_key: str = '',
     ) -> ProviderAccount:

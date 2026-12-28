@@ -8,7 +8,8 @@
 {% include "funds/_tabs.html" with current="pool" %}
 
 {% if can_act %}
-<div class="mb-4"><a href="{% url 'funds:pool_create' %}" class="btn btn-primary btn-sm">Create Inbound Funding Pool</a></div>
+<div class="mb-4 flex flex-wrap gap-2"><a href="{% url 'funds:pool_create' %}" class="btn btn-primary btn-sm">Create Inbound Funding Pool</a>
+  <a href="{% url 'funds:pool_add' %}" class="btn btn-outline btn-sm">Add an account that has bank details</a></div>
 {% endif %}
 
 {% if not sections and not waiting %}
