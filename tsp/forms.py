@@ -570,6 +570,8 @@ class ReceiptForm(forms.ModelForm):
         )
         if self.instance.pk:
             del self.fields['file']  # another file is another receipt: remove this one and add that
+        else:
+            self.fields['file'].max_length = None  # it is stored under a short name of our own
         saved = {label.lower(): value for label, value in receipts.parse_pairs(self.instance.label_values)[0].items()}
         self.initial.update(merchant=saved.get('merchant', ''), currency=saved.get('currency', '').upper(),
                             total=receipts.parse_total(saved.get('total', '')))

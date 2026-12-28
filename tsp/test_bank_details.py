@@ -1,9 +1,15 @@
+import io
+import time
+from datetime import timedelta
 from unittest import mock
 
+from django.contrib.sessions.models import Session
 from django.core import mail
 from django.core.cache import caches
+from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from profile.groups import GROUP_REQUESTER
 from profile.services.wise_recipient import RETURN_TO_SESSION_KEY
@@ -41,7 +47,6 @@ class BankingSessionTests(TestCase):
         session.save()
 
     def test_opening_the_banking_form_again_drops_an_abandoned_attempt(self):
-        import time
         self.seed(time.time())
         self.client.get(reverse('signup_banking'))
         self.assertNotIn(SESSION_KEY, self.client.session)
@@ -56,10 +61,25 @@ class BankingSessionTests(TestCase):
         self.client.get(reverse('dashboard'))
         self.assertNotIn(SESSION_KEY, self.client.session)
 
-    def test_a_failed_step_drops_the_bank_details(self):
-        import time
-        from unittest import mock
+    def test_an_old_attempt_is_dropped_even_if_they_never_come_back(self):
+        self.seed(0)
+        session = Session.objects.get()
+        expires = session.expire_date
+        call_command('clean_sessions', stdout=io.StringIO())
+        session.refresh_from_db()
+        self.assertNotIn(SESSION_KEY, session.get_decoded())
+        self.assertIn('_auth_user_id', session.get_decoded())  # still signed in, for as long as before
+        self.assertEqual(session.expire_date, expires)
 
+    def test_a_check_still_running_is_left_alone_and_an_ended_session_goes(self):
+        self.seed(time.time())
+        call_command('clean_sessions', stdout=io.StringIO())
+        self.assertIn(SESSION_KEY, Session.objects.get().get_decoded())
+        Session.objects.update(expire_date=timezone.now() - timedelta(seconds=1))
+        call_command('clean_sessions', stdout=io.StringIO())
+        self.assertFalse(Session.objects.exists())
+
+    def test_a_failed_step_drops_the_bank_details(self):
         from profile.services.wise_verification import WiseVerificationError
         self.seed(time.time())
         with mock.patch('tsp.views.run_verification_step',

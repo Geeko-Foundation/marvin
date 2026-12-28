@@ -20,7 +20,7 @@ your rights.
 **Agreement to these documents.** The version of the terms you agreed to and when, so we can show what you agreed to and ask again if they change.
 
 **Security data.** Whether your email is confirmed; two-step sign-in details (a secret for your authenticator app and
-hashed backup codes); and your session.
+your backup codes); and your session.
 
 **Requests and claims.** The events you apply for, talk title and link, descriptions, estimated and actual expenses,
 amounts and currencies, advance requests, the state of each request and its history, and who did what and when.
@@ -28,7 +28,8 @@ amounts and currencies, advance requests, the state of each request and its hist
 **Documents and comments.** Receipts and other files you upload (with file name, type and size), what you enter about
 each receipt (the shop or company, the date, the total and the currency), comments you post, and internal notes that
 programme members write about your request. You cannot see internal notes. When you sign the agreement, it includes your
-receipts and what you entered about them, and we keep the same details as a separate file (receipts.csv).
+receipts and what you entered about them, and we keep the same details as a separate file (receipts.csv). With your
+signature we record your name, email address, the time, your IP address and the version of the terms.
 
 **Payment data.** Payments made to you, their amounts, status, references and Wise transfer details.
 
@@ -107,7 +108,8 @@ another lawful mechanism.
   delete these on request while that duty applies.
 - **Documents (receipts) and what you enter about them:** 7 years, normally as long as the related payment records.
 - **Web server and application logs:** 30 days.
-- **Chat messages:** deleted after the event ends and all payments for it are completed: 30 days
+- **Chat messages:** until claims for the event have closed, normally 30 days after it ends, and all payments for it are
+  completed.
 - **Room records** (members, opt-outs, poll picks): 30 days.
 - **Hotel inquiries:** 30 days.
 - **Push subscriptions:** until you turn notifications off or your browser removes them.

@@ -1333,7 +1333,7 @@ def _applied_by_event(form):
 
 
 def _send_back_for_review(travel_request, user):
-    """New amounts mean the old approval, and any advance it allowed, no longer apply."""
+    """New amounts mean the old approval, any advance it allowed and a signed agreement no longer apply."""
     travel_request.expenses.update(
         approved_amount=None, approved_currency=None,
         approval_rate=None, approval_rate_date=None,
@@ -1343,6 +1343,7 @@ def _send_back_for_review(travel_request, user):
     travel_request.advance_amount = None
     travel_request.advance_currency = None
     travel_request.advance_requested_at = None
+    agreement.void(travel_request, user)
     transition_request(
         travel_request, RequestState.SUBMITTED, user,
         notes='Amounts changed after approval, so it needs approving again.',

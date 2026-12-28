@@ -1,14 +1,32 @@
-# One pull request a week for the Python packages and one for the GitHub Actions. With "Dependabot security
-# updates" on in the repository settings, a security fix gets its own as soon as it is published.
+# Once a week: one pull request with the small updates of each kind, and one for each big (major) update, so that
+# one that breaks something does not hold up the rest. Nothing is merged by itself; merge only what has green checks.
+# With "Dependabot security updates" on in the repository settings, a security fix gets its own as soon as it is
+# published.
 version: 2
 updates:
+  # The packages in pyproject.toml and requirements.txt, and all the ones they pull in (uv.lock). One that is not in
+  # uv.lock makes Dependabot give up on all of them without a word; marvin/test_settings.py watches for that.
   - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
+    allow:
+      - dependency-type: all
+    ignore:
+      - dependency-name: marvin  # this project, not the package of that name on PyPI
     groups:
       python:
         patterns: ["*"]
+        update-types: [minor, patch]
+  # What builds the stylesheet, and htmx and paper-css, which are copied into static/ by hand (css_build/README.md).
+  - package-ecosystem: npm
+    directory: /css_build
+    schedule:
+      interval: weekly
+    groups:
+      css:
+        patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -73,6 +73,11 @@ class CostsAndReceiptsTests(TestCase):
                 self.assertIsNone(self.expense.actual_amount)
                 self.assertEqual(self.request.documents.get().label_values, 'Currency: EUR\nTotal: 12.50')
 
+    def test_a_long_file_name_is_kept(self):
+        name = f'{"booking confirmation " * 8}.pdf'
+        self.save({'file': ContentFile(b'%PDF-1.4', name=name)})
+        self.assertEqual(self.request.documents.get().original_name, name)
+
     def test_a_row_taken_out_before_sending_is_not_missed(self):
         data = claim_form({}, {}, {})
         self.client.post(self.url, {name: value for name, value in data.items() if not name.startswith('documents-1-')})

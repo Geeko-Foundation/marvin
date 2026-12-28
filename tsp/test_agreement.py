@@ -228,6 +228,18 @@ class AgreementTests(TestCase):
                     self.client.post(reverse(view, args=[self.tr.pk, *args]))
                 self.assertTrue(any('FOR UPDATE' in q['sql'] and f'FROM "{table}"' in q['sql'] for q in queries))
 
+    def test_changing_the_amounts_voids_it(self):
+        self.sign()
+        self.client.post(reverse('request_edit', args=[self.tr.pk]), {
+            'event': self.tr.event_id, 'description': 'Trip',
+            'expenses-TOTAL_FORMS': 1, 'expenses-INITIAL_FORMS': 1, 'expenses-0-id': self.expense.pk,
+            'expenses-0-category': 'flight', 'expenses-0-description': 'Flight',
+            'expenses-0-estimated_amount': '700', 'expenses-0-estimated_currency': 'EUR'})
+        self.tr.refresh_from_db()
+        self.assertEqual(self.tr.state, RequestState.SUBMITTED)
+        self.assertFalse(AgreementSignature.objects.exists())
+        self.assertFalse(Document.objects.filter(kind=DocumentKind.SIGNED_FORM).exists())
+
     def test_a_signature_for_other_figures_stops_the_submit(self):
         self.sign()
         Expense.objects.filter(pk=self.expense.pk).update(actual_amount=Decimal('1.00'))

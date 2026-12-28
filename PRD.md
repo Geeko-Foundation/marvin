@@ -194,6 +194,7 @@ profile/                     # Identity, groups, onboarding, notifications, 2FA
 │   ├── wise_banking_options.py # Bank and branch lists from Wise
 │   ├── email_notifications.py
 │   └── push_notifications.py
+├── management/commands/     # clean_sessions
 tsp/                         # Travel Support Program core
 ├── models.py                # Event, TravelRequest, Expense, ExchangeRate, StateHistory, Comment, Document
 ├── views.py                 # Sign-in, sign-up, dashboards, events, requests, reports, search, audit log
@@ -289,7 +290,7 @@ All domain models in `profile`, `tsp` and `payments` inherit **`AuditModel`** (`
 | `banking_currency` | Payout currency |
 | `wise_account_id`, `wise_recipient_verified_at` | Wise recipient and when it was verified |
 
-**Not stored:** the postal address, IBAN, SWIFT, account numbers, routing or IFSC codes. These stay in the session only while Wise checks them, are dropped after an hour if the check is abandoned, and go straight to Wise.
+**Not stored:** the postal address, IBAN, SWIFT, account numbers, routing or IFSC codes. These stay in the session only while Wise checks them, and go straight to Wise. An abandoned check is dropped after an hour when the person comes back, or by the hourly `clean_sessions` when they do not.
 
 Custom permissions: `submit_travel_requests`, `review_travel_requests`, `manage_events`, `view_reports`, `process_payments`.
 
@@ -886,6 +887,7 @@ Each kind below can be muted per user. Anything not listed, such as a payment co
 | `seed_data [--force]` | Load the demo fixture and set passwords to `demo` |
 | `fetch_exchange_rates` | Store daily reference rates |
 | `send_claim_reminders [--dry-run] [--days ...]` | Email approaching claim deadlines |
+| `clean_sessions` | Delete ended sessions and abandoned bank details (hourly, from `marvin-housekeeping.service`) |
 | `verify_wise_recipient` | Check a user's Wise recipient |
 | `createsuperuser`, `check` | Standard Django commands |
 

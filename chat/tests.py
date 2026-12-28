@@ -434,20 +434,21 @@ class HousekeepingTests(LodgingBase):
 
 
 class MessageRetentionTests(LodgingBase):
-    """The privacy policy promises chat is deleted after the event, once payments are done."""
+    """The privacy policy promises chat is deleted after the event, once claims have closed and payments are done."""
 
     def setUp(self):
         super().setUp()
         self.room = services.open_room(self.event, self.organiser)
         services.post_system_message(self.room, 'Welcome')
-        self.after = timezone.now().replace(year=self.event.end_date.year, month=self.event.end_date.month,
-                                            day=self.event.end_date.day) + timedelta(days=1)
+        last_day = self.event.reimbursement_deadline()
+        self.last_day = timezone.now().replace(year=last_day.year, month=last_day.month, day=last_day.day)
+        self.after = self.last_day + timedelta(days=1)
 
-    def test_messages_stay_while_the_event_is_on(self):
-        services.run_housekeeping(self.after - timedelta(days=2))
+    def test_messages_stay_as_long_as_people_can_still_claim(self):
+        services.run_housekeeping(self.last_day)
         self.assertTrue(self.room.messages.exists())
 
-    def test_messages_go_after_the_event_and_the_room_stays(self):
+    def test_messages_go_once_claims_have_closed_and_the_room_stays(self):
         done = services.run_housekeeping(self.after)
         self.assertGreater(done['messages_deleted'], 0)
         self.assertFalse(self.room.messages.exists())
