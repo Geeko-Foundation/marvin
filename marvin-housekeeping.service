@@ -9,6 +9,10 @@ User=isupport
 WorkingDirectory=/opt/django_apps/geekos_marvin/marvin
 Environment=DJANGO_SETTINGS_MODULE=marvin.prod_settings
 
+# Ended sessions, and bank details left behind by a set-up nobody finished. First, so a failure
+# further down cannot skip it.
+ExecStart=-/opt/django_apps/geekos_marvin/marvin/.venv/bin/python manage.py clean_sessions
+
 # Reminds hotels that have not answered (once), gives up on the quiet ones, warns each
 # room as a hold runs out, marks expired holds, and fetches any hotel picture that was
 # never tried. Safe to run again at any time.

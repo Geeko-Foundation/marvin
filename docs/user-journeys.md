@@ -481,6 +481,7 @@ Things that happen without anyone clicking.
 | What | When | Effect |
 |---|---|---|
 | `manage.py lodging_housekeeping` | Hourly (`marvin-housekeeping.timer`) | Reminds quiet hotels, marks "no reply", warns rooms 24h and 6h before a hold ends, marks holds expired, fetches missing hotel pictures |
+| `manage.py clean_sessions` | Hourly, from `marvin-housekeeping.service` | Deletes ended sessions, and bank details left by a set-up nobody finished |
 | `manage.py send_claim_reminders` | Hourly, from `marvin-housekeeping.service` | Emails requesters 14, 7 and 1 days before their claim deadline (`--dry-run`, `--days`) |
 | `manage.py fetch_exchange_rates` | Scheduled | Stores daily reference rates (ECB via Frankfurter). Guidance only; Wise's quote decides what is paid |
 | Wise webhook `/payments/webhooks/wise/` | When Wise changes a transfer's state | Signature-checked. Updates payment status; a returned payment puts the request back in the payment queue |
