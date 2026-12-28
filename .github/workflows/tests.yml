@@ -107,6 +107,12 @@ jobs:
           npm --prefix css_build run build
           cp css_build/target/styles.css static/css/styles.css
 
+      # Copied by hand (css_build/README.md), so an update in package.json alone would not reach the site.
+      - name: htmx and paper-css are the versions in package.json
+        run: |
+          cmp css_build/node_modules/htmx.org/dist/htmx.min.js static/js/htmx.min.js
+          cmp css_build/node_modules/paper-css/paper.min.css static/css/paper.min.css
+
       # A push made with the workflow's own token does not start another run.
       - name: Commit it on master
         if: github.event_name == 'push'

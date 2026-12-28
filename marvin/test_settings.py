@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -64,6 +65,14 @@ class ProductionSettingsTests(SimpleTestCase):
                   ALLOWED_HOSTS='tsp.example.org'),
             'LIVE True 0'
         )
+
+
+class DependencyFilesTests(SimpleTestCase):
+    def test_everything_in_requirements_txt_is_in_the_lock_file(self):
+        """Dependabot proposes no Python updates at all while one package has no locked version."""
+        named = set(re.findall(r'^[\w.-]+', (ROOT / 'requirements.txt').read_text(), re.M))
+        locked = set(re.findall(r'^name = "(.+)"', (ROOT / 'uv.lock').read_text(), re.M))
+        self.assertEqual(named - locked, set())
 
 
 class MailSettingsTests(SimpleTestCase):
