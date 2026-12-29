@@ -4,6 +4,6 @@
     <a class="link" href="{% url 'terms' %}">Terms</a> ·
     <a class="link" href="{% url 'privacy' %}">Privacy</a>
   </div>
-  {# Status updates. Each one refreshes itself... #}
+  {# Status updates. Each one refreshes itself. #}
   <div class="flex flex-wrap items-center gap-4" hx-get="{% url 'payments:service_status' %}" hx-trigger="load, every 120s"></div>
 </footer>

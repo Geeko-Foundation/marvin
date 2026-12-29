@@ -14,7 +14,7 @@
   {% if user.is_authenticated %}
   {% include "partials/toasts.html" %}
   <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 btn btn-primary btn-sm">Skip to content</a>
-  {# The navigation is hidden when printing, not the page, so printed pages keep their content. #}
+  {# The navigation is hidden when printing, not the page, so printed pages keep their content.. #}
   <div class="drawer lg:drawer-open">
     <input id="sidebar-drawer" type="checkbox" class="drawer-toggle" tabindex="-1" aria-hidden="true" autocomplete="off">
     <div class="drawer-content flex min-h-screen flex-col">
