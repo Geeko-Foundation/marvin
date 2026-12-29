@@ -23,7 +23,10 @@ class BrandingTests(TestCase):
         self.assertContains(response, 'GNOME Foundation')
         self.assertNotContains(response, 'Marvin')
         self.assertNotContains(response, 'Geeko')
-        self.assertContains(response, 'href="https://example.org/wanderer"')
+
+    def test_the_legal_pages_link_to_the_forks_source(self):
+        for name in ('terms', 'privacy'):
+            self.assertContains(self.client.get(reverse(name)), 'href="https://example.org/wanderer"')
 
     def test_a_fork_can_drop_the_strapline(self):
         response = self.client.get(reverse('login'))

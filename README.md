@@ -396,7 +396,7 @@ https://randomkeygen.com/django-secret-key
 
 Marvin is free software under the [GNU Affero General Public License v3](LICENSE).
 Because it runs as a web service, anyone using a deployment must be able to get
-its source code. Every page links to it in the footer; a fork that changes the
+its source code. The terms, privacy policy and signed-in menu link to it; a fork that changes the
 code sets `BRAND_SOURCE_URL` to its own repository.
 
 ## Further reading
