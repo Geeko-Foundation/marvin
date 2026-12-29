@@ -1,0 +1,10 @@
+Hello {{ user.first_name|default:user.get_username }},
+
+Someone, probably you, has asked to change the bank account your travel support is paid to. If it was you, confirm it by opening this link. It works for one day:
+
+{{ link }}
+
+Finance then deletes your current account, and you can enter the new one.
+
+If it was not you, do not open the link, and nothing changes. But then someone else is signed in to your account: change your password and contact the travel support committee straight away.
+{% include "email/_signature.txt" %}

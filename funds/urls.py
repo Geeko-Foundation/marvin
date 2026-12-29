@@ -19,6 +19,7 @@ urlpatterns = [
     path('suspense/', views.suspense, name='suspense'),
     path('pool/', views.pool, name='pool'),
     path('pool/new/', views.pool_create, name='pool_create'),
+    path('pool/add/', views.pool_add, name='pool_add'),
     path('reconciliation/', views.reconciliation, name='reconciliation'),
     path('reconciliation/run/', views.reconcile_now, name='reconcile_now'),
     path('reconciliation/lines/<int:pk>/correct/', views.reconcile_correct, name='reconcile_correct'),

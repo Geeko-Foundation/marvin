@@ -125,6 +125,7 @@
   const seen = new Set();   // message ids already shown (history is resent on reconnect)
 
   const ME = {{ me }};
+  const PICTURE = "{% url 'avatar' 0 %}";
   // Whole class names, so the CSS build can see them.
   const HUES = [
     "bg-primary text-primary-content", "bg-secondary text-secondary-content",
@@ -140,7 +141,7 @@
     circle.className = "w-9 rounded-full " + hue;
     if (d.avatar) {
       const img = document.createElement("img");
-      img.src = d.avatar;                         // built by the server from the user id
+      img.src = PICTURE.replace("0", Number(d.user_id)) + "?v=" + Number(d.avatar);
       img.alt = "";
       circle.appendChild(img);
     } else {

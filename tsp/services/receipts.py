@@ -86,7 +86,7 @@ class Item:
     page: object = None  # a pypdf page, placed afterwards
     unit: float = 1.0  # a PDF page's UserUnit, in points
     document_id: int = 0
-    packed_page: int = 0  # the page of the finished PDF it is drawn on, once built
+    packed_page: int = 0  # the page of the finished PDF it is drawn on, see ``number_pages``
     scale: float = 1.0
     # filled in by the layout
     sheet: int = 0
@@ -209,7 +209,7 @@ def _pdf_items(document, data):
 
 # --- the label/value pairs that come with each upload, and receipts.csv -------------------------
 
-FIXED_COLUMNS = ['receipt_id', 'source_file', 'packed_page']
+FIXED_COLUMNS = ['receipt_id', 'kind', 'source_file', 'packed_page']
 LABEL_COLUMNS = ['Currency', 'Total']  # always present, in this order, after the fixed columns
 FLAGS_COLUMN = 'flags'
 RESERVED = {c.lower() for c in FIXED_COLUMNS + [FLAGS_COLUMN]}
@@ -259,7 +259,7 @@ def parse_total(value):
 def _row(document, report):
     """The values for one receipt, checked. What cannot be trusted is left blank and flagged, not guessed."""
     pairs, flags = parse_pairs(document.label_values)
-    row = {'receipt_id': receipt_id(document), 'source_file': document.original_name, 'packed_page': ''}
+    row = {'receipt_id': receipt_id(document), 'kind': document.kind, 'source_file': document.original_name, 'packed_page': ''}
     for key in LABEL_COLUMNS:  # Currency and Total match whatever the capitals
         label = next((l for l in pairs if l.lower() == key.lower()), None)
         row[key] = pairs.pop(label) if label else ''
@@ -298,11 +298,17 @@ def safe(value):
     return text
 
 
+def number_pages(items, first):
+    """Note the page of the finished PDF each scan is on: one page per sheet, the first sheet on page ``first``."""
+    for item in items:
+        item.packed_page = first + item.sheet
+
+
 def finalise(items, report):
     """
-    The receipts as final rows: each with the page its scan landed on, and every flag including
-    "scan is not in the PDF". receipts.csv and the summary pages are both made from this, so they
-    cannot disagree. Call it once the receipt pages have been drawn.
+    The receipts as final rows: each with the page its scan is on, and every flag including
+    "scan is not in the PDF". receipts.csv and the summary are both made from this, so they
+    cannot disagree. Call it after ``number_pages``.
     """
     first_page = {}
     for item in items:
@@ -332,7 +338,7 @@ def build_csv(table):
     return out.getvalue().encode('utf-8')
 
 
-# --- the summary pages after the last receipt ----------------------------------------------------
+# --- the summary before the first receipt --------------------------------------------------------
 
 SUMMARY_COLUMNS = ['Merchant', 'Date', 'Category']  # between the page and the currency; matched whatever the capitals
 CELL_LIMIT = 200  # a cell taller than a page cannot be laid out, so very long text is cut here (the CSV has it all)
@@ -343,19 +349,21 @@ def _cell(row, label):
 
 
 def summary_data(table):
-    """What the summary shows, from ``finalise``: the good rows, the flagged ones, totals per currency, extra labels."""
+    """What the summary shows, from ``finalise``: the good rows, the flagged ones, the totals, extra labels."""
     good = [r for r in table if not r[FLAGS_COLUMN]]
     flagged = [r for r in table if r[FLAGS_COLUMN]]
-    totals = {}  # currency -> [count, Decimal total]; currencies are never added together
+    # (currency, kind) -> [count, Decimal total]. Currencies are never added together, and neither are
+    # receipts and invoices, because one purchase often has both.
+    totals = {}
     for row in good:
-        entry = totals.setdefault(row['Currency'], [0, Decimal(0)])
+        entry = totals.setdefault((row['Currency'], row['kind']), [0, Decimal(0)])
         entry[0] += 1
         entry[1] += Decimal(row['Total'])
     shown = {c.lower() for c in FIXED_COLUMNS + LABEL_COLUMNS + SUMMARY_COLUMNS + [FLAGS_COLUMN, 'source_file']}
     extra = []
     for row in table:
         extra += [k for k in row if k.lower() not in shown and k.lower() not in [e.lower() for e in extra]]
-    return good, flagged, dict(sorted(totals.items())), extra
+    return good, flagged, dict(sorted(totals.items(), key=lambda t: (t[0][0], t[0][1] != DocumentKind.RECEIPT))), extra
 
 
 def summary_story(table):
@@ -363,14 +371,13 @@ def summary_story(table):
     from xml.sax.saxutils import escape
 
     from reportlab.lib.styles import ParagraphStyle
-    from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
+    from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
     cell = ParagraphStyle('cell', fontName=CAPTION_FONT, fontSize=8, leading=10)
     bold = ParagraphStyle('cellb', parent=cell, fontName='NotoSans-Bold')
     right = ParagraphStyle('cellr', parent=cell, alignment=2)
     right_bold = ParagraphStyle('cellrb', parent=right, fontName='NotoSans-Bold')
-    heading = ParagraphStyle('h', fontName='NotoSans-Bold', fontSize=11, leading=14, spaceBefore=10, spaceAfter=4)
-    title = ParagraphStyle('t', fontName='NotoSans-Bold', fontSize=16, leading=20, spaceAfter=6)
+    heading = ParagraphStyle('h', fontName='NotoSans-Bold', fontSize=12, leading=14, spaceBefore=10, spaceAfter=6)
     cut = []
 
     def text(value, style):
@@ -381,7 +388,7 @@ def summary_story(table):
         return Paragraph(escape(value), style)  # the original text: no ' for spreadsheets here
 
     def grid(rows, widths):
-        t = Table(rows, colWidths=widths, repeatRows=1)
+        t = Table(rows, colWidths=widths, repeatRows=1, hAlign='LEFT')
         t.setStyle(TableStyle([
             ('GRID', (0, 0), (-1, -1), 0.3, colors.lightgrey), ('BACKGROUND', (0, 0), (-1, 0), colors.whitesmoke),
             ('VALIGN', (0, 0), (-1, -1), 'TOP'), ('TOPPADDING', (0, 0), (-1, -1), 2), ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
@@ -389,13 +396,13 @@ def summary_story(table):
         return t
 
     good, flagged, totals, extra = summary_data(table)
-    story = [PageBreak(), Paragraph('Receipt summary', title)]
+    story = [Paragraph('Receipt summary', heading)]
 
     w = SHEET_W
-    widths = [w * f for f in (0.18, 0.07, 0.2, 0.12, 0.14, 0.11, 0.18)]
-    head = [text(h, bold) for h in ('Receipt', 'Page', 'Merchant', 'Date', 'Category', 'Currency')] + [text('Total', right_bold)]
+    widths = [w * f for f in (0.17, 0.09, 0.07, 0.19, 0.12, 0.13, 0.11, 0.12)]
+    head = [text(h, bold) for h in ('Receipt', 'Type', 'Page', 'Merchant', 'Date', 'Category', 'Currency')] + [text('Total', right_bold)]
     rows = [head] + [
-        [text(r['receipt_id'], cell), text(r['packed_page'], cell)]
+        [text(r['receipt_id'], cell), text(DocumentKind(r['kind']).label, cell), text(r['packed_page'], cell)]
         + [text(_cell(r, c), cell) for c in SUMMARY_COLUMNS]
         + [text(r['Currency'], cell), text(r['Total'], right)] for r in good
     ]
@@ -418,32 +425,16 @@ def summary_story(table):
     story += [Paragraph(n, cell) for n in notes]
 
     # Last, and kept together so it is never split from its heading.
-    rows = [[text('Currency', bold), text('Receipts', right_bold), text('Total', right_bold)]]
-    rows += [[text(code, cell), text(count, right), text(format(total, 'f'), right)] for code, (count, total) in totals.items()]
+    rows = [[text('Currency', bold), text('Type', bold), text('Number', right_bold), text('Total', right_bold)]]
+    rows += [[text(code, cell), text(f'{DocumentKind(kind).label}s', cell), text(count, right), text(format(total, 'f'), right)]
+             for (code, kind), (count, total) in totals.items()]
     story.append(KeepTogether([
         Paragraph('Totals by currency', heading),
-        grid(rows, [w * 0.2, w * 0.2, w * 0.3]) if totals else Paragraph('Nothing to total.', cell),
-        Paragraph('Each currency is totalled on its own; different currencies are never added together.', cell),
+        grid(rows, [w * f for f in (0.2, 0.2, 0.15, 0.25)]) if totals else Paragraph('Nothing to total.', cell),
+        Paragraph('Different currencies are never added together, and neither are receipts and invoices, because one '
+                  'purchase often has both.', cell),
     ]))
     return story
-
-
-class Summary(Flowable):
-    """
-    Stands in for the summary until platypus reaches it. By then every receipt sheet has been drawn,
-    so each scan's page is known. It claims to be too tall, which makes platypus ask it to ``split``,
-    and the split returns the real tables.
-    """
-
-    def __init__(self, items, report):
-        super().__init__()
-        self.items, self.report = items, report
-
-    def wrap(self, availW, availH):
-        return availW, availH + 1
-
-    def split(self, availW, availH):
-        return summary_story(finalise(self.items, self.report))[1:]  # the page break is already before this
 
 
 def documents(travel_request):
@@ -568,7 +559,6 @@ class ReceiptSheet(Flowable):
                 # Absolute position on the page, to put the PDF page there later.
                 ax, ay = canvas.absolutePosition(item.x, bottom)
                 self.placements.append((canvas.getPageNumber() - 1, item, ax, ay))
-            item.packed_page = canvas.getPageNumber()
             canvas.setStrokeColor(colors.lightgrey)
             canvas.setLineWidth(0.4)
             canvas.rect(item.x, bottom, w, h)

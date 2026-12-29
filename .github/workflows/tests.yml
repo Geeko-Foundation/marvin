@@ -5,6 +5,10 @@ on:
     branches: [master]
   pull_request:
 
+# Enough for the jobs that only run checks. css-built asks for more itself.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest

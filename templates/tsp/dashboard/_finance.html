@@ -51,6 +51,26 @@
 </div>
 {% endfor %}
 
+{% if payout_changes %}
+<div class="card bg-base-100 shadow-sm mb-6 border border-warning">
+  <div class="card-body">
+    <h2 class="card-title">Bank details to change</h2>
+    <p class="text-sm opacity-70">These people want to be paid to another account. Ask them first, by phone or in person: someone who got into their account could be asking too. Once you delete the old account, they can enter the new one.</p>
+    <ul class="divide-y divide-base-300">
+      {% for p in payout_changes %}
+      <li class="flex flex-wrap items-center justify-between gap-2 py-2">
+        <span>{{ p.user.get_full_name|default:p.user.username }} <span class="text-sm opacity-60">· {{ p.user.email }} · {{ p.banking_summary }} · asked {{ p.payout_change_requested_at|date:"j M Y" }}</span></span>
+        <span class="flex gap-2">
+          <form method="post" action="{% url 'payout_change_decide' p.user_id %}" data-confirm="Delete the bank details of {{ p.user.get_full_name|default:p.user.username }}?" data-confirm-detail="They cannot be paid until they have entered a new account." data-confirm-action="Delete">{% csrf_token %}<input type="hidden" name="decision" value="delete"><button class="btn btn-sm btn-primary">Delete old account</button></form>
+          <form method="post" action="{% url 'payout_change_decide' p.user_id %}">{% csrf_token %}<input type="hidden" name="decision" value="keep"><button class="btn btn-sm btn-ghost">Keep it</button></form>
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endif %}
+
 {% if needs_budget %}
 <div class="card bg-base-100 shadow-sm mb-6 border border-warning">
   <div class="card-body">

@@ -7,6 +7,7 @@ Copy `.env.example` to `.env` and set production values there.
 These settings are inherited by prod_settings.py and selectively overridden.
 """
 
+import os
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -61,6 +62,7 @@ INSTALLED_APPS = [
     'django_otp',
     'django_otp.plugins.otp_totp',
     'django_otp.plugins.otp_static',
+    'dbbackup',
     'payments',
     'funds',
     'profile',
@@ -148,7 +150,7 @@ OTP_ADMIN_HIDE_SENSITIVE_DATA = True
 TWO_FACTOR_ENFORCED = env_bool('TWO_FACTOR_ENFORCED', default=False)
 # The version shown at the top of templates/legal/terms.md and privacy.md. Raise it when either changes
 # in a way people must agree to again; everyone is then asked at their next page (if TERMS_ENFORCED).
-TERMS_VERSION = env('TERMS_VERSION', '1.0')
+TERMS_VERSION = env('TERMS_VERSION', '1.1')
 TERMS_ENFORCED = env_bool('TERMS_ENFORCED', default=False)
 # PEM text that seals each signed agreement. Make a pair with `manage.py make_signing_cert`.
 # In .env a newline is written as \n. Unset, signing is switched off rather than skipped.
@@ -232,6 +234,40 @@ MEDIA_URL = '/media/'
 # every deploy, such as Railway, point this at a mounted volume. Nothing routes
 # MEDIA_URL: files are private and only leave through document_download.
 MEDIA_ROOT = Path(env('MEDIA_ROOT') or BASE_DIR / 'media')
+
+# Backups. Once a day `manage.py daily_backup` puts an encrypted copy of the database and the uploads
+# in this bucket. The server has only the public half of the key, so it cannot read them back.
+BACKUP_S3_BUCKET = env('BACKUP_S3_BUCKET')
+DBBACKUP_GPG_RECIPIENT = env('BACKUP_GPG_RECIPIENT')
+DBBACKUP_GPG_ALWAYS_TRUST = True  # whoever imported the key on the server chose it
+DBBACKUP_CLEANUP_KEEP = 30
+# The S3 library adds checksums that many hosts other than Amazon refuse.
+os.environ.setdefault('AWS_REQUEST_CHECKSUM_CALCULATION', 'when_required')
+os.environ.setdefault('AWS_RESPONSE_CHECKSUM_VALIDATION', 'when_required')
+
+if BACKUP_S3_BUCKET:
+    BACKUP_STORAGE = {
+        'BACKEND': env('BACKUP_S3_BACKEND') or 'storages.backends.s3.S3Storage',
+        'OPTIONS': {
+            'bucket_name': env('BACKUP_S3_BUCKET'),
+            'endpoint_url': env('BACKUP_S3_ENDPOINT') or None,
+            'region_name': env('BACKUP_S3_REGION') or None,
+            'access_key': env('BACKUP_S3_ACCESS'),
+            'secret_key': env('BACKUP_S3_SECRET'),
+        },
+    }
+else:
+    # For a backup made by hand. The package's own default is the folder with the uploads.
+    BACKUP_STORAGE = {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        'OPTIONS': {'location': BASE_DIR / 'backups'},
+    }
+
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+    'dbbackup': BACKUP_STORAGE,
+}
 
 DJANGO_TABLES2_TEMPLATE = 'django_tables2/daisyui.html'
 
@@ -440,4 +476,3 @@ nZEgz0BSEh0QxYLITnW1lLokSx/dTianWPFEhMC9BgijempgNXHNfcVirg1lPSyg
 z7KqoKUN0oHqWLr2U1A+7kqrl6O2nx3CKs1bj1hToT1+p4kcMoHXA7kA+VBLUpEs
 VwIDAQAB
 -----END PUBLIC KEY-----"""
-

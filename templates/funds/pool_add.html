@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}Add an account to the funding pools · Funding{% endblock %}
+
+{% block content %}
+<div class="breadcrumbs text-sm mb-2"><ul><li><a href="{% url 'funds:overview' %}">Funding</a></li><li><a href="{% url 'funds:pool' %}">Funding Pools</a></li><li>Add an account</li></ul></div>
+<h1 class="text-3xl font-bold mb-2">Add an account that has bank details</h1>
+<p class="text-sm opacity-60 mb-4">Never delete an account that has bank details: they cannot be brought back. When its event is over and its account is closed here, add it to the funding pools instead. It gets a neutral name, rests for {{ rest_days }} days so late payments are not mistaken for the next event's, and is then used again.</p>
+
+<div class="card bg-base-100 shadow-sm"><div class="card-body">
+  {% if error %}<p class="text-sm text-error">{{ error }}</p>
+  {% elif found %}
+  <ul class="divide-y">
+    {% for f in found %}
+    <li class="py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+      <div class="grow min-w-0">
+        <p class="font-medium break-words">{{ f.account.label|default:"No name" }} <span class="badge badge-ghost badge-sm">{{ f.account.currency }}</span></p>
+        <p class="text-sm break-words">{{ f.details }}</p>
+        <p class="text-xs opacity-60">{% if f.closed %}Was used for {{ f.closed.owner|default:f.closed.label }}. It will be called {{ f.new_name }} and rest for {{ rest_days }} days first.{% else %}It will be called {{ f.new_name }} and is free at once, since no event in Marvin used it. Check that nobody still pays into it for something else.{% endif %}</p>
+      </div>
+      {% if f.account.balance %}<p class="text-sm text-warning">Holds {{ f.account.balance|floatformat:"2g" }} {{ f.account.currency }}. Move that out first.</p>
+      {% else %}
+      <form method="post" class="shrink-0">
+        {% csrf_token %}
+        <input type="hidden" name="external_id" value="{{ f.account.external_id }}">
+        <button class="btn btn-primary btn-sm">Add to the funding pools</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>No free account has bank details.</p>
+  <p class="text-sm opacity-60">An event's account appears here once it is closed, if the provider gave it bank details of its own.</p>
+  {% endif %}
+</div></div>
+{% endblock %}

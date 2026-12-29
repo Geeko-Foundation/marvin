@@ -351,6 +351,11 @@ onboarding steps when ordering an IBAN.
       sandbox (empty reply; `PUT` and `POST` on the same path, and `/v1`, `/v2` paths, were 404).
       Undocumented, so not relied on and not yet checked on the live host. The account's name is still
       treated as "named at creation": the funds screens show the event's current name beside it.
+      Repeated on 2026-12-28: only `/v4` accepts it (`/2026Q4` answers 404) and nothing but the name changes.
+      Used since then when an account joins the pool; if Wise refuses, finance is asked to rename it there.
+    - **Reading issued details (2026-12-28, sandbox):** `GET /v1/profiles/{id}/account-details` now lists issued
+      details for EUR, GBP and USD, each with the `balanceId` it pays into (`/2026Q4` answers 404). All three
+      belong to main balances. **Not yet seen:** an account other than a main balance with details of its own.
     - **Not tested:** that the payer's reference arrives (no receiving details, so the simulated bank
       payment answered 400 "No account details found"); what an order costs; funding a transfer to a
       person from an account; the incoming-transfer reply; webhooks; moving between currencies.

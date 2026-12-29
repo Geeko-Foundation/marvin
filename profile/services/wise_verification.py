@@ -46,6 +46,7 @@ class WiseVerificationError(Exception):
 
     def __init__(self, step: str, message: str):
         super().__init__(message)
+        self.message = message
         self.step = step
 
 
@@ -200,7 +201,7 @@ def run_verification_step(profile: UserProfile, state: dict, step_id: str) -> di
         raise
     except Exception as exc:
         log_wise_error(step_id, str(exc), user=user.username)
-        raise WiseVerificationError(step_id, str(exc)) from exc
+        raise WiseVerificationError(step_id, 'Something went wrong on our side. Try again, or contact the TSP team.') from exc
 
     state['steps_done'] = list(state.get('steps_done', [])) + [step_id]
     log_wise_step(step_id, f'Completed: {label}', user=user.username, **result)

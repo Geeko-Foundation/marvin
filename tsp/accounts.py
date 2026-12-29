@@ -61,3 +61,23 @@ def read_email_change_link(token):
     except signing.BadSignature:
         return None
     return data['user'], data['from'], data['to']
+
+
+PAYOUT_CHANGE_SALT = 'marvin.accounts.payout_change'
+PAYOUT_CHANGE_MAX_AGE = 24 * 60 * 60
+
+
+def send_payout_change_link(request, profile):
+    """Ask the owner, in their inbox, whether it was them who wants to be paid to another account."""
+    token = signing.dumps([profile.user_id, profile.wise_account_id], salt=PAYOUT_CHANGE_SALT)
+    link = request.build_absolute_uri(reverse('payout_change_confirm', kwargs={'token': token}))
+    return send_email(profile.user.email, 'Confirm that you want to change your bank details',
+                      'email/confirm_payout_change.txt', {'user': profile.user, 'link': link})
+
+
+def is_payout_change_link(token, profile) -> bool:
+    """True for a link sent to this person in the last day, about the account they still have."""
+    try:
+        return signing.loads(token, salt=PAYOUT_CHANGE_SALT, max_age=PAYOUT_CHANGE_MAX_AGE) == [profile.user_id, profile.wise_account_id]
+    except signing.BadSignature:
+        return False

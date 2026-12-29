@@ -69,6 +69,7 @@ class WiseApiError(Exception):
     def __init__(self, message: str, status_code: int = 0, payload: dict | None = None):
         """Attach HTTP status and parsed JSON body for callers and logging."""
         super().__init__(message)
+        self.message = message
         self.status_code = status_code
         self.payload = payload or {}
 
@@ -132,7 +133,8 @@ class WiseApiClient:
         except requests.RequestException as exc:
             record_wise_call(method, path, kwargs.get('json') or kwargs.get('params'), None,
                              mode=self.mode_label, error=str(exc), started=started)
-            raise WiseApiError(f'Could not reach Wise: {exc}') from exc
+            # The person setting up an account reads this. The details, with our profile number, are in the record above.
+            raise WiseApiError('Could not reach Wise. Try again in a few minutes.') from exc
         record_wise_call(method, path, kwargs.get('json') or kwargs.get('params'), response,
                          mode=self.mode_label, started=started)
         return response

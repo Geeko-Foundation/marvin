@@ -15,6 +15,7 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
+from django.db.models import Count, F
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
@@ -273,17 +274,43 @@ def schedule_thumbnail(inquiry):
     ).start())
 
 
-def delete_finished_messages(today):
-    """Delete chat messages once claims for the event have closed and none of its requests still awaits payment.
+@transaction.atomic
+def delete_finished_rooms(today):
+    """Delete an event's rooms once its claims have closed and none of its requests still awaits payment.
 
     The privacy policy and terms (section 7.3) promise this. Until claims close people can still send one in, so
-    more payments may follow. Rooms, members and votes stay: T4 in todo/legal-documents.md decides how long those
-    are kept.
+    more payments may follow. The messages, the members, who opted out and who picked what all go. Only how many
+    people picked each hotel is kept, for ``popular_hotels``.
     """
     unpaid = TravelRequest.objects.filter(state=RequestState.SUBMITTED_FOR_PAYMENT).values('event')
     past = Event.objects.filter(end_date__lt=today).exclude(pk__in=unpaid)
     finished = [event.pk for event in past if event.reimbursement_deadline() < today]
-    return Message.objects.filter(room__event__in=finished).delete()[0]
+    rooms = Room.objects.filter(event__in=finished)
+    for hotel in LodgingInquiry.objects.filter(votes__room__in=rooms).annotate(picked_by=Count('votes')):
+        LodgingInquiry.objects.filter(pk=hotel.pk).update(picks=F('picks') + hotel.picked_by)
+    Message.objects.filter(room__in=rooms).delete()
+    return rooms.delete()[1].get('chat.Room', 0)
+
+
+# --- hotels people liked before ---------------------------------------------------
+
+def _city(event) -> str:
+    """The town in a location typed by hand, such as "Prague, Czechia"."""
+    return event.location.split(',')[0].strip().casefold()
+
+
+def popular_hotels(event) -> list[dict]:
+    """Up to five hotels that travellers picked at earlier events in the same city, the most picked first."""
+    city = _city(event)
+    earlier = [e.pk for e in Event.objects.filter(end_date__lt=event.start_date) if city and _city(e) == city]
+    asked = {name.casefold() for name in event.lodging_inquiries.values_list('hotel_name', flat=True)}
+    found = {}
+    # The newest event comes first and gives the details; the picks of all years are added up.
+    for hotel in (LodgingInquiry.objects.filter(event__in=earlier).annotate(picked_by=F('picks') + Count('votes'))
+                  .filter(picked_by__gt=0).select_related('event').order_by('-event__end_date')):
+        if hotel.hotel_name.casefold() not in asked:
+            found.setdefault(hotel.hotel_name.casefold(), {'hotel': hotel, 'picks': 0})['picks'] += hotel.picked_by
+    return sorted(found.values(), key=lambda f: -f['picks'])[:5]
 
 
 # --- the clock ------------------------------------------------------------------
@@ -291,7 +318,7 @@ def delete_finished_messages(today):
 def run_housekeeping(now=None):
     """Remind quiet hotels once, give up on them later, and warn as holds run out."""
     now = now or timezone.now()
-    done = {'reminded': 0, 'no_reply': 0, 'warned': 0, 'expired': 0, 'pictures': 0, 'messages_deleted': 0}
+    done = {'reminded': 0, 'no_reply': 0, 'warned': 0, 'expired': 0, 'pictures': 0, 'rooms_deleted': 0}
 
     # A safety net for pictures never tried, for instance if the server restarted mid-fetch.
     for inq in LodgingInquiry.objects.filter(thumbnail_checked_at__isnull=True).exclude(hotel_url='')[:10]:
@@ -336,5 +363,5 @@ def run_housekeeping(now=None):
             inq.save(update_fields=['warned_24h'])
             _notice(inq, f'The hold at {inq.hotel_name} ends in under 24 hours.', 'warning')
             done['warned'] += 1
-    done['messages_deleted'] = delete_finished_messages(now.date())
+    done['rooms_deleted'] = delete_finished_rooms(now.date())
     return done

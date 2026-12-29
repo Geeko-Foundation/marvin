@@ -1,17 +1,24 @@
+import html
 import io
+import re
 from datetime import date
 from decimal import Decimal
 
+import markdown
 from django.contrib.auth.models import User
 from django.core.checks import run_checks
 from django.db import connection
+from django.template.loader import render_to_string
 from django.test import SimpleTestCase, TestCase, override_settings, skipUnlessDBFeature
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django_otp.oath import totp
 from django_otp.plugins.otp_totp.models import TOTPDevice
+from pypdf import PdfReader
 
+from marvin.branding import branding
+from payments.models import PaymentRecord
 from profile.audit_log import AuditLogEntry
 from tsp.models import AgreementSignature, Document, DocumentKind, Event, Expense, RequestState, TravelRequest
 from tsp.services import agreement
@@ -132,6 +139,45 @@ class AgreementTests(TestCase):
         # The text is compressed, so change a byte the seal covers that is not.
         self.assertFalse(intact(pdf.replace(b'ReportLab', b'ReportLaB', 1)))
 
+    def page_one(self):
+        return PdfReader(io.BytesIO(agreement.render(self.tr))).pages[0].extract_text()
+
+    def test_page_one_says_what_was_approved_spent_and_will_be_paid(self):
+        over = Expense.objects.create(
+            request=self.tr, category='lodging', description='Hotel', estimated_amount=300, estimated_currency='EUR',
+            approved_amount=300, approved_currency='EUR', actual_amount=Decimal('342.00'), actual_currency='EUR')
+        text = ' '.join(self.page_one().split())
+        self.assertIn('600.00 EUR 412.50 EUR 412.50 EUR', text)
+        self.assertIn('300.00 EUR 342.00 EUR 300.00 EUR', text)  # never more than was approved
+        self.assertIn('Total 900.00 EUR 754.50 EUR 712.50 EUR', text)
+        self.assertNotIn('Advance', text)
+        PaymentRecord.objects.create(content_object=self.tr, gateway_id='manual', amount=200, currency='EUR', purpose='advance',
+                                     recipient_name='x', recipient_email='x@example.org', reference='T', status='completed')
+        self.assertIn('Advance already paid 200.00 EUR Left to be paid 512.50 EUR', ' '.join(self.page_one().split()))
+        PaymentRecord.objects.update(amount=800)
+        self.assertIn('To be paid back 87.50 EUR', ' '.join(self.page_one().split()))
+        over.actual_amount = None
+        over.save()
+        self.assertIn('Total 900.00 EUR 412.50 EUR -', ' '.join(self.page_one().split()))
+        # No rate was fixed for this currency, so nothing is promised until finance has looked at it.
+        over.actual_amount, over.actual_currency = 8000, 'CZK'
+        over.save()
+        text = ' '.join(self.page_one().split())
+        self.assertIn('300.00 EUR 8,000.00 CZK finance to settle', text)
+        self.assertIn('Total 900.00 EUR 8,000.00 CZK 412.50 EUR - Advance already paid 800.00 EUR', text)
+        self.assertNotIn('back', text)
+
+    def test_every_word_of_the_terms_and_the_privacy_policy_is_in_the_document(self):
+        """The statement says they are appended, so nothing may get lost, such as a new kind of list."""
+        def squeeze(text):
+            return re.sub(r'[\s•]', '', text)
+        document = squeeze(''.join(p.extract_text() for p in PdfReader(io.BytesIO(agreement.render(self.tr))).pages))
+        for name in ('terms', 'privacy'):
+            source = markdown.markdown(render_to_string(f'legal/{name}.md', branding(None)), extensions=['tables'])
+            for part in re.split(r'</?(?:h\d|p|li|td|th)>', source):
+                with self.subTest(name, part=part):
+                    self.assertIn(squeeze(html.unescape(re.sub(r'<[^>]+>', '', part))), document)
+
     def test_a_wrong_code_signs_nothing(self):
         response = self.sign(token='000000')
         page = response.content.decode()
@@ -249,7 +295,6 @@ class AgreementTests(TestCase):
 
     def test_signing_attaches_receipts_csv_and_files_a_separate_copy_that_a_void_removes(self):
         from django.core.files.base import ContentFile
-        from pypdf import PdfReader
         data = b'%PDF-1.4\n'  # unreadable on purpose: it is still a row, flagged
         Document.objects.create(
             request=self.tr, kind=DocumentKind.RECEIPT, file=ContentFile(data, name='r.pdf'), original_name='r.pdf',

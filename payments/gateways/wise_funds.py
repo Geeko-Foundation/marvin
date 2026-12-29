@@ -16,6 +16,10 @@ working or not confirmed there:
   currency (it serves the standard balance) and stayed ``PENDING_USER`` for verification even after
   the simulated verification; creating an order returned a 500. So no jar has been given its own
   details, and per-jar IBANs cannot be relied on. ``order_receiving_details`` is untested.
+  Details that exist already can be read, though (sandbox, 2026-12-28): ``/v1/.../account-details`` names the
+  balance each set pays into. There only main balances have any, so a jar with its own is unproven.
+* **Renaming a jar** is not in Wise's documentation. The sandbox accepts it on the ``/v4`` path only
+  (2026-12-28: the name changes and nothing else), so callers must cope with a refusal.
 * **Statements are SCA protected.** Both the legacy and the versioned path answered 403 with
   ``x-2fa-approval-result: REJECTED`` for this personal token, so ``list_incoming`` does not work
   here. The incoming-transfer fetch is the only route to a payer's reference.
@@ -137,7 +141,29 @@ class WiseFundsProvider(FundsProvider):
         return self._account(data, receiving_details=details)
 
     def receiving_details_for(self, external_id, currency):
-        return self.order_receiving_details(str(external_id), currency)
+        return self.issued_details().get(str(external_id)) or self.order_receiving_details(str(external_id), currency)
+
+    def issued_details(self):
+        data = self._call('GET', f'/v1/profiles/{self._profile()}/account-details')
+        if not isinstance(data, list):
+            raise ProviderError('Wise returned no list of account details.')
+        found = {}
+        for item in data:
+            if item.get('status') != 'ACTIVE' or item.get('deprecated'):
+                continue   # only an example of what could be ordered, or replaced by newer details
+            lines = {}   # local details first; the international ones add what is missing, such as the BIC
+            for option in item.get('receiveOptions') or []:
+                for detail in option.get('details') or []:
+                    if detail.get('body') and not detail.get('hidden'):
+                        lines.setdefault(detail.get('type'), f'{detail.get("title")}: {" ".join(detail["body"].split())}')
+            if lines:
+                found[str(item.get('balanceId'))] = '; '.join(lines.values())
+        return found
+
+    def rename_account(self, external_id, label):
+        self._call('PATCH', f'/v4/profiles/{self._profile()}/balances/{external_id}', {'name': label})
+        if self.get_account(external_id).label != label:
+            raise ProviderError('Wise kept the old name.')
 
     def order_receiving_details(self, balance_id: str, currency: str) -> str:
         """

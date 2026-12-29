@@ -205,7 +205,7 @@ Each such notification is kept with its details (credit or debit, amount, balanc
 Finance and the committee see **Funding** in the left navigation. Everything is a ledger: rows are never edited or deleted, and a correction is a new row.
 
 - **Set up event funding** (finance): a short wizard that picks the main account, opens the event's account at the provider, and funds it. The account is named like `DE-EUR:opensuse-conference` (country, currency, event name when it was opened); the name does not follow later renames. Closing an event's account is on its page and sweeps what is left back to the main account.
-- **Funding Pools**: reusable account details for events that take donations (USD, GBP and EUR only; 10 per currency). Create one with *Create Inbound Funding Pool*. Donors write the event's reference (shown on its page, like `EVT0042-2`). A payment is matched to the event only when the account, dates and reference agree; anything else waits in **Suspense** for a person. Matched donations are moved into the event's account (**sweep**), converted if the currencies differ.
+- **Funding Pools**: reusable account details for events that take donations (USD, GBP and EUR only; 10 per currency). Create one with *Create Inbound Funding Pool*. *Add an account that has bank details* puts an existing account into the pool, for example the one of a finished event once it is closed here: it is renamed to the next free name (`Pool EUR 02`), rests for 45 days and then serves another event. Do not delete an account that has bank details at the provider, because they cannot be brought back. Donors write the event's reference (shown on its page, like `EVT0042-2`). A payment is matched to the event only when the account, dates and reference agree; anything else waits in **Suspense** for a person. Matched donations are moved into the event's account (**sweep**), converted if the currencies differ.
 - **Budget**: where the event has a budget, its account page shows funded money, other money (donations) and what is still to cover. Funding past the budget (donations count) warns and needs a tick; an excess caused by funding can be returned to the main account in one step, while excess from donations is simply shown. `FUNDS_EVENT_BUDGET` names the host function that supplies the budget.
 - **Reconciliation**: the ledger is compared with the provider's balances weekly, and on each balance notification. Every credit and debit the provider reports is listed, and one Marvin did not make (for example money moved in the provider's own app) raises an alert at once. A difference is never corrected silently: it leaves a *disagreement* line on the account's ledger, alerts finance and the committee, and stays open until finance corrects it with a reason, which adds a *correction* line.
 
@@ -257,6 +257,7 @@ python manage.py seed_data --force    # Flush DB and reload demo data
 python manage.py check                # Validate project configuration
 python manage.py check --deploy       # The same plus what a live site needs, such as the signing key
 python manage.py funds_reconcile      # Compare the ledger with the provider (see Funding)
+python manage.py daily_backup         # Make today's backup, if there is none yet (see Backups)
 python manage.py runserver            # Start dev server
 ```
 
@@ -304,6 +305,9 @@ There are two settings modules:
 | `DATABASE_USER`, `DATABASE_PASSWORD` | PostgreSQL credentials in production (see PostgreSQL) |
 | `DATABASE_NAME`, `DATABASE_HOST`, `DATABASE_PORT` | Only when they differ from `marvin`, `localhost`, `5432` |
 | `MEDIA_ROOT` | Where uploaded documents are stored |
+| `BACKUP_S3_BUCKET`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_ACCESS`, `BACKUP_S3_SECRET` | Where the daily backups go (see Backups); none are made without a bucket |
+| `BACKUP_S3_BACKEND` | Only for a storage other than S3: the storage class to use |
+| `BACKUP_GPG_RECIPIENT` | The key the backups are encrypted for |
 | `EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | SMTP mail (STARTTLS on port 587) |
 | `SITE_BASE_URL` | Public site URL for links in emails |
 | `USE_WISE` | `false` runs without Wise: no bank step at sign-up, payments recorded by hand |
@@ -332,6 +336,26 @@ CI runs the whole test suite against both SQLite and PostgreSQL. To run it again
 ```bash
 DJANGO_SETTINGS_MODULE=marvin.ci_settings python manage.py test
 ```
+
+### Backups
+
+Once a day, `manage.py daily_backup` puts an encrypted copy of the database and of the uploaded files in an S3 bucket and keeps the newest 30 of each. `marvin-housekeeping.service` runs it every hour: the first run after midnight makes the copy, and a failed one is tried again an hour later. Superusers get an email when it fails, at most once a day. Nothing happens until `BACKUP_S3_BUCKET` is set, and nothing is ever uploaded unencrypted.
+
+The server needs `gpg` and `pg_dump` (the version of the database or newer). To set it up:
+
+1. On your own computer, not on the server, make a key: `gpg --quick-generate-key marvin-backups default default never`. Without its private half nobody can read the backups, so keep a copy of it somewhere safe.
+2. Export the public half with `gpg --armor --export marvin-backups > marvin-backups.asc`, copy that file to the server and run `gpg --import marvin-backups.asc` there, as the user Marvin runs as.
+3. Make a private bucket and set the `BACKUP_S3_*` values and `BACKUP_GPG_RECIPIENT=marvin-backups` in `.env`.
+4. Run `python manage.py daily_backup`, then `python manage.py listbackups`.
+
+To restore, on a machine that has the private key and the same `BACKUP_S3_*` values, with an empty database (each command asks for the passphrase of the key):
+
+```bash
+python manage.py dbrestore --decrypt --uncompress
+python manage.py mediarestore --decrypt --uncompress
+```
+
+`.env` is not in the backups. Keep a copy of it in a safe place too.
 
 ### Railway
 

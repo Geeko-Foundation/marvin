@@ -1,5 +1,6 @@
 from django import forms
 from django.contrib.auth.models import User
+from django_otp import match_token
 
 from marvin.validators import BANK, NAME, PHONE, POSTCODE, line, restrict
 from profile.countries import COUNTRIES, STATE_CODES, normalise_country, state_code
@@ -9,6 +10,7 @@ from profile.services.wise_recipient import (
     METHOD_FOR_CURRENCY,
     currency_for_method,
 )
+from profile.two_factor import has_authenticator
 
 # The one list of currencies: bank accounts, expenses and event budgets all use it.
 CURRENCY_CHOICES = [
@@ -225,6 +227,11 @@ class WiseRecipientForm(forms.Form):
         label='Current password',
         widget=forms.PasswordInput(attrs={'class': INPUT_CLASS, 'autocomplete': 'current-password'}),
     )
+    otp_code = forms.CharField(
+        required=False,
+        label='Code from your authenticator app',
+        widget=forms.TextInput(attrs={'class': INPUT_CLASS, 'autocomplete': 'one-time-code', 'inputmode': 'numeric', 'maxlength': 8}),
+    )
 
     def __init__(self, *args, profile=None, **kwargs):
         """Pre-select banking method and currency from an existing profile when present."""
@@ -283,6 +290,15 @@ class WiseRecipientForm(forms.Form):
             raise forms.ValidationError(
                 f'{BankingMethod(method).label} accounts must be {readable}.'
             )
+        # Last, because a code works only once: a typo elsewhere must not use it up.
+        if self.profile and self.profile.has_had_payout_account() and not self.errors:
+            user, code = self.profile.user, (cleaned.get('otp_code') or '').replace(' ', '')
+            if not has_authenticator(user):
+                self.add_error('otp_code', 'Set up your authenticator app first.')
+            elif not code:
+                self.add_error('otp_code', 'Enter the code from your authenticator app.')
+            elif match_token(user, code) is None:
+                self.add_error('otp_code', 'That code did not work. Wait for a new one and try again.')
         return cleaned
 
 

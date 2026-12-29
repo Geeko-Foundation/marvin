@@ -35,6 +35,7 @@ from django.views.decorators.http import require_POST
 from django_otp import devices_for_user, match_token
 from django_tables2 import RequestConfig
 
+from marvin.mail import absolute_url, send_email
 from marvin.validators import spreadsheet_safe
 from payments.models import PaymentRecord
 from profile.audit_log import AuditLogEntry
@@ -42,12 +43,14 @@ from profile.audit_log import record as audit
 from profile.decorators import get_profile
 from profile.forms import CURRENCY_CHOICES, OnboardingPersonalForm, WiseRecipientForm
 from profile.groups import GROUP_FINANCE, GROUP_REQUESTER, GROUP_TSP
+from profile.models import UserProfile
 from profile.views import ask_to_confirm_email
 from profile.services.wise_banking_options import bank_choices, branch_choices
 from profile.services.wise_recipient import (
     RETURN_TO_SESSION_KEY,
     banking_session_payload,
     check_wise_recipient,
+    clear_wise_recipient,
 )
 from profile.services.wise_verification import (
     SESSION_KEY,
@@ -57,7 +60,7 @@ from profile.services.wise_verification import (
     run_verification_step,
     verification_state,
 )
-from tsp.accounts import activation_token, send_activation_email
+from tsp.accounts import activation_token, is_payout_change_link, send_activation_email, send_payout_change_link
 from tsp.decorators import group_required, login_required, staff_or_owner, wise_required
 from tsp.forms import (
     AcceptForm,
@@ -102,11 +105,11 @@ from tsp.services.state_machine import (
 from tsp.tables import EventTable, RequestTable, UserTable
 
 
-def _is_safe_redirect(request, url):
-    """Only back into this site, never on to a link someone planted."""
-    return bool(url) and url_has_allowed_host_and_scheme(
-        url, allowed_hosts={request.get_host()}, require_https=request.is_secure(),
-    )
+def _safe_next(request, url, fallback=''):
+    """``url`` when it leads back into this site, never on to a link someone planted; else ``fallback``."""
+    if url and url_has_allowed_host_and_scheme(url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        return url
+    return fallback
 
 
 # Ten wrong passwords from one address lock that address out of the account.
@@ -162,14 +165,22 @@ def _under_limit(key, limit, window_seconds):
     return _count_one(key, window_seconds) <= limit
 
 
+def _bank_tries_used_up(user) -> bool:
+    """
+    Asked before a bank form is even checked: its errors tell a right password from a wrong one, so whoever has
+    used up the day's tries must not see them.
+    """
+    return _count(f'bank-setup:{user.pk}', BANK_SETUP_WINDOW_SECONDS) >= BANK_SETUP_LIMIT
+
+
 def _counts_as_bank_attempt(form):
     """
     A bank setup try, or a wrong current password typed into one.
 
-    Wrong passwords count too, so the form cannot be used to guess the
+    Wrong passwords and codes count too, so the form cannot be used to guess the
     password of whoever left their session open.
     """
-    return form.is_valid() or bool(form.data.get('current_password') and 'current_password' in form.errors)
+    return form.is_valid() or any(form.data.get(name) and name in form.errors for name in ('current_password', 'otp_code'))
 
 
 def _client_address(request):
@@ -201,9 +212,7 @@ def legal_page(request, name):
 def terms_accept(request):
     """Ask someone who has not agreed to the current terms to do so, then send them on."""
     profile = get_profile(request.user)
-    target = request.POST.get('next') or request.GET.get('next') or ''
-    if not url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
-        target = reverse('dashboard')
+    target = _safe_next(request, request.POST.get('next') or request.GET.get('next'), reverse('dashboard'))
     if profile.has_accepted_terms():
         return redirect(target)
     error = False
@@ -232,10 +241,7 @@ def login_view(request):
         elif form.is_valid():
             limits.delete(_window_key(failures_key, LOGIN_LOCK_SECONDS))
             login(request, form.get_user())
-            next_url = request.POST.get('next') or request.GET.get('next')
-            if _is_safe_redirect(request, next_url):
-                return redirect(next_url)
-            return redirect(settings.LOGIN_REDIRECT_URL)
+            return redirect(_safe_next(request, request.POST.get('next') or request.GET.get('next'), settings.LOGIN_REDIRECT_URL))
         elif User.objects.filter(username__iexact=username).exists():
             # Names with no account are not counted, so made-up ones cannot
             # fill the counters and push a real account's count out.
@@ -393,9 +399,9 @@ def signup_banking(request):
     """Sign-up wizard step 3: collect Wise banking details (session-only, not stored)."""
     profile = get_profile(request.user)
     recreate = request.GET.get('recreate') == '1' or request.POST.get('recreate') == '1'
-    return_to = request.GET.get('return_to') or request.POST.get('return_to')
+    return_to = _safe_next(request, request.GET.get('return_to') or request.POST.get('return_to'))
 
-    if _is_safe_redirect(request, return_to):
+    if return_to:
         request.session[RETURN_TO_SESSION_KEY] = return_to
     if request.method == 'GET':
         # Opening the form again means starting over, so bank details from an
@@ -405,14 +411,17 @@ def signup_banking(request):
     if not profile.is_profile_complete():
         return redirect('signup_profile')
 
-    if profile.is_wise_recipient_ready() and not recreate:
+    # Whoever has a working account asks finance to delete it first, see payout_change_request.
+    if profile.is_wise_recipient_ready():
         return redirect('signup_complete')
 
-    if request.method == 'POST':
+    if request.method == 'POST' and _bank_tries_used_up(request.user):
+        messages.error(request, BANK_SETUP_REFUSED)
+        form = WiseRecipientForm(profile=profile)
+    elif request.method == 'POST':
         form = WiseRecipientForm(request.POST, profile=profile)
-        if _counts_as_bank_attempt(form) and not _under_limit(
-                f'bank-setup:{request.user.pk}', BANK_SETUP_LIMIT, BANK_SETUP_WINDOW_SECONDS):
-            form.add_error(None, BANK_SETUP_REFUSED)
+        if _counts_as_bank_attempt(form):
+            _count_one(f'bank-setup:{request.user.pk}', BANK_SETUP_WINDOW_SECONDS)
         if form.is_valid():
             state = init_verification_state(banking=banking_session_payload(form.cleaned_data))
             state['started_at'] = time.time()
@@ -498,7 +507,8 @@ def signup_banking_step(request):
     profile = get_profile(request.user)
     state = verification_state(request.session)
 
-    if not state:
+    # The second case is a check that was left open elsewhere while an account was set up here.
+    if not state or profile.is_wise_recipient_ready():
         return JsonResponse({'error': 'Verification not started. Go back to banking step.'}, status=400)
 
     step_id = request.POST.get('step')
@@ -523,7 +533,7 @@ def signup_banking_step(request):
         return JsonResponse({
             'step': step_id,
             'status': 'error',
-            'message': str(exc),
+            'message': exc.message,
         }, status=422)
 
     request.session[SESSION_KEY] = state
@@ -556,6 +566,71 @@ def signup_complete(request):
         return redirect('signup_banking')
 
     return render(request, 'tsp/signup/complete.html', {'wizard_step': 4})
+
+
+@wise_required
+@group_required(GROUP_REQUESTER)
+@require_POST
+def payout_change_request(request):
+    """
+    First step to being paid to another account: a link in the owner's inbox, in case it was not them.
+
+    Then finance is asked to delete the current account, and only after that can another one be entered,
+    with the password and a fresh code.
+    """
+    profile = get_profile(request.user)
+    if profile.is_wise_recipient_ready() and not profile.payout_change_requested_at:
+        if (_under_limit(f'payout-change:{request.user.pk}', BANK_SETUP_LIMIT, BANK_SETUP_WINDOW_SECONDS)
+                and send_payout_change_link(request, profile)):
+            messages.success(request, f'We have emailed {request.user.email} a link. Open it to confirm that it was you.')
+        else:
+            messages.error(request, 'We could not send the email. Please try again tomorrow, or contact finance.')
+    return redirect('profile')
+
+
+@wise_required
+@group_required(GROUP_REQUESTER)
+def payout_change_confirm(request, token):
+    """The link in that email. It works only for its owner, signed in, so a mail scanner opening it changes nothing."""
+    profile = get_profile(request.user)
+    if not is_payout_change_link(token, profile):
+        messages.error(request, 'That link has expired or was already used. Ask for a new one here.')
+    elif not profile.payout_change_requested_at:
+        profile.payout_change_requested_at = timezone.now()
+        profile.save(update_fields=['payout_change_requested_at'])
+        audit('profile.payout_change_requested', user=request.user, target=request.user.username)
+        for member in User.objects.filter(groups__name=GROUP_FINANCE, is_active=True).exclude(pk=request.user.pk):
+            send_email(member.email, 'Someone wants to change their bank details', 'email/payout_change_requested.txt',
+                       {'user': member, 'person': request.user, 'url': absolute_url(reverse('dashboard'))})
+        messages.success(request, 'Thank you. Finance has been asked. You get an email once you can enter the new account.')
+    return redirect('profile')
+
+
+@wise_required
+@group_required(GROUP_FINANCE)
+@require_POST
+def payout_change_decide(request, user_pk):
+    """Finance deletes the account of someone who asked for that, or keeps it."""
+    profile = UserProfile.objects.select_related('user').filter(user_id=user_pk, payout_change_requested_at__isnull=False).first()
+    if profile is None:
+        messages.info(request, 'That request has been dealt with already.')
+        return redirect('dashboard')
+    if profile.user_id == request.user.pk:
+        messages.error(request, 'Someone else in finance has to decide about your own bank details.')
+        return redirect('dashboard')
+    name = profile.user.get_full_name() or profile.user.username
+    deleted = request.POST.get('decision') == 'delete'
+    if deleted:
+        clear_wise_recipient(profile, by=request.user)
+        messages.success(request, f'Deleted. {name} can enter the new account now.')
+    else:
+        profile.payout_change_requested_at = None
+        profile.save(update_fields=['payout_change_requested_at'])
+        audit('profile.payout_change_refused', user=request.user, target=profile.user.username)
+        messages.success(request, f'{name} keeps the current account.')
+    send_email(profile.user.email, 'Your bank details', 'email/payout_change_decided.txt',
+               {'user': profile.user, 'deleted': deleted, 'url': absolute_url(reverse('signup_banking'))})
+    return redirect('dashboard')
 
 
 def _paginate(request, queryset, per_page, param='page'):
@@ -783,6 +858,9 @@ def _finance_sections(request):
         'event_summaries': (event_money := _event_money()),
         'wise_balance': (balance := _wise_balance()),
         'shortfalls': _shortfalls(event_money, balance),
+        'payout_changes': UserProfile.objects.filter(
+            payout_change_requested_at__isnull=False, user__is_active=True,
+        ).select_related('user').order_by('payout_change_requested_at'),
         'needs_budget': Event.objects.filter(
             budget__isnull=True, end_date__gte=timezone.now().date(),
         ).order_by('start_date'),
@@ -986,10 +1064,7 @@ def event_edit(request, pk):
             audit('event.updated', user=request.user, target=event.name,
                   detail=', '.join(form.changed_data) or 'no fields changed')
             messages.success(request, 'Budget saved.' if form_class is EventBudgetForm else 'Event updated.')
-            next_url = request.GET.get('next')
-            if _is_safe_redirect(request, next_url):
-                return redirect(next_url)
-            return redirect('dashboard' if form_class is EventBudgetForm else 'event_list')
+            return redirect(_safe_next(request, request.GET.get('next'), 'dashboard' if form_class is EventBudgetForm else 'event_list'))
     else:
         form = form_class(instance=event)
 
@@ -1029,8 +1104,7 @@ def _proposal_or_message(request, pk):
 
 
 def _back(request):
-    next_url = request.POST.get('next')
-    return redirect(next_url if _is_safe_redirect(request, next_url) else 'event_list')
+    return redirect(_safe_next(request, request.POST.get('next'), 'event_list'))
 
 
 @login_required
@@ -1112,16 +1186,17 @@ def check_wise_account(request):
     auto_recreate = request.POST.get('recreate') == '1'
 
     if auto_recreate:
-        form = WiseRecipientForm(request.POST, profile=profile)
-        if _counts_as_bank_attempt(form) and not _under_limit(
-                f'bank-setup:{request.user.pk}', BANK_SETUP_LIMIT, BANK_SETUP_WINDOW_SECONDS):
+        if _bank_tries_used_up(request.user):
             return JsonResponse({'ready': False, 'message': BANK_SETUP_REFUSED}, status=429)
+        form = WiseRecipientForm(request.POST, profile=profile)
+        if _counts_as_bank_attempt(form):
+            _count_one(f'bank-setup:{request.user.pk}', BANK_SETUP_WINDOW_SECONDS)
         if not form.is_valid():
             return JsonResponse({
                 'ready': False,
                 'needs_recreate': True,
-                'message': (form.errors['current_password'][0] if 'current_password' in form.errors
-                            else 'Invalid bank details.'),
+                'message': next((form.errors[name][0] for name in ('current_password', 'otp_code') if name in form.errors),
+                                'Invalid bank details.'),
                 'errors': form.errors,
             }, status=422)
         banking = banking_session_payload(form.cleaned_data)

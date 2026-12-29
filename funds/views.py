@@ -360,7 +360,9 @@ def close(request, pk):
         messages.error(request, str(exc))
     else:
         audit('funds.account_closed', user=request.user, target=account.label, detail=f'swept {swept} {account.currency}')
-        messages.success(request, f'Closed {account.label}; swept back {swept} {account.currency}.')
+        messages.success(request, f'Closed {account.label}; swept back {swept} {account.currency}.' + (
+            ' If it has bank details, do not delete it at the provider: add it to the Funding Pools for the next event.'
+            if _can_move(account) else ''))
     return redirect('funds:account', pk=pk)
 
 
@@ -456,6 +458,30 @@ def pool_create(request):
     return render(request, 'funds/pool_create.html', {
         'choices': choices, 'currencies': allowed, 'enabled': getattr(settings, 'FUNDS_INBOUND_ENABLED', False),
         'posted': request.POST or {'event': request.GET.get('event', '')},
+    })
+
+
+@finance_required
+def pool_add(request):
+    """Put an account that already has payment details, such as a finished event's, into the pool."""
+    if request.method == 'POST':
+        try:
+            slot, renamed = pool_module.add(request.POST.get('external_id', ''))
+        except pool_module.PoolError as exc:
+            messages.error(request, str(exc))
+            return redirect('funds:pool_add')
+        audit('funds.pool_account_added', user=request.user, target=slot.label, detail=f'{slot.provider} {slot.external_id}')
+        messages.success(request, f'{slot.label} is in the funding pools now.')
+        if not renamed:
+            messages.warning(request, f'The provider did not take the new name. Rename the account to "{slot.label}" there.')
+        return redirect('funds:pool')
+    found, error = [], ''
+    try:
+        found = pool_module.reusable()
+    except pool_module.PoolError as exc:
+        error = str(exc)
+    return render(request, 'funds/pool_add.html', {
+        'found': found, 'error': error, 'rest_days': pool_module.quarantine().days,
     })
 
 

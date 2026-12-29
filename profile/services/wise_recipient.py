@@ -174,19 +174,20 @@ def format_payee_summary(payee: dict, profile: UserProfile) -> str:
     return f'{currency} · {holder}'
 
 
-def clear_stale_wise_recipient(profile: UserProfile) -> None:
+def clear_wise_recipient(profile: UserProfile, by=None) -> None:
     """
-    Remove Wise account linkage when the remote recipient no longer exists.
+    Remove the Wise account linkage: the remote recipient no longer exists, or finance (``by``) deletes it on request.
 
     The banking method stays, so setting up the next account is still
     treated as a change: it asks for the password and is logged.
     """
     if profile.wise_account_id:
-        record('profile.payout_account_cleared', user=profile.user, target=profile.user.username,
-               detail=f'Wise recipient {profile.wise_account_id} no longer usable')
+        record('profile.payout_account_cleared', user=by or profile.user, target=profile.user.username,
+               detail=f'Wise recipient {profile.wise_account_id} ' + ('deleted on request' if by else 'no longer usable'))
     profile.wise_account_id = None
     profile.wise_recipient_verified_at = None
-    profile.save(update_fields=['wise_account_id', 'wise_recipient_verified_at'])
+    profile.payout_change_requested_at = None
+    profile.save(update_fields=['wise_account_id', 'wise_recipient_verified_at', 'payout_change_requested_at'])
 
 
 def _account_missing_error(exc: WiseApiError) -> bool:
@@ -221,7 +222,7 @@ def recreate_wise_recipient(profile: UserProfile, banking: dict) -> dict:
             'ready': False,
             'recreated': False,
             'needs_recreate': True,
-            'message': f'Recreation failed: {exc}',
+            'message': f'Recreation failed: {exc.message}',
         }
 
 
@@ -250,7 +251,7 @@ def check_wise_recipient(
 
     if not profile.wise_recipient_verified_at:
         if auto_recreate and banking:
-            clear_stale_wise_recipient(profile)
+            clear_wise_recipient(profile)
             return recreate_wise_recipient(profile, banking)
         return {
             'ready': False,
@@ -278,7 +279,7 @@ def check_wise_recipient(
     except WiseApiError as exc:
         if _account_missing_error(exc):
             stale_id = profile.wise_account_id
-            clear_stale_wise_recipient(profile)
+            clear_wise_recipient(profile)
             if auto_recreate and banking:
                 result = recreate_wise_recipient(profile, banking)
                 result['stale_account_id'] = stale_id
@@ -296,6 +297,6 @@ def check_wise_recipient(
         return {
             'ready': False,
             'account_id': profile.wise_account_id,
-            'message': str(exc),
+            'message': exc.message,
             'summary': profile.banking_summary(),
         }

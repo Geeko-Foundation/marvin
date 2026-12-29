@@ -4,11 +4,12 @@ from unittest import mock
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.cache import cache, caches
-from django.test import TestCase, override_settings
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from profile.groups import GROUP_FINANCE, GROUP_REQUESTER
 from tsp.tests import make_requester, make_user
+from tsp.views import _safe_next
 
 
 def link_in(message):
@@ -212,3 +213,17 @@ class EmailFloodTests(TestCase):
         self.client.force_login(make_requester('linkowner'))
         self.assertEqual(self.client.get(reverse('logout')).status_code, 405)
         self.assertIn('_auth_user_id', self.client.session)
+
+
+class SafeNextTests(SimpleTestCase):
+    """Every page that sends people on to an address from the request asks this first."""
+
+    def test_only_addresses_on_this_site_are_followed(self):
+        request = RequestFactory().get('/')
+        for url in ('/reports/?status=paid', 'http://testserver/profile/'):
+            self.assertEqual(_safe_next(request, url, '/home/'), url)
+        for url in (None, '', 'https://evil.example/x', '//evil.example/x', '///evil.example', '/\\evil.example', 'http:evil.example',
+                    'https:/evil.example', ' https://evil.example', '\thttps://evil.example', 'javascript:alert(1)',
+                    'http://testserver@evil.example/', 'http://testserver.evil.example/'):
+            with self.subTest(url=url):
+                self.assertEqual(_safe_next(request, url, '/home/'), '/home/')

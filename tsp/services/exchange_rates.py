@@ -47,6 +47,10 @@ class RateSummary:
     window_end: date
 
 
+# Why ExchangeRate-API may refuse, from its documentation.
+REFUSALS = ('unsupported-code', 'malformed-request', 'invalid-key', 'inactive-account', 'quota-reached')
+
+
 def supported_currencies():
     from tsp.forms import CURRENCY_CHOICES
     return [code for code, _ in CURRENCY_CHOICES]
@@ -86,7 +90,8 @@ def refresh_latest():
         logger.warning('Could not fetch today\'s exchange rates: %s', type(exc).__name__)
         return 0
     if data.get('result') != 'success':
-        logger.warning('ExchangeRate-API refused the request: %s', data.get('error-type'))
+        # Only a reason we know: the answer is to a request that carried the key, so it is not logged as it came.
+        logger.warning('ExchangeRate-API refused the request: %s', next((r for r in REFUSALS if r == data.get('error-type')), 'unknown reason'))
         return 0
 
     updated = datetime.fromtimestamp(data['time_last_update_unix'], tz=dt_timezone.utc)

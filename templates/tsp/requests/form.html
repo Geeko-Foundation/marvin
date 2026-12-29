@@ -96,6 +96,10 @@
           <label class="label" for="{{ banking_form.current_password.id_for_label }}"><span class="label-text">Current password</span></label>
           {{ banking_form.current_password }}
         </div>
+        <div class="form-control">
+          <label class="label" for="{{ banking_form.otp_code.id_for_label }}"><span class="label-text">{{ banking_form.otp_code.label }}</span></label>
+          {{ banking_form.otp_code }}
+        </div>
       </div>
       <div class="flex flex-wrap gap-2 mt-4">
         <button type="button" id="recreate-account-btn" class="btn btn-primary btn-sm">
@@ -124,7 +128,7 @@
           {{ form.event }}{{ form.event.errors }}
           <div aria-live="polite">
             <div id="already-applied" class="hidden mt-2">
-              <div class="alert alert-warning"><span>You already have a request for this event: <a class="link"></a>. Edit that one, or cancel it before applying again.</span></div>
+              <div class="alert alert-warning"><span>You already have a request for this event: {% for event_id, taken in applied.items %}<a class="link hidden" href="{{ taken.url }}" data-event="{{ event_id }}">{{ taken.reference }}</a>{% endfor %}. Edit that one, or cancel it before applying again.</span></div>
             </div>
           </div>
         </div>
@@ -203,7 +207,6 @@
 
 {% block extra_js %}
 {{ event_categories|json_script:"event-categories" }}
-{{ applied|json_script:"applied" }}
 {{ payout|json_script:"payout" }}
 <script>
   // Each event offers its own categories, so the choices follow the chosen event.
@@ -220,15 +223,12 @@
   document.querySelector('[name="event"]')?.addEventListener('change', showEventCategories);
 
   // Said when the event is chosen, not after the whole form is filled in.
-  const appliedByEvent = JSON.parse(document.getElementById('applied').textContent);
   function showAlreadyApplied() {
-    const existing = appliedByEvent[document.querySelector('[name="event"]')?.value];
+    const event = document.querySelector('[name="event"]')?.value;
     const note = document.getElementById('already-applied');
-    note.classList.toggle('hidden', !existing);
-    if (!existing) return;
-    const link = note.querySelector('a');
-    link.textContent = existing.reference;
-    link.href = existing.url;
+    const links = [...note.querySelectorAll('[data-event]')];
+    links.forEach(link => link.classList.toggle('hidden', link.dataset.event !== event));
+    note.classList.toggle('hidden', links.every(link => link.classList.contains('hidden')));
   }
   document.querySelector('[name="event"]')?.addEventListener('change', showAlreadyApplied);
 

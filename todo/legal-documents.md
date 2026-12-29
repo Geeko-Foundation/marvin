@@ -15,9 +15,9 @@ once all payments for it are completed. The code does not do that yet: `chat.Mes
 
 ## Tasks
 
-- [x] ~~**T1: Delete chat messages after the event once payments are complete.**~~ Done: `delete_finished_messages` in
+- [x] ~~**T1: Delete chat messages after the event once payments are complete.**~~ Done: `delete_finished_rooms` in
   `chat/services.py`, called by `run_housekeeping`. It waits until claims for the event have closed, and a request still in
-  `submitted_for_payment` holds its event's messages; rooms, members and votes stay (T4). Tests: `MessageRetentionTests`.
+  `submitted_for_payment` holds its event's rooms. Tests: `RoomRetentionTests`.
   - *Suggestion:* add a step to `run_housekeeping` in `chat/services.py` (the hourly command). For each room whose
     `event.end_date` has passed and whose event has no request in `submitted_for_payment` with an unsettled payment
     (use `SETTLED_PAYMENT_STATUSES` in `tsp/models.py`), delete its `Message` rows. Keep the `Room` row, or delete
@@ -35,7 +35,8 @@ once all payments for it are completed. The code does not do that yet: `chat.Mes
     lawful bases. If forks should set them, move the values to `BRAND_*` settings and the context processor in
     `marvin/branding.py`.
 
-- [ ] **T4: Decide retention for room records and hotel inquiries.** Members, opt-outs, poll picks and hotel
+- [x] ~~**T4: Decide retention for room records and hotel inquiries.**~~ Done: rooms are deleted together with their
+  messages, only the number of picks per hotel stays, and hotel inquiries are kept with the event. Members, opt-outs, poll picks and hotel
   contact emails have no deletion rule yet.
   - *Suggestion:* none yet, needs a decision on how long to keep them; then delete them in the same housekeeping
     step as T1 and fill in the privacy policy's retention list.

@@ -64,6 +64,8 @@ class UserProfile(AuditModel):
     banking_currency = models.CharField(max_length=3, default='EUR')
     wise_account_id = models.PositiveIntegerField(blank=True, null=True)
     wise_recipient_verified_at = models.DateTimeField(blank=True, null=True)
+    # Set while they wait for finance to delete this account, so that they can enter another one.
+    payout_change_requested_at = models.DateTimeField(blank=True, null=True)
     # The terms version this person last agreed to, and when. Empty until they have.
     terms_version = models.CharField(max_length=20, blank=True)
     terms_accepted_at = models.DateTimeField(blank=True, null=True)

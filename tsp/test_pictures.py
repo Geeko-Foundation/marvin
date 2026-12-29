@@ -32,7 +32,7 @@ class AvatarTests(TestCase):
         self.assertEqual(served['Content-Type'], 'image/jpeg')
         self.assertContains(self.client.get(reverse('profile')), reverse('avatar', args=[self.user.pk]) + '?v=')
         self.user.refresh_from_db()
-        self.assertTrue(person(self.user)['avatar'].startswith(reverse('avatar', args=[self.user.pk])))
+        self.assertEqual(person(self.user)['avatar'], int(self.user.profile.avatar_at.timestamp()))
 
     def test_something_that_is_not_a_picture_is_refused(self):
         bad = SimpleUploadedFile('x.png', b'<script>alert(1)</script>', content_type='image/png')

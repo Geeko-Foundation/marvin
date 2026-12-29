@@ -190,5 +190,5 @@ class BeforeSigningTests(ReceiptCase):
         _, report = agreement.render_with_report(self.tr)
         document = self.tr.documents.get()
         self.assertEqual(report.csv.decode().splitlines()[1].split(','), [
-            receipts.receipt_id(document), 'h.png', '2', 'EUR', '180.00', self.expense.get_category_display(),
+            receipts.receipt_id(document), 'receipt', 'h.png', '2', 'EUR', '180.00', self.expense.get_category_display(),
             'Hotel Adler', '2099-05-02', ''])

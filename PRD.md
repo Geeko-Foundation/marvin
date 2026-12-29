@@ -492,8 +492,9 @@ The request list (`/requests/`) keeps its Open and Closed tabs and status filter
 
 ### 7.12 Reimbursement Agreement
 
-- The requester signs in Marvin (`/requests/<id>/agreement/`), as the last step before submitting for payment: they read the agreement as a PDF with the actual costs and the uploaded receipts, tick the box and type a code from their authenticator app
-- Marvin adds a signature record page, seals the PDF with the organisation's certificate and files it with the documents. A signed form cannot be uploaded by hand
+- The requester signs in Marvin (`/requests/<id>/agreement/`), as the last step before submitting for payment: they read the agreement as a PDF, tick the box and type a code from their authenticator app
+- Page 1 shows what was approved, spent and will be paid for every cost, and any advance already paid, then all receipts in one table with the page each is on, then the agreement with the signature under it. When that does not fit on one page, the signature goes above the receipt table, so it is still on page 1. The receipts follow, then notes about them, and the full terms and conditions and privacy policy in small print
+- Marvin adds a signature record page at the end, seals the PDF with the organisation's certificate and files it with the documents. A signed form cannot be uploaded by hand
 - Signing waits until every receipt has a total and a currency. Files that cannot be read, receipts shrunk a lot and sums that do not match are listed on the request page before signing
 - Changing the actual costs, or adding, changing or removing a receipt or invoice, removes the signed agreement, so it has to be signed again
 - `/requests/<id>/form/` is a printable copy, not something to sign
@@ -659,7 +660,7 @@ PAYMENTS_PERMISSION_CHECK = 'profile.permissions.finance_can_process_payments'
 5. Cancel the test transfer
 6. Save verification to the profile
 
-Changing an existing payout account requires the current password, is rate limited, and is recorded in the audit log with an email to the account owner.
+Nobody can swap a working payout account alone. The owner confirms the wish by a link in their email, finance deletes the old account on the dashboard (or keeps it), and only then can the owner enter the new one, with their password and a fresh code from their authenticator app. Tries are limited to five a day, and every step is recorded in the audit log.
 
 ### 10.3 Paying
 
@@ -705,7 +706,7 @@ Wise or any other bank holds the foundation's money. `funds` keeps Marvin's own 
 | **Give each event its own account** | A setup wizard (finance) picks the main account, opens the event's account at the provider and funds it from the main balance. The account is named like `DE-EUR:opensuse-conference` (country, currency, event name when it was opened) and the name does not follow later renames |
 | **Fund and close** | Finance moves money between the main account and the event's account. Closing an event's account sweeps what is left back to the main account, and is refused while the event still has open payments (`FUNDS_CLOSE_CHECKS`) |
 | **Compare with the budget** | Where the event has a budget, its account page shows funded money, other money (donations) and what is still to cover. Funding past the budget warns and needs a tick. An excess caused by funding can be returned in one step; an excess from donations is only shown |
-| **Take donations** | Reusable *funding pool* accounts carry donations for one event at a time. Donors write the event's reference (`EVT0042-7`, the event code and a check digit, so a mistyped one is rejected). Pool accounts exist for USD, GBP and EUR only, up to 10 per currency, and are created only when none is free |
+| **Take donations** | Reusable *funding pool* accounts carry donations for one event at a time. Donors write the event's reference (`EVT0042-7`, the event code and a check digit, so a mistyped one is rejected). Pool accounts exist for USD, GBP and EUR only, up to 10 per currency, and are created only when none is free. Finance can add an account that already has bank details, such as the one of a finished event: it is renamed, rests, and then serves another event. No account is ever deleted at the bank, because lost bank details cannot be brought back |
 | **Match, never guess** | A payment is attributed to an event only when the account, the dates and the reference all agree. Anything else is held in *Suspense* for a person to decide |
 | **Sweep** | Matched donations move from the pool account into the event's account, converted if the currencies differ. Each credit is one movement keyed on the credit itself, so a retry or a repeated webhook cannot move it twice. A failed sweep leaves the money where it is and raises an alert, and the weekly job tries it again |
 | **Reconcile** | A weekly check, and one when the provider reports a balance change, compares the ledger with the provider's balance for each account. See 10A.3 |
@@ -888,6 +889,7 @@ Each kind below can be muted per user. Anything not listed, such as a payment co
 | `fetch_exchange_rates` | Store daily reference rates |
 | `send_claim_reminders [--dry-run] [--days ...]` | Email approaching claim deadlines |
 | `clean_sessions` | Delete ended sessions and abandoned bank details (hourly, from `marvin-housekeeping.service`) |
+| `daily_backup` | Once a day, put an encrypted copy of the database and the uploads in the backup bucket and keep the newest 30 (from `marvin-housekeeping.service`) |
 | `verify_wise_recipient` | Check a user's Wise recipient |
 | `createsuperuser`, `check` | Standard Django commands |
 

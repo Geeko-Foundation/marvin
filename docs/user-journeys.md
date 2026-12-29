@@ -88,7 +88,7 @@ Setting it up is allowed even if onboarding is unfinished, so nobody gets bounce
 | Personal details | Edited on the page |
 | Change email | A link goes to the **new** address. After it is confirmed, the old address gets a notice, so the owner learns if it wasn't them |
 | Change password | Only through an emailed link, so someone at an unlocked screen can't lock the owner out |
-| Payout account | Shows Wise status (recipient ID, verification date), never bank numbers. Changing it needs the current password and is rate limited (5 per day) |
+| Payout account | Shows Wise status (recipient ID, verification date), never bank numbers. "Change bank details" emails a link to confirm; finance then deletes the old account, and the new one needs the current password and an authenticator code (5 tries per day) |
 | Notifications | Opt in to browser push, and mute individual kinds of alert (see [section 10](#10-who-hears-about-what)). Each person sees only the kinds that apply to their roles |
 
 **Admin.** The Django admin at `/admin/` is where groups, organisers and other raw data are managed.
@@ -224,7 +224,7 @@ do it if the requester is also in Finance.
 - **Claim deadline:** the event's `reimbursements_open_until`, or 30 days after it ends
   (`REIMBURSEMENT_WINDOW_DAYS`). Reminder emails go out 14, 7 and 1 days before.
 - **Check account** on the request form confirms the Wise recipient still exists and recreates it
-  if not. Changing the payout account needs the current password.
+  if not. Replacing an account that Wise has dropped needs the current password and an authenticator code.
 - **Print Form** (`/requests/<id>/form/`) is a copy to print. The agreement itself is signed in Marvin.
 - **Comments:** a public thread with reviewers. Internal notes are never shown to the requester.
 - **Cancel** is available until finance has started a payment.

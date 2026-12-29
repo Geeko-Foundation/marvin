@@ -1,6 +1,6 @@
 # {{ app_name }} – Terms and Conditions
 
-Version {{ terms_version }} · Effective 1st of December 2026
+Version {{ terms_version }} · Effective 28th of December 2026
 
 These terms are between you and **{{ org_name }}** a company limited by guarantee registered in England and Wales under company number 14662457, with registered office at 102 Fulham Palace Road, London, W6 9PL. ("**{{ org_name }}**", "**we**", "**us**").
 They apply to {{ app_name }}, the {{ app_tagline }} web application, including requesting travel support, reporting
@@ -140,6 +140,7 @@ to chat.
 ## 8. Acceptable use
 
 8.1 You must not:
+
 - break the law or use the Service for anything other than genuine travel support;
 - submit false, duplicated or inflated requests or receipts, or claim the same cost from another source without telling us;
 - attack, probe, overload or bypass the limits or security of the Service;
@@ -181,6 +182,7 @@ Check them before you rely on them, for example before you book travel.
 ## 12. Our liability
 
 12.1 **Nothing in these terms limits or excludes our liability for:**
+
 - death or personal injury caused by our negligence;
 - fraud or fraudulent misrepresentation;
 - any liability that cannot lawfully be limited or excluded.
@@ -196,6 +198,7 @@ for loss of profit, revenue, business, goodwill or anticipated savings.
 12.4 Subject to 12.1 and 12.5, our total liability to you for all claims arising in any 12-month period in connection
 with the Service (whether in contract, tort including negligence, breach of statutory duty or otherwise) is limited to
 the greater of:
+
 - **£500**; and
 - **the highest amount approved for any one request to which those claims relate**.
 
@@ -245,4 +248,4 @@ venue protections under applicable law.
 
 ## 16. Contact
 
-{{ org_name }}, 102 Fulham Palace Road, London, W6 9PL, United Kingdom. Email: contact-us [at] i-layer.com.
+{{ org_name }}, 102 Fulham Palace Road, London, W6 9PL, United Kingdom. Email: contact-us [at] geekos.org.

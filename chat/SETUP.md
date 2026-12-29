@@ -97,6 +97,10 @@ book and pay the hotel themselves.
   (install it as described under "Housekeeping timer" below). It
   reminds a quiet hotel once after 48h, marks it "no reply" 48h later, posts a warning in the
   room 24h and 6h before a hold ends, and marks expired holds.
+- **Afterwards:** once claims for the event have closed and everything is paid, the same command deletes
+  its rooms with the messages, the members and who picked what. Only the number of picks per hotel is
+  kept. The accommodation page of a later event in the same city (the part of the location before the
+  comma) lists those hotels under "Popular here before", and "Ask again" fills in the form.
 - **Notices:** Django messages and room events (a hotel replied, a hold ending, a dropped
   connection) appear as toasts (`static/js/toast.js`, `marvinToast(level, text)`).
 - **Production:** set `REDIS_URL` (see "Redis"), or run exactly one ASGI process; the proxy must forward

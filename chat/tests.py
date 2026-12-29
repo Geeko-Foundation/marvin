@@ -433,8 +433,8 @@ class HousekeepingTests(LodgingBase):
         self.assertTemplateUsed(response, 'chat/hotel_closed.html')
 
 
-class MessageRetentionTests(LodgingBase):
-    """The privacy policy promises chat is deleted after the event, once claims have closed and payments are done."""
+class RoomRetentionTests(LodgingBase):
+    """The privacy policy promises a room is deleted after the event, once claims have closed and payments are done."""
 
     def setUp(self):
         super().setUp()
@@ -444,15 +444,28 @@ class MessageRetentionTests(LodgingBase):
         self.last_day = timezone.now().replace(year=last_day.year, month=last_day.month, day=last_day.day)
         self.after = self.last_day + timedelta(days=1)
 
-    def test_messages_stay_as_long_as_people_can_still_claim(self):
+    def test_a_room_stays_as_long_as_people_can_still_claim(self):
+        LodgingVote.objects.create(room=self.room, user=self.traveller, inquiry=self.hotel)
         services.run_housekeeping(self.last_day)
         self.assertTrue(self.room.messages.exists())
+        self.assertEqual((self.room.members.count(), self.room.votes.count()), (3, 1))
 
-    def test_messages_go_once_claims_have_closed_and_the_room_stays(self):
+    def test_a_finished_room_goes_and_only_the_number_of_picks_is_kept(self):
+        self.room.opted_out.add(self.drafter)
+        closed = Room.objects.create(name='An earlier room', event=self.event, created_by=self.organiser, closed_at=timezone.now())
+        for room, user, hotel in ((self.room, self.traveller, self.hotel), (self.room, self.other, self.hotel),
+                                  (self.room, self.organiser, None), (closed, self.traveller, self.hotel)):
+            LodgingVote.objects.create(room=room, user=user, inquiry=hotel)
         done = services.run_housekeeping(self.after)
-        self.assertGreater(done['messages_deleted'], 0)
-        self.assertFalse(self.room.messages.exists())
-        self.assertTrue(Room.objects.filter(pk=self.room.pk).exists())
+        self.assertEqual(done['rooms_deleted'], 2)
+        for model in (Room, Message, LodgingVote, Room.members.through, Room.opted_out.through):
+            self.assertFalse(model.objects.exists(), model)
+        self.hotel.refresh_from_db()
+        self.assertEqual((self.hotel.picks, self.hotel.event), (3, self.event))
+        # Another run finds nothing and does not count anything twice.
+        self.assertEqual(services.run_housekeeping(self.after)['rooms_deleted'], 0)
+        self.hotel.refresh_from_db()
+        self.assertEqual(self.hotel.picks, 3)
 
     def test_messages_stay_while_a_payment_is_still_due(self):
         TravelRequest.objects.filter(user=self.traveller).update(state=RequestState.SUBMITTED_FOR_PAYMENT)
@@ -468,6 +481,62 @@ class MessageRetentionTests(LodgingBase):
             user=self.other, event=other_event, description='x', state=RequestState.SUBMITTED_FOR_PAYMENT)
         services.run_housekeeping(self.after)
         self.assertFalse(self.room.messages.exists())
+
+
+class PopularHotelTests(LodgingBase):
+    """What travellers picked before is offered to the organiser of the next event in the same city."""
+
+    def setUp(self):
+        super().setUp()
+        self.next = self.event_in('Nuremberg, Germany', years=1)
+        self.url = reverse('lodging_accommodation', args=[self.next.pk])
+
+    def event_in(self, location, years):
+        event = make_event()
+        event.name, event.location = f'Year {years}', location
+        event.start_date, event.end_date = (d.replace(year=d.year + years) for d in (event.start_date, event.end_date))
+        event.save()
+        event.organizers.add(self.organiser)
+        return event
+
+    def picked(self, event, name, picks, **extra):
+        return LodgingInquiry.objects.create(event=event, hotel_name=name, contact_email='new@hotel.example', picks=picks, **extra)
+
+    def names(self, event):
+        return [(p['hotel'].hotel_name, p['picks']) for p in services.popular_hotels(event)]
+
+    def test_picks_of_earlier_events_in_the_same_city_are_added_up(self):
+        room = services.open_room(self.event, self.organiser)
+        LodgingVote.objects.create(room=room, user=self.traveller, inquiry=self.hotel)   # its room is still there
+        before = self.event_in(' nuremberg', years=-1)
+        self.picked(before, 'HOTEL CENTRE', 4)
+        self.picked(before, 'Hotel Park', 9)
+        self.picked(before, 'Nobody Inn', 0)
+        self.picked(self.event_in('Berlin', years=-1), 'Hotel Spree', 50)
+        self.picked(self.event_in('Nuremberg', years=2), 'Hotel Future', 50)
+        self.assertEqual(self.names(self.next), [('Hotel Park', 9), ('Hotel Centre', 5)])
+        # The details come from the newest event, and a hotel that was asked already is not offered again.
+        self.assertEqual(services.popular_hotels(self.next)[1]['hotel'], self.hotel)
+        self.picked(self.next, 'hotel park', 0)
+        self.assertEqual(self.names(self.next), [('Hotel Centre', 5)])
+
+    def test_events_without_a_city_have_nothing_in_common(self):
+        self.picked(self.event_in('', years=-1), 'Hotel Anywhere', 5)
+        self.assertEqual(self.names(self.event_in('', years=1)), [])
+
+    def test_the_organiser_can_ask_one_again_with_the_form_filled_in(self):
+        LodgingInquiry.objects.filter(pk=self.hotel.pk).update(picks=1)
+        self.client.force_login(self.organiser)
+        page = self.client.get(self.url)
+        self.assertContains(page, 'Picked by 1 person')
+        self.assertIsNone(page.context['form'].initial.get('hotel_name'))
+        form = self.client.get(self.url, {'again': self.hotel.pk}).context['form']
+        self.assertEqual((form.initial['hotel_name'], form.initial['contact_email']), ('Hotel Centre', 'desk@hotel.example'))
+        # Whether it meets the policy is for this organiser to say, and a hotel from elsewhere is not filled in.
+        self.assertFalse(form.initial.get('meets_policy'))
+        elsewhere = self.picked(self.event_in('Berlin', years=-1), 'Hotel Spree', 50)
+        self.assertIsNone(self.client.get(self.url, {'again': elsewhere.pk}).context['form'].initial.get('hotel_name'))
+
 
 
 class ToastTests(LodgingBase):

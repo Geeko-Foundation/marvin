@@ -1,0 +1,7 @@
+Hello {{ user.first_name|default:user.get_username }},
+
+{% if deleted %}Finance deleted your old bank details, as you asked. You cannot be paid until you have entered the new ones. You need your password and a code from your authenticator app:
+{{ url }}{% else %}Finance kept your bank details as they are. If you still want to change them, talk to finance.{% endif %}
+
+If you did not ask for a change, change your password and contact the travel support committee straight away.
+{% include "email/_signature.txt" %}

@@ -106,6 +106,23 @@
 {% include "partials/picture_form.html" with label="Your picture" hint="Shown next to your name in chat and in the menu, cropped to a square." preview_class="w-24 h-24 rounded-full object-cover" current=pic %}
 
 
+{% if use_wise and profile.is_requester and profile.is_wise_recipient_ready %}
+<div id="bank-details" class="card bg-base-100 shadow-sm mt-6 max-w-2xl">
+  <div class="card-body">
+    <h2 class="card-title text-lg">Change bank details</h2>
+    {% if profile.payout_change_requested_at %}
+    <p class="text-sm">You asked finance on {{ profile.payout_change_requested_at|date }} to delete your current account. You get an email once you can enter the new one. Until then you are still paid to the current one.</p>
+    {% else %}
+    <p class="text-sm opacity-70">We email you a link to confirm that it is you. Finance then deletes your current account, and you enter the new one with your password and a code from your authenticator app.</p>
+    <form method="post" action="{% url 'payout_change_request' %}" class="mt-2">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline btn-sm">Change bank details</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
 {# Outside the profile form, so subscribing does not also submit it. #}
 <div id="alerts" class="card bg-base-100 shadow-sm mt-6 max-w-2xl">
   <div class="card-body">
