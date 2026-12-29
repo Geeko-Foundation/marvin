@@ -15,3 +15,4 @@ urlpatterns = [
     path('webhooks/wise/', views.wise_webhook, name='wise_webhook'),
     path('gateways/<str:gateway_id>/currencies/', views.gateway_currencies, name='gateway_currencies'),
 ]
+
