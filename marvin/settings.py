@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     'profile',
     'tsp',
     'chat',
+    'dbbackup'
 ]
 
 MIDDLEWARE = [
@@ -247,13 +248,13 @@ os.environ.setdefault('AWS_RESPONSE_CHECKSUM_VALIDATION', 'when_required')
 
 if BACKUP_S3_BUCKET:
     BACKUP_STORAGE = {
-        'BACKEND': 'storages.backends.s3.S3Storage',
+        'BACKEND': env('BACKUP_S3_BACKEND'),
         'OPTIONS': {
-            'bucket_name': BACKUP_S3_BUCKET,
+            'bucket_name': env('BACKUP_S3_BUCKET'),
             'endpoint_url': env('BACKUP_S3_ENDPOINT') or None,
             'region_name': env('BACKUP_S3_REGION') or None,
-            'access_key': env('BACKUP_S3_ACCESS_KEY'),
-            'secret_key': env('BACKUP_S3_SECRET_KEY'),
+            'access_key': env('BACKUP_S3_ACCESS'),
+            'secret_key': env('BACKUP_S3_SECRET'),
         },
     }
 else:
@@ -476,4 +477,3 @@ nZEgz0BSEh0QxYLITnW1lLokSx/dTianWPFEhMC9BgijempgNXHNfcVirg1lPSyg
 z7KqoKUN0oHqWLr2U1A+7kqrl6O2nx3CKs1bj1hToT1+p4kcMoHXA7kA+VBLUpEs
 VwIDAQAB
 -----END PUBLIC KEY-----"""
-
