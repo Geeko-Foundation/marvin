@@ -241,6 +241,9 @@ BACKUP_S3_BUCKET = env('BACKUP_S3_BUCKET')
 DBBACKUP_GPG_RECIPIENT = env('BACKUP_GPG_RECIPIENT')
 DBBACKUP_GPG_ALWAYS_TRUST = True  # whoever imported the key on the server chose it
 DBBACKUP_CLEANUP_KEEP = 30
+# The files carry this name, not the server's. Those of the database also start with "default": the clean-up
+# looks for that word, so with a DBBACKUP_FILENAME_TEMPLATE that leaves it out they would pile up.
+DBBACKUP_HOSTNAME = env('DATABASE_NAME', 'marvin')
 # The S3 library adds checksums that many hosts other than Amazon refuse.
 os.environ.setdefault('AWS_REQUEST_CHECKSUM_CALCULATION', 'when_required')
 os.environ.setdefault('AWS_RESPONSE_CHECKSUM_VALIDATION', 'when_required')
