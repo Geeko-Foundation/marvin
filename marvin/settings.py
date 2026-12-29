@@ -247,13 +247,14 @@ os.environ.setdefault('AWS_RESPONSE_CHECKSUM_VALIDATION', 'when_required')
 
 if BACKUP_S3_BUCKET:
     BACKUP_STORAGE = {
-        'BACKEND': env('BACKUP_S3_BACKEND') or 'storages.backends.s3.S3Storage',
+        'BACKEND': 'storages.backends.s3.S3Storage',
         'OPTIONS': {
             'bucket_name': env('BACKUP_S3_BUCKET'),
             'endpoint_url': env('BACKUP_S3_ENDPOINT') or None,
             'region_name': env('BACKUP_S3_REGION') or None,
             'access_key': env('BACKUP_S3_ACCESS'),
             'secret_key': env('BACKUP_S3_SECRET'),
+            'location': env('BACKUP_S3_LOCATION'),
         },
     }
 else:
