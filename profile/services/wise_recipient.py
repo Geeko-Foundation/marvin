@@ -222,7 +222,7 @@ def recreate_wise_recipient(profile: UserProfile, banking: dict) -> dict:
             'ready': False,
             'recreated': False,
             'needs_recreate': True,
-            'message': f'Recreation failed: {exc}',
+            'message': f'Recreation failed: {exc.message}',
         }
 
 
@@ -297,6 +297,6 @@ def check_wise_recipient(
         return {
             'ready': False,
             'account_id': profile.wise_account_id,
-            'message': str(exc),
+            'message': exc.message,
             'summary': profile.banking_summary(),
         }

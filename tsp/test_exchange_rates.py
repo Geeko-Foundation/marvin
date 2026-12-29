@@ -108,7 +108,14 @@ class FetchTests(TestCase):
         get.side_effect = requests.ConnectionError('https://v6.example/secret-key/latest/EUR')
         with self.assertLogs('tsp.services.exchange_rates', 'WARNING') as logs:
             exchange_rates.refresh_latest()
+            # A refusal is logged by its known reason only, whatever the answer says.
+            get.side_effect = None
+            for reason in ('quota-reached', 'bad key secret-key'):
+                get.return_value = fake_response({'result': 'error', 'error-type': reason})
+                self.assertEqual(exchange_rates.refresh_latest(), 0)
         self.assertNotIn('secret-key', ''.join(logs.output))
+        self.assertIn('quota-reached', logs.output[1])
+        self.assertIn('unknown reason', logs.output[2])
 
     @override_settings(EXCHANGE_RATES_FETCH=True, EXCHANGE_RATE_API_KEY='')
     @mock.patch('tsp.services.exchange_rates.requests.get')

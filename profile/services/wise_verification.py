@@ -46,6 +46,7 @@ class WiseVerificationError(Exception):
 
     def __init__(self, step: str, message: str):
         super().__init__(message)
+        self.message = message
         self.step = step
 
 

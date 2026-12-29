@@ -105,11 +105,11 @@ from tsp.services.state_machine import (
 from tsp.tables import EventTable, RequestTable, UserTable
 
 
-def _is_safe_redirect(request, url):
-    """Only back into this site, never on to a link someone planted."""
-    return bool(url) and url_has_allowed_host_and_scheme(
-        url, allowed_hosts={request.get_host()}, require_https=request.is_secure(),
-    )
+def _safe_next(request, url, fallback=''):
+    """``url`` when it leads back into this site, never on to a link someone planted; else ``fallback``."""
+    if url and url_has_allowed_host_and_scheme(url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        return url
+    return fallback
 
 
 # Ten wrong passwords from one address lock that address out of the account.
@@ -212,9 +212,7 @@ def legal_page(request, name):
 def terms_accept(request):
     """Ask someone who has not agreed to the current terms to do so, then send them on."""
     profile = get_profile(request.user)
-    target = request.POST.get('next') or request.GET.get('next') or ''
-    if not url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
-        target = reverse('dashboard')
+    target = _safe_next(request, request.POST.get('next') or request.GET.get('next'), reverse('dashboard'))
     if profile.has_accepted_terms():
         return redirect(target)
     error = False
@@ -243,10 +241,7 @@ def login_view(request):
         elif form.is_valid():
             limits.delete(_window_key(failures_key, LOGIN_LOCK_SECONDS))
             login(request, form.get_user())
-            next_url = request.POST.get('next') or request.GET.get('next')
-            if _is_safe_redirect(request, next_url):
-                return redirect(next_url)
-            return redirect(settings.LOGIN_REDIRECT_URL)
+            return redirect(_safe_next(request, request.POST.get('next') or request.GET.get('next'), settings.LOGIN_REDIRECT_URL))
         elif User.objects.filter(username__iexact=username).exists():
             # Names with no account are not counted, so made-up ones cannot
             # fill the counters and push a real account's count out.
@@ -404,9 +399,9 @@ def signup_banking(request):
     """Sign-up wizard step 3: collect Wise banking details (session-only, not stored)."""
     profile = get_profile(request.user)
     recreate = request.GET.get('recreate') == '1' or request.POST.get('recreate') == '1'
-    return_to = request.GET.get('return_to') or request.POST.get('return_to')
+    return_to = _safe_next(request, request.GET.get('return_to') or request.POST.get('return_to'))
 
-    if _is_safe_redirect(request, return_to):
+    if return_to:
         request.session[RETURN_TO_SESSION_KEY] = return_to
     if request.method == 'GET':
         # Opening the form again means starting over, so bank details from an
@@ -538,7 +533,7 @@ def signup_banking_step(request):
         return JsonResponse({
             'step': step_id,
             'status': 'error',
-            'message': str(exc),
+            'message': exc.message,
         }, status=422)
 
     request.session[SESSION_KEY] = state
@@ -1069,10 +1064,7 @@ def event_edit(request, pk):
             audit('event.updated', user=request.user, target=event.name,
                   detail=', '.join(form.changed_data) or 'no fields changed')
             messages.success(request, 'Budget saved.' if form_class is EventBudgetForm else 'Event updated.')
-            next_url = request.GET.get('next')
-            if _is_safe_redirect(request, next_url):
-                return redirect(next_url)
-            return redirect('dashboard' if form_class is EventBudgetForm else 'event_list')
+            return redirect(_safe_next(request, request.GET.get('next'), 'dashboard' if form_class is EventBudgetForm else 'event_list'))
     else:
         form = form_class(instance=event)
 
@@ -1112,8 +1104,7 @@ def _proposal_or_message(request, pk):
 
 
 def _back(request):
-    next_url = request.POST.get('next')
-    return redirect(next_url if _is_safe_redirect(request, next_url) else 'event_list')
+    return redirect(_safe_next(request, request.POST.get('next'), 'event_list'))
 
 
 @login_required

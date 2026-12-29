@@ -69,6 +69,7 @@ class WiseApiError(Exception):
     def __init__(self, message: str, status_code: int = 0, payload: dict | None = None):
         """Attach HTTP status and parsed JSON body for callers and logging."""
         super().__init__(message)
+        self.message = message
         self.status_code = status_code
         self.payload = payload or {}
 
