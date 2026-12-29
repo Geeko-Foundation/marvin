@@ -6,6 +6,6 @@
     <span class="relative inline-flex size-2 rounded-full {% if colour == 'none' %}bg-success{% elif colour == 'minor' %}bg-warning{% elif colour == 'major' %}bg-orange-500{% elif colour == 'critical' %}bg-error{% else %}bg-neutral{% endif %}"></span>
     {% endwith %}
   </span>
-  {{ status.provider }}: {{ status.description }}
+  API Status: {{ status.description }}
 </span>
 {% endfor %}

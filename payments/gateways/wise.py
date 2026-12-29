@@ -121,7 +121,7 @@ class WiseApiGateway(PaymentGateway):
         """Wise's status page, asked at most once in two minutes however many pages are open."""
         result = cache.get('wise-service-status')
         if result is None:
-            result = {'provider': 'Wise', 'indicator': 'unknown', 'description': 'Status unavailable'}
+            result = {'indicator': 'unknown', 'description': 'Status unavailable'}
             try:
                 response = requests.get(STATUS_URL, timeout=5)
                 response.raise_for_status()

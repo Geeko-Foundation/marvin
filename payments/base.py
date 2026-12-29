@@ -70,8 +70,8 @@ class PaymentGateway(ABC):
         """
         The provider's own health, for the footer. Override when it publishes one.
 
-        Returns ``provider``, ``indicator`` (none, minor, major, critical or unknown)
-        and ``description``.
+        Returns ``indicator`` (none, minor, major, critical or unknown) and
+        ``description``.
         """
         return None
 

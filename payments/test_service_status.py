@@ -42,11 +42,11 @@ class WiseServiceStatusTests(TestCase):
 @override_settings(TWO_FACTOR_ENFORCED=True)
 class ServiceStatusViewTests(TestCase):
     def test_anyone_gets_the_fragment_and_the_footer_asks_for_it(self):
-        status = {'provider': 'Bank', 'indicator': 'minor', 'description': 'Slow <b>'}
+        status = {'indicator': 'minor', 'description': 'Slow <b>'}
         gateway = mock.Mock(**{'service_status.return_value': status})
         with mock.patch('payments.views.get_all_gateways', return_value=[gateway]):
             response = self.client.get(reverse('payments:service_status'))
-        self.assertContains(response, 'Bank: Slow &lt;b&gt;')
+        self.assertContains(response, 'API Status: Slow &lt;b&gt;')
         self.assertContains(response, 'bg-warning')
         url = reverse('payments:service_status')
         self.assertContains(self.client.get(reverse('password_reset')), url)
