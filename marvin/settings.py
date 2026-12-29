@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     'profile',
     'tsp',
     'chat',
+    'lodging',
 ]
 
 MIDDLEWARE = [
@@ -477,3 +478,6 @@ nZEgz0BSEh0QxYLITnW1lLokSx/dTianWPFEhMC9BgijempgNXHNfcVirg1lPSyg
 z7KqoKUN0oHqWLr2U1A+7kqrl6O2nx3CKs1bj1hToT1+p4kcMoHXA7kA+VBLUpEs
 VwIDAQAB
 -----END PUBLIC KEY-----"""
+
+# Experimental hotel search (the lodging app): Booking.com results through getanyapi.com.
+ANYAPI_API_KEY = env('ANYAPI_API_KEY', '')

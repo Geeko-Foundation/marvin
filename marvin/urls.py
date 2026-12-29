@@ -12,6 +12,7 @@ urlpatterns = [
     path('webpush/save_information', save_push_subscription, name='save_webpush_info'),
     path('webpush/', include('webpush.urls')),
     path('', include('chat.urls')),
+    path('lodging/', include('lodging.urls')),
     path('payments/', include('payments.urls')),
     path('funds/', include('funds.urls')),
     path('profile/', include('profile.urls')),

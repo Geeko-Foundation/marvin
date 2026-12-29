@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Hotel search{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">Hotel search</h1>
+<form method="post" class="card bg-base-100 shadow-sm p-4 mb-4 max-w-md grid gap-3">
+  {% csrf_token %}
+  {{ form.as_div }}
+  <button type="submit" class="btn btn-primary">Search</button>
+</form>
+{% if error %}<div class="alert alert-error mb-4" role="alert">{{ error }}</div>{% endif %}
+{% if hotels is not None %}
+<ul class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+  {% for hotel in hotels %}
+  <li class="card bg-base-100 shadow-sm overflow-hidden">
+    <figure class="relative aspect-4/3 bg-base-300">
+      {% if hotel.image|slice:":8" == "https://" %}<img src="{{ hotel.image }}" alt="" loading="lazy" referrerpolicy="no-referrer" class="h-full w-full object-cover">{% endif %}
+      {# The dark fade and text shadow keep the name readable on a pale photo. #}
+      <figcaption class="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/50 to-transparent px-4 pt-10 pb-3 text-white text-shadow-lg">
+        {% if hotel.url|slice:":8" == "https://" %}<a class="link link-hover font-semibold" href="{{ hotel.url }}" target="_blank" rel="noopener noreferrer">{{ hotel.name }}</a>{% else %}<span class="font-semibold">{{ hotel.name }}</span>{% endif %}
+      </figcaption>
+    </figure>
+    <div class="card-body p-4 gap-1">
+      <span class="text-sm opacity-70">{{ hotel.address }}{% if hotel.stars %} · {{ hotel.stars }} stars{% endif %}{% if hotel.reviewScore %} · rated {{ hotel.reviewScore }}/10{% endif %}</span>
+        {% if hotel.price %}<span class="mt-auto"><b>{{ hotel.price|floatformat:2 }} {{ hotel.currency }}</b> for the stay{% if hotel.pricePerNight %} ({{ hotel.pricePerNight|floatformat:2 }} per night){% endif %}</span>{% endif %}
+    </div>
+  </li>
+  {% empty %}
+  <li>No hotels found.</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}
