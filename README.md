@@ -306,7 +306,7 @@ There are two settings modules:
 | `DATABASE_NAME`, `DATABASE_HOST`, `DATABASE_PORT` | Only when they differ from `marvin`, `localhost`, `5432` |
 | `MEDIA_ROOT` | Where uploaded documents are stored |
 | `BACKUP_S3_BUCKET`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_ACCESS`, `BACKUP_S3_SECRET` | Where the daily backups go (see Backups); none are made without a bucket |
-| `BACKUP_S3_BACKEND` | Only for a storage other than S3: the storage class to use |
+| `BACKUP_S3_LOCATION` | The folder in the bucket, such as `marvin/prod`; each server needs its own (see Backups) |
 | `BACKUP_GPG_RECIPIENT` | The key the backups are encrypted for |
 | `EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | SMTP mail (STARTTLS on port 587) |
 | `SITE_BASE_URL` | Public site URL for links in emails |
@@ -345,7 +345,7 @@ The server needs `gpg` and `pg_dump` (the version of the database or newer). To 
 
 1. On your own computer, not on the server, make a key: `gpg --quick-generate-key marvin-backups default default never`. Without its private half nobody can read the backups, so keep a copy of it somewhere safe.
 2. Export the public half with `gpg --armor --export marvin-backups > marvin-backups.asc`, copy that file to the server and run `gpg --import marvin-backups.asc` there, as the user Marvin runs as.
-3. Make a private bucket and set the `BACKUP_S3_*` values and `BACKUP_GPG_RECIPIENT=marvin-backups` in `.env`.
+3. Make a private bucket and set the `BACKUP_S3_*` values and `BACKUP_GPG_RECIPIENT=marvin-backups` in `.env`. Give each server its own folder in `BACKUP_S3_LOCATION`, such as `marvin/prod` and `marvin/test`: a server takes every backup in the folder for its own, so with a shared one it skips its backup when another server has made one that day.
 4. Run `python manage.py daily_backup`, then `python manage.py listbackups`.
 
 To restore, on a machine that has the private key and the same `BACKUP_S3_*` values, with an empty database (each command asks for the passphrase of the key):
