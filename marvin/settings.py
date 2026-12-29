@@ -68,7 +68,6 @@ INSTALLED_APPS = [
     'profile',
     'tsp',
     'chat',
-    'dbbackup'
 ]
 
 MIDDLEWARE = [
@@ -248,7 +247,7 @@ os.environ.setdefault('AWS_RESPONSE_CHECKSUM_VALIDATION', 'when_required')
 
 if BACKUP_S3_BUCKET:
     BACKUP_STORAGE = {
-        'BACKEND': env('BACKUP_S3_BACKEND'),
+        'BACKEND': env('BACKUP_S3_BACKEND') or 'storages.backends.s3.S3Storage',
         'OPTIONS': {
             'bucket_name': env('BACKUP_S3_BUCKET'),
             'endpoint_url': env('BACKUP_S3_ENDPOINT') or None,

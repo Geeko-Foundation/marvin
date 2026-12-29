@@ -305,7 +305,8 @@ There are two settings modules:
 | `DATABASE_USER`, `DATABASE_PASSWORD` | PostgreSQL credentials in production (see PostgreSQL) |
 | `DATABASE_NAME`, `DATABASE_HOST`, `DATABASE_PORT` | Only when they differ from `marvin`, `localhost`, `5432` |
 | `MEDIA_ROOT` | Where uploaded documents are stored |
-| `BACKUP_S3_BUCKET`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` | Where the daily backups go (see Backups); none are made without a bucket |
+| `BACKUP_S3_BUCKET`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_ACCESS`, `BACKUP_S3_SECRET` | Where the daily backups go (see Backups); none are made without a bucket |
+| `BACKUP_S3_BACKEND` | Only for a storage other than S3: the storage class to use |
 | `BACKUP_GPG_RECIPIENT` | The key the backups are encrypted for |
 | `EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | SMTP mail (STARTTLS on port 587) |
 | `SITE_BASE_URL` | Public site URL for links in emails |

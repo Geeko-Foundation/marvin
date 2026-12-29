@@ -67,6 +67,14 @@ class ProductionSettingsTests(SimpleTestCase):
         )
 
 
+class BackupSettingsTests(SimpleTestCase):
+    def test_env_example_names_the_values_that_are_read(self):
+        """A value under another name is ignored without a word, and then there are no backups."""
+        described = set(re.findall(r'^# (BACKUP_\w+)=', (ROOT / '.env.example').read_text(), re.M))
+        read = set(re.findall(r"env\('(BACKUP_\w+)'", (ROOT / 'marvin/settings.py').read_text()))
+        self.assertEqual(described, read)
+
+
 class DependencyFilesTests(SimpleTestCase):
     def test_everything_in_requirements_txt_is_in_the_lock_file(self):
         """Dependabot proposes no Python updates at all while one package has no locked version."""
