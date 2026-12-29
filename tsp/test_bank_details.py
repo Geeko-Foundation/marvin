@@ -4,11 +4,12 @@ import time
 from datetime import timedelta
 from unittest import mock
 
+import requests
 from django.contrib.sessions.models import Session
 from django.core import mail
 from django.core.cache import caches
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from django_otp.oath import totp
@@ -91,6 +92,33 @@ class BankingSessionTests(TestCase):
             response = self.client.post(reverse('signup_banking_step'), {'step': 'create_payee'})
         self.assertEqual(response.status_code, 422)
         self.assertNotIn(SESSION_KEY, self.client.session)
+
+
+class BankCheckErrorTests(TestCase):
+    """What went wrong inside Marvin is for the log, not for the person setting up their account."""
+
+    def shown(self, **patch):
+        self.client.force_login(make_user('newcomer', [GROUP_REQUESTER], onboarded=False))
+        session = self.client.session
+        session[SESSION_KEY] = {'account_id': 5, 'steps_done': ['create_payee', 'add_bank_details'], 'started_at': time.time(),
+                                'banking': {'banking_method': 'iban', 'banking_currency': 'EUR', 'bank_iban': 'DE89370400440532013000'}}
+        session.save()
+        with mock.patch(**patch):
+            response = self.client.post(reverse('signup_banking_step'), {'step': 'create_quote'})
+        self.assertEqual(response.status_code, 422)
+        return response.json()['message']
+
+    def test_an_unreachable_wise_does_not_show_our_profile_number(self):
+        error = requests.ConnectionError("HTTPSConnectionPool(host='api.wise.com'): Max retries exceeded with url: /v3/profiles/123/quotes")
+        with override_settings(WISE_API_TOKEN='t', WISE_API_PROFILE_ID='123'):
+            message = self.shown(target='requests.Session.request', side_effect=error)
+        self.assertEqual(message, 'Could not reach Wise. Try again in a few minutes.')
+
+    def test_an_error_of_our_own_is_not_shown_either(self):
+        message = self.shown(target='profile.services.wise_verification.get_wise_client',
+                             return_value=mock.Mock(create_quote=mock.Mock(side_effect=KeyError('secret_name'))))
+        self.assertIn('Something went wrong on our side', message)
+        self.assertNotIn('secret_name', message)
 
 
 class LiveBankCheckTests(TestCase):
