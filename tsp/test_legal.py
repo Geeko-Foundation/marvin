@@ -21,7 +21,7 @@ class LegalPageTests(TestCase):
         self.assertContains(response, 'id="sidebar-drawer"')
 
     def test_the_footer_links_to_both(self):
-        response = self.client.get(reverse('login'))
+        response = self.client.get(reverse('password_reset'))
         self.assertContains(response, reverse('terms'))
         self.assertContains(response, reverse('privacy'))
 

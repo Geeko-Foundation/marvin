@@ -48,4 +48,6 @@ class ServiceStatusViewTests(TestCase):
             response = self.client.get(reverse('payments:service_status'))
         self.assertContains(response, 'Bank: Slow &lt;b&gt;')
         self.assertContains(response, 'bg-warning')
-        self.assertContains(self.client.get(reverse('login')), reverse('payments:service_status'))
+        url = reverse('payments:service_status')
+        self.assertContains(self.client.get(reverse('password_reset')), url)
+        self.assertNotContains(self.client.get(reverse('login')), url)
